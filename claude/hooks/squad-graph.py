@@ -721,7 +721,7 @@ def folder_units(files):
     return [Unit(r, r, [r], "folder") for r in roots]
 
 
-def plugin_units(files, taken):
+def plugin_units(files, taken, source):
     """Units of every Claude plugin (a `.claude-plugin/plugin.json` folder): one per
     skill folder, one per agent file, one for hooks. The plugin folder itself is
     not a unit, so a change to two skills shows as two units."""
@@ -745,7 +745,7 @@ def plugin_units(files, taken):
         for uid in sorted(set(found)):
             if uid not in taken:
                 taken.add(uid)
-                out.append(Unit(uid, uid, [uid], "manifest"))
+                out.append(Unit(uid, uid, [uid], source))
     return out
 
 
@@ -804,7 +804,6 @@ def discover(snap, scout_path=None):
         pj = load_json(texts.get(ms.get("package.json", ""))) if "package.json" in ms else None
         if isinstance(pj, dict) and isinstance(pj.get("name"), str):
             pkg_names[pj["name"]] = d
-    units += plugin_units(files, set(u.id for u in units))
     source = "manifest" if units else None
     if not units:
         groups = module_map(scout_path) if scout_path else []
@@ -814,6 +813,20 @@ def discover(snap, scout_path=None):
             units, source = cand, "scout"
     if not units:
         units, source = folder_units(files), "folder"
+    # The plugin split is an overlay: the units the source gave stay (so scripts/,
+    # docs/ and the plugin's own other folders keep theirs); only units nested in a
+    # split area (skills/, agents/, hooks) give way to the finer ones, and the
+    # deepest root wins for a file.
+    # A scout Module map already names the project's own modules (possibly over the
+    # same folders), so a second set of ids on those folders would leave them empty:
+    # the overlay applies to the manifest and folder sources only.
+    taken = set(u.id for u in units)
+    extra = plugin_units(files, taken, source or "manifest") if source != "scout" else []
+    if extra:
+        areas = [x.id for x in extra]
+        units = [u for u in units if not any(u.id.startswith(a + "/") for a in areas)]
+        units += extra
+        source = source or "manifest"
     aliases, bases = [], []
     for c in TS_CONFIGS:
         if c in texts:
@@ -1424,9 +1437,10 @@ def diff_from_opts(o, paths):
         if not isinstance(doc, dict) or doc.get("kind") != "diff":
             fail(10, "%s is not a diff graph" % o["diff"])
         return doc
-    root = os.path.abspath(o.get("root") or paths.get("PROJECT_ROOT") or "")
+    root = o.get("root") or paths.get("PROJECT_ROOT")
     if not root or not os.path.isdir(root):
         fail(10, "no root: pass --root or resolve the project")
+    root = os.path.abspath(root)
     squad_dir = knowledge_dir(paths)
     scout = o.get("scout") or (os.path.join(squad_dir, "scout-cache.md") if squad_dir else None)
     cache = o["cache"] if "cache" in o else default_cache(paths)
@@ -1443,14 +1457,16 @@ def cmd_check(argv):
         fail(2, usage)
     plan = load_plan(plan_path)
     if o.get("validate"):
-        root = os.path.abspath(o.get("root") or paths.get("PROJECT_ROOT") or "")
-        if os.path.isdir(root):
-            scout = o.get("scout") or (os.path.join(squad_dir, "scout-cache.md") if squad_dir else None)
-            known = set(discover(TreeSnapshot(root), scout).units) | set(SKIP_DRIFT)
-            bad = [u["id"] for u in plan["units"] if u["id"] not in known and u.get("new") is not True]
-            if bad:
-                fail(10, "planned graph %s: unit id(s) %s are not groups of `extract` and not flagged \"new\": true"
-                     % (plan_path, ", ".join(bad)))
+        root = o.get("root") or paths.get("PROJECT_ROOT")
+        if not root or not os.path.isdir(root):
+            fail(10, "no root to validate unit ids against: pass --root or resolve the project")
+        root = os.path.abspath(root)
+        scout = o.get("scout") or (os.path.join(squad_dir, "scout-cache.md") if squad_dir else None)
+        known = set(discover(TreeSnapshot(root), scout).units) | set(SKIP_DRIFT)
+        bad = [u["id"] for u in plan["units"] if u["id"] not in known and u.get("new") is not True]
+        if bad:
+            fail(10, "planned graph %s: unit id(s) %s are not groups of `extract` and not flagged \"new\": true"
+                 % (plan_path, ", ".join(bad)))
         emit("OUTCOME", "unchanged")
         emit("CHANGED", "no")
         emit("PLAN", plan_path)

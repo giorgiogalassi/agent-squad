@@ -407,6 +407,9 @@ printf '{"version":1,"kind":"planned","units":[{"id":"apps/shell"},{"id":"Reader
 gcheck --plan "$TMPROOT/plan-n.json" --validate --root "$N"
 check "X-12 --validate: a unit flagged new passes" "0/2" "$RC/$(key PLANNED_UNITS)"
 
+( cd "$TMPROOT" && mkdir -p emptycwd && cd emptycwd && env -u SQUAD_PROJECT_ROOT python3 "$GRAPH" check --plan "$PA" --validate >/dev/null 2>"$TMPROOT/err"; echo $? >"$TMPROOT/rc" )
+check "X-13 --validate with no --root and no project root: rc 10, asks for --root" "10/1" "$(cat "$TMPROOT/rc")/$(grep -c -- '--root' "$TMPROOT/err")"
+
 # A Claude plugin splits into skill folders, agent files and hooks.
 PL="$TMPROOT/plug"; git init -q -b main "$PL"
 printf '{"name":"p"}\n' | w "$PL/claude/.claude-plugin/plugin.json"
@@ -415,9 +418,13 @@ printf 'x\n' | w "$PL/claude/skills/forge/SKILL.md"
 printf 'x\n' | w "$PL/claude/agents/reader.md"
 printf 'x\n' | w "$PL/claude/hooks/a.sh"
 printf 'x\n' | w "$PL/README.md"
+printf 'echo a\n' | w "$PL/scripts/x.sh"
+printf 'export const a = 1;\n' | w "$PL/scripts/lib/a.ts"
+printf 'export const b = 1;\n' | w "$PL/docs/b.ts"
+printf 'export const e = 1;\n' | w "$PL/claude/evals/e.ts"
 commit "$PL" base
 python3 "$GRAPH" extract --root "$PL" --ref HEAD --level unit --out "$TMPROOT/out/plug.json" >/dev/null 2>&1
-check "PU-1 plugin: one unit per skill, per agent file, one for hooks" "manifest ['claude/agents/reader.md', 'claude/hooks', 'claude/skills/chisel', 'claude/skills/forge']" \
+check "PU-1 plugin split overlays the source: code outside it keeps its units" "folder ['claude/agents/reader.md', 'claude/evals', 'claude/hooks', 'claude/skills/chisel', 'claude/skills/forge', 'docs', 'scripts']" \
   "$(pj "$TMPROOT/out/plug.json" 'd["unit_source"]+" "+str(sorted(g["id"] for g in d["groups"]))')"
 
 # event: an edge added by one issue and removed by the next is on the timeline

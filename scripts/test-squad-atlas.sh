@@ -194,7 +194,7 @@ check "P-15 below-root project: units grouped despite the repo-root prefix" "man
   && echo x > claude/agents/reader.md && echo x > claude/hooks/h.sh && git add -A && git commit -qm plugin \
   && echo y >> claude/skills/chisel/SKILL.md && echo y >> claude/agents/reader.md && git add -A && git commit -qm touch && git checkout -q main )
 run plug --base plug~1
-check "P-16 plugin manifest: a skill and an agent are two units" "manifest/claude/agents/reader.md,claude/skills/chisel" "$(key UNIT_SOURCE)/$(key MODULES)"
+check "P-16 plugin overlay: a skill and an agent are two units" "folder/claude/agents/reader.md,claude/skills/chisel" "$(key UNIT_SOURCE)/$(key MODULES)"
 
 ( cd "$CL" && git remote remove origin )
 run feat
