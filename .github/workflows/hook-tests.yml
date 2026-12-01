@@ -85,6 +85,8 @@ on:
       - "scripts/test-squad-env.sh"
       - "claude/hooks/squad-env.sh"
       - "claude/hooks/lore-map.sh"
+      - "claude/hooks/squad-readiness.sh"
+      - "scripts/test-squad-readiness.sh"
       - ".github/workflows/hook-tests.yml"
 
 permissions:
@@ -132,6 +134,10 @@ jobs:
       - name: Run scripts/test-squad-progress.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-progress.sh; else bash scripts/test-squad-progress.sh; fi
+
+      - name: Run scripts/test-squad-readiness.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-readiness.sh; else bash scripts/test-squad-readiness.sh; fi
 
       - name: Run scripts/test-squad-branch.sh (bash 3.2 on macOS)
         run: |
