@@ -817,14 +817,18 @@ def discover(snap, scout_path=None):
     # docs/ and the plugin's own other folders keep theirs); only units nested in a
     # split area (skills/, agents/, hooks) give way to the finer ones, and the
     # deepest root wins for a file.
-    # A scout Module map already names the project's own modules (possibly over the
-    # same folders), so a second set of ids on those folders would leave them empty:
-    # the overlay applies to the manifest and folder sources only.
+    # Under a scout Module map the scout units stay intact: plugin units only fill
+    # the gaps, i.e. the skill folders, agent files and hooks no scout unit covers.
     taken = set(u.id for u in units)
-    extra = plugin_units(files, taken, source or "manifest") if source != "scout" else []
+    extra = plugin_units(files, taken, source or "manifest")
+    if extra and source == "scout":
+        roots = [r.strip("/") for u in units for r in u.roots if r.strip("/")]
+        extra = [x for x in extra
+                 if not any(x.id == r or x.id.startswith(r + "/") or r.startswith(x.id + "/") for r in roots)]
     if extra:
         areas = [x.id for x in extra]
-        units = [u for u in units if not any(u.id.startswith(a + "/") for a in areas)]
+        if source != "scout":
+            units = [u for u in units if not any(u.id.startswith(a + "/") for a in areas)]
         units += extra
         source = source or "manifest"
     aliases, bases = [], []
