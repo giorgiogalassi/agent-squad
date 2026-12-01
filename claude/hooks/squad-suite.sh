@@ -70,24 +70,29 @@ BASE_SHA="$(git -C "$REPO" rev-parse --verify --quiet "$BASE^{commit}")" || squa
 [ -n "$BASE_SHA" ] || squad_fail 10 "base ref does not resolve: $BASE"
 [ -d "$REPO/$SUITE" ] || squad_fail 10 "suite directory not found: $SUITE"
 
+NARROWED=no; UNMATCHED=""
 TESTS=""
 for f in "$REPO/$SUITE"/$PATTERN; do
   [ -f "$f" ] && TESTS="$TESTS ${f##*/}"
 done
 if [ -n "$ONLY" ] || [ -n "$SINCE" ]; then
+  NARROWED=yes
   WANT=" $(printf '%s' "$ONLY" | tr ',' ' ') "
   if [ -n "$SINCE" ]; then
     git -C "$REPO" rev-parse --verify --quiet "$SINCE^{commit}" >/dev/null || squad_fail 10 "ref does not resolve: $SINCE"
     for c in $(git -C "$REPO" diff --name-only "$SINCE"..HEAD 2>/dev/null); do
       b="${c##*/}"; b="${b%.*}"
       WANT="$WANT ${c##*/} test-$b.sh "
+      [ -f "$REPO/$SUITE/test-$b.sh" ] || case " $TESTS " in *" ${c##*/} "*) true ;; *) false ;; esac || UNMATCHED="${UNMATCHED:+$UNMATCHED,}$c"
     done
   fi
   SEL=""
   for t in $TESTS; do case "$WANT" in *" $t "*) SEL="$SEL $t" ;; esac; done
   TESTS="$SEL"
 fi
-[ -n "$TESTS" ] || squad_fail 10 "no tests match $SUITE/$PATTERN"
+# a narrowed run may legitimately select nothing: report it (NARROWED=yes, TESTS_RUN=0),
+# never exit 10, so the caller cannot skip it silently
+[ -n "$TESTS" ] || [ "$NARROWED" = yes ] || squad_fail 10 "no tests match $SUITE/$PATTERN"
 
 if [ -z "$CACHE" ]; then
   GC="$(squad_git_common_dir "$REPO")"
@@ -143,7 +148,7 @@ cache_get() {  # cache_get <test> -> pass|fail|missing|"" (unknown)
 
 PRE=""; NEW=""
 for t in $FAILED; do
-  v="$(cache_get "$t")"
+  v="$(cache_get "$t")"; NOCACHE=no
   if [ -z "$v" ]; then
     if [ -z "$BASE_TMP" ]; then
       BASE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/squad-suite-base.XXXXXX")" || squad_fail 20 "cannot create a temp directory"
@@ -152,15 +157,18 @@ for t in $FAILED; do
       # a test that reads its repo (git log, rev-parse) must see one, as in a checkout
       # (plumbing: a throwaway commit in the temp export, never the vault)
       (cd "$BASE_TMP" && git init -q && git add -A \
-        && GIT_AUTHOR_NAME=squad GIT_AUTHOR_EMAIL=squad@localhost GIT_COMMITTER_NAME=squad GIT_COMMITTER_EMAIL=squad@localhost \
-           git update-ref HEAD "$(git write-tree | xargs git commit-tree -m base)") >/dev/null 2>&1 \
+        && export GIT_AUTHOR_NAME=squad GIT_AUTHOR_EMAIL=squad@localhost GIT_COMMITTER_NAME=squad GIT_COMMITTER_EMAIL=squad@localhost \
+        && git update-ref HEAD "$(git write-tree | xargs git commit-tree -m base)") >/dev/null 2>&1 \
         || squad_fail 20 "cannot initialise the base export as a git repository"
     fi
     if [ ! -f "$BASE_TMP/$SUITE/$t" ]; then v=missing
     elif run_test "$BASE_TMP" "$t"; then v=pass
     elif run_test "$BASE_TMP" "$t"; then v=pass  # one retry: never cache a transient fail
-    else v=fail; fi
-    [ -n "$CFILE" ] && printf '%s %s\n' "$t" "$v" >>"$CFILE" 2>/dev/null
+    else
+      v=fail
+      [ "$?" -eq 124 ] && NOCACHE=yes  # a base timeout depends on --timeout: do not cache it
+    fi
+    [ -n "$CFILE" ] && [ "$NOCACHE" != yes ] && printf '%s %s\n' "$t" "$v" >>"$CFILE" 2>/dev/null
   fi
   if [ "$v" = fail ]; then PRE="$PRE $t"; else NEW="$NEW $t"; fi
 done
@@ -176,6 +184,8 @@ squad_emit BASE_FAILED_TESTS "$(csv "$PRE")"
 squad_emit NEW_FAILURES "$(csv "$NEW")"
 squad_emit PRE_EXISTING "$(csv "$PRE")"
 squad_emit FLAKY "$(csv "$FLAKY")"
+squad_emit NARROWED "$NARROWED"
+squad_emit UNMATCHED_CHANGED "$UNMATCHED"
 squad_emit TIMED_OUT "$(csv "$TIMED")"
 squad_emit DURATION_S "$((END-START))"
 squad_emit OUTCOME unchanged

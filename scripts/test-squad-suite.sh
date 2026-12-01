@@ -88,7 +88,18 @@ OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --only t
 check "--only runs the selection" 1 "$(key TESTS_RUN)"
 OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --changed-since main --timeout 2 2>/dev/null)"
 check "--changed-since runs the changed tests" 3 "$(key TESTS_RUN)"
-bash "$S" run --base main --repo "$R2" --only test-nope.sh >/dev/null 2>&1; check "empty selection is exit 10" 10 "$?"
+OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --only test-nope.sh 2>/dev/null)"; rc=$?
+check "empty narrowed selection is exit 0" 0 "$rc"
+check "empty narrowed selection reports NARROWED=yes" yes "$(key NARROWED)"
+check "empty narrowed selection runs nothing" 0 "$(key TESTS_RUN)"
+git -C "$R2" -c user.email=t@t -c user.name=t commit -q --allow-empty -m e
+printf 'x\n' > "$R2/scripts/shared-lib.sh"; git -C "$R2" add -A; git -C "$R2" -c user.email=t@t -c user.name=t commit -q -m shared
+OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --only test-nope.sh --changed-since HEAD~1 2>/dev/null)"
+check "unmatched changed file is reported" scripts/shared-lib.sh "$(key UNMATCHED_CHANGED)"
+bash "$S" run --base main --repo "$R2" --pattern 'nomatch-*.sh' >/dev/null 2>&1; check "no tests at all is exit 10" 10 "$?"
+rm -rf "$TMP/cache3"
+OUT="$(env -i PATH="$PATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 TMPDIR="$TMP" bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache3" --timeout 2 2>/dev/null)"; rc=$?
+check "base export works without a git identity" 0 "$rc"
 bash "$S" run --base main --repo "$R2" --timeout x >/dev/null 2>&1; check "bad timeout is exit 2" 2 "$?"
 
 # 6. usage and preconditions
