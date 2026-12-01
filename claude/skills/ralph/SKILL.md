@@ -132,6 +132,16 @@ Read every issue in the batch file. A first-line
 `Blocked by: [ISSUE-ID] ...` declares an edge. Build the graph from
 these lines only.
 
+**Readiness gate:** an entry carrying the line `Blocked: readiness` (Chisel
+wrote it because the reader left blockers open; LABEL_STATE_MACHINE row L10) is
+excluded from the batch, the detached counterpart of the connected blocked gate.
+Run `squad-readiness.sh gate --batch <batch file> [--named <ID>,...]` (every
+explicitly named ID goes in `--named`) and read `SKIPPED_IDS` and `SKIP_LINE`.
+Report `SKIP_LINE` (`Skipped N issue(s) blocked by readiness: <ids> ...`) and
+drop those IDs from the graph before the order is resolved. An ID named
+explicitly (`/ralph SQ-3`) is a user override and stays in the batch. An
+excluded issue is never claimed, dispatched or written to the handoff.
+
 ### Coupled issues (both modes)
 
 An issue body may carry `Units: <unit id>[, <unit id>]` (Chisel's planned

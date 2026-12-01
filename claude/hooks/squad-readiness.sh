@@ -14,11 +14,47 @@
 #   marker goes above the section: `Readiness: blocked (<n>)` (connected) or
 #   `Blocked: readiness` (detached). Emits BLOCKERS=<n>; OUTCOME=applied|unchanged,
 #   CHANGED=yes|no.
-# Exit: 0 done, 2 usage, 10 no block for <key> in the reader file (body untouched),
+#
+#   squad-readiness.sh gate --batch <file> [--named <ID>[,<ID>...]]
+#
+# gate: Ralph's detached readiness gate. Reads a detached batch file and lists the
+#   entries (`## <ID>: <title>`) that carry the exact line `Blocked: readiness`,
+#   which is the line `apply --mode detached` writes. An ID in --named is an
+#   explicit override and stays in the batch. Emits SKIPPED=<n>, SKIPPED_IDS=<ids,
+#   comma separated>, SKIP_LINE=<the report line, empty when n is 0>; OUTCOME=
+#   unchanged, CHANGED=no (read-only). Exit 0 done, 2 usage, 20 file unreadable.
+#
+# Exit (apply): 0 done, 2 usage, 10 no block for <key> in the reader file (body untouched),
 #   20 file unreadable or unwritable.
 
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
 
+if [ "${1:-}" = gate ]; then
+  shift
+  GBATCH=""; GNAMED=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --batch|--named)
+        [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
+        case "$1" in --batch) GBATCH="$2" ;; --named) GNAMED="$2" ;; esac
+        shift 2 ;;
+      *) squad_fail 2 "unknown argument: $1" ;;
+    esac
+  done
+  [ -n "$GBATCH" ] || squad_fail 2 "--batch is required"
+  [ -r "$GBATCH" ] || squad_fail 20 "cannot read $GBATCH"
+  GIDS="$(NAMED="$GNAMED" awk '
+    BEGIN { n = split(ENVIRON["NAMED"], a, ","); for (i = 1; i <= n; i++) named[a[i]] = 1 }
+    /^## [^ ]+:/ { id = $2; sub(/:$/, "", id); next }
+    /^Blocked: readiness[[:space:]]*$/ { if (id != "" && !(id in named) && !(id in seen)) { seen[id] = 1; out = out (out == "" ? "" : ",") id; c++ } }
+    END { print out }
+  ' "$GBATCH")" || squad_fail 20 "cannot read $GBATCH"
+  GN=0; [ -z "$GIDS" ] || GN="$(printf '%s' "$GIDS" | awk -F, '{print NF}')"
+  GLINE=""; [ "$GN" -eq 0 ] || GLINE="Skipped $GN issue(s) blocked by readiness: $GIDS (name one explicitly to run it)."
+  squad_emit SKIPPED "$GN"; squad_emit SKIPPED_IDS "$GIDS"; squad_emit SKIP_LINE "$GLINE"
+  squad_emit OUTCOME unchanged; squad_emit CHANGED no
+  exit 0
+fi
 [ "${1:-}" = apply ] || squad_fail 2 "usage: squad-readiness.sh apply --body <file> --reader <file> --key <key> --mode connected|detached"
 shift
 BODY=""; READER=""; KEY=""; MODE=""
