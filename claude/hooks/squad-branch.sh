@@ -5,6 +5,12 @@
 # Usage:
 #   squad-branch.sh create   <branch> --base <base>
 #   squad-branch.sh continue <branch> --base <base>
+#   squad-branch.sh assert   <branch>
+#
+# assert: guard run before every commit and push. No fetch, no checkout.
+#   The current branch must equal <branch> (the assigned one): exit 0 with
+#   OUTCOME=unchanged CHANGED=no BRANCH=<branch>; otherwise (other branch or
+#   detached HEAD) exit 10 naming both, and the caller stops before pushing.
 #
 # Fetch (both verbs), mode-dependent (TRACKER_MODE from squad_resolve):
 #   origin remote present: `git fetch origin` (quiet). On failure: detached ->
@@ -42,7 +48,18 @@
 VERB="${1:-}"
 [ -n "$VERB" ] || squad_fail 2 "usage: squad-branch.sh create|continue <branch> --base <base>"
 shift
-case "$VERB" in create|continue) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
+case "$VERB" in create|continue|assert) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
+
+if [ "$VERB" = assert ]; then
+  [ $# -eq 1 ] || squad_fail 2 "usage: squad-branch.sh assert <branch>"
+  case "$1" in -*) squad_fail 2 "invalid branch name '$1'" ;; esac
+  git check-ref-format --branch "$1" >/dev/null 2>&1 || squad_fail 2 "invalid branch name '$1'"
+  git -C "$PWD" rev-parse --git-dir >/dev/null 2>&1 || squad_fail 20 "not inside a git repository"
+  FOUND="$(git -C "$PWD" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+  [ "$FOUND" = "$1" ] || squad_fail 10 "wrong branch: found '${FOUND:-detached HEAD}', expected '$1'; do not commit or push"
+  squad_emit OUTCOME unchanged; squad_emit CHANGED no; squad_emit BRANCH "$1"
+  exit 0
+fi
 
 BRANCH=""; BASE=""
 [ $# -ge 1 ] || squad_fail 2 "$VERB requires a branch name"

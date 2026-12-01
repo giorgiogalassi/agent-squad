@@ -185,6 +185,22 @@ br "$P" create feat-c3 --base stack
 check "connected no origin remote: exit 20" "20/" "$RC/$OUT"
 case "$ERR" in *origin*) ok "connected no origin: stderr names remote" ;; *) bad "stderr: $ERR" ;; esac
 
+# assert verb: the commit/push guard
+fixture
+P="$F_PROJECT"
+$GIT -C "$P" checkout -q -b base-x
+br "$P" assert issue-y
+check "assert on wrong branch: exit 10" "10/" "$RC/$OUT"
+case "$ERR" in *base-x*issue-y*) ok "assert mismatch: stderr names both branches" ;; *) bad "assert stderr: $ERR" ;; esac
+$GIT -C "$P" checkout -q -b issue-y
+br "$P" assert issue-y
+check "assert on assigned branch: rc/OUTCOME" "0/unchanged" "$RC/$(key OUTCOME)"
+$GIT -C "$P" checkout -q --detach
+br "$P" assert issue-y
+check "assert on detached HEAD: exit 10" "10/" "$RC/$OUT"
+br "$P" assert
+check "assert without branch: exit 2" "2/" "$RC/$OUT"
+
 check "no gh calls in any mode (shim log empty)" "" "$(cat "$GH_SHIM_LOG")"
 
 echo "pass=$PASS fail=$FAIL"
