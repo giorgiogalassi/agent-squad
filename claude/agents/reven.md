@@ -321,6 +321,21 @@ gaps, but list them under `## Not read`. INCOMPLETE lists exactly what was
 not read, so a re-run (larger budget or model) can target it.
 The `Verdict:` line is machine-readable — keep its format exact.
 
+## Full suite result
+
+When the brief carries `Full suite:` keys (Ralph ran `squad-suite.sh` on the
+branch before you), use them; do not re-run the suite.
+
+- Each test named in `NEW_FAILURES` is its own blocking finding `B<n>`: it
+  passes on the base and fails on the branch, so the PR broke it. Name the test
+  file and say it fails on the branch only, even when the PR's own tests are
+  green and the diff does not obviously touch it.
+- `PRE_EXISTING` tests also fail on the base: list them under Observations as
+  non-blocking, never as findings.
+- `FLAKY` tests passed on a re-run: mention them under Observations only.
+- No `Full suite:` keys (script unavailable or skipped): say so under
+  Observations; do not block on it.
+
 ## Finding IDs and contest rulings
 
 - Every blocking issue carries an ID `B<n>`. IDs belong to the issue, not
