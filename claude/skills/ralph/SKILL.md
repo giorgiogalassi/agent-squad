@@ -497,6 +497,20 @@ Cap = `ralph.review_rounds` (default 2); cap 0 means skip Phase 2e like
 and `Verdict` from the issue's `ralph-run.md` row; `Rounds` at the cap
 means skip to step 5 with `<X>` = the stored `Verdict`.
 
+0. **Full suite.** Before every review (first and fix rounds), run the
+   repo's full bash suite once on the branch, in the issue's working
+   directory, against the base (skip silently when the repo has no
+   `scripts/test-*.sh`):
+   ```bash
+   bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-suite.sh run --base <BASE_REF>
+   ```
+   It can take minutes. It compares the branch's failures with the base's
+   (run from a `git archive` export, cached per base SHA) and emits
+   `TESTS_RUN`, `TESTS_FAILED`, `FAILED_TESTS`, `BASE_SHA`,
+   `BASE_FAILED_TESTS`, `NEW_FAILURES`, `PRE_EXISTING`, `FLAKY`,
+   `DURATION_S`. Exit 0 whatever the failures are; a non-zero exit means
+   no result: note the reason and run Reven without it. Pass the keys to
+   Reven in step 1 as `Full suite:`.
 1. **Review.** Spawn the `reven` agent (Agent) with: connected, the PR
    number; detached, the branch and its base; the issue and its
    acceptance criteria; the mode; and, when `.squad/review-context.md`
