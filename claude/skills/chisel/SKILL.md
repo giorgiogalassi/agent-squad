@@ -209,7 +209,9 @@ issue has 5 or more acceptance criteria, or creates 4 or more new files
 (scripts, adapters, tests count). Anything smaller carries no `Size:` line.
 Where a natural seam exists, prefer splitting into separate issues; otherwise
 mark it. Chisel does not build a splitter. Ralph reads the marker (2a) and
-dispatches the issue with the checkpoint instruction and a higher turn budget.
+dispatches the issue with the checkpoint instruction (`checkpoint commits:
+required`); the turn limit is unchanged, the checkpoint commits are the
+protection against a hard stop.
 
 ## Kind and premises
 

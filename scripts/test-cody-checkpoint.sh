@@ -306,7 +306,10 @@ grep -q 'git commit -m "\[#<issue-number>\]' "$CODY" && ok "cody.md: commit subj
 grep -q 'wip: <what is done>' "$CODY" && ok "cody.md: wip checkpoint subject" || bad "cody.md: wip checkpoint subject"
 grep -q 'each acceptance criterion you complete' "$CODY" && ok "cody.md: commit per criterion" || bad "cody.md: commit per criterion"
 RALPH="$REPO_ROOT/claude/skills/ralph/SKILL.md"
-grep -q '`wip` commits never increment `Attempts`' "$RALPH" && ok "ralph: wip does not move Attempts" || bad "ralph: wip does not move Attempts"
+grep -q 'Making checkpoints costs no attempts' "$RALPH" && ok "ralph: checkpoints cost no attempts" || bad "ralph: checkpoints cost no attempts"
+grep -q 'is still a stall and costs one `Attempts`' "$RALPH" && ok "ralph: wip stall costs one attempt" || bad "ralph: wip stall costs one attempt"
+grep -q 'Never amend a `wip` commit' "$CODY" && ok "cody.md: wip never amended" || bad "cody.md: wip never amended"
+! grep -q 'turn budget: 80' "$RALPH" && ok "ralph: no phantom turn budget" || bad "ralph: no phantom turn budget"
 grep -q 'Size: large' "$RALPH" && ok "ralph: reads Size: large" || bad "ralph: reads Size: large"
 grep -q 'Size: large' "$REPO_ROOT/claude/skills/chisel/SKILL.md" && ok "chisel: Size marker" || bad "chisel: Size marker"
 

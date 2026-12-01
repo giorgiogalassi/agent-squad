@@ -301,9 +301,9 @@ the last 30 lines of `progress.txt` (`tail -n 30` of the `where --file progress`
   last issue on the branch
 
 **Large issues.** When the issue carries a `Size: large` line, add
-`checkpoint commits: required` and `turn budget: 80` to Cody's prompt (the
-default is 40; pass it as the subagent's turn limit where the Agent call takes
-one). Cody then commits a `[#<id>] wip: ...` checkpoint after each completed
+`checkpoint commits: required` to Cody's prompt. The turn limit stays the
+`maxTurns: 40` of Cody's frontmatter: no per-spawn limit exists, so the
+checkpoint commits are the protection, not a larger budget. Cody then commits a `[#<id>] wip: ...` checkpoint after each completed
 acceptance criterion.
 
 Before spawning, determine the **working directory**: the
@@ -359,7 +359,8 @@ anyway.
 1. **Commit check:** HEAD's subject carries this issue's ID. Match the
    ID token tolerantly across conventions (`[SQ-26]`, bare `ABC-1234`,
    `[#44]`). If the project's history shows no ID convention at all,
-   degrade to: HEAD changed since baseline.
+   degrade to: HEAD changed since baseline. A `[#ID] wip: ...` HEAD passes
+   this check but is classified as a stall by the Stall rule below.
 2. **Clean-tree check:** `status --porcelain` matches its baseline
    (pre-existing user WIP that is unchanged also passes — only nothing
    *new* may be uncommitted).
@@ -380,13 +381,16 @@ unblocking, move on. Connected: comment the reason on the issue instead
 of opening a PR.
 
 **Checkpoints:** a `wip` commit carrying the issue ID is progress, not
-success and not a new failure: HEAD's subject being `[#ID] wip: ...` with an
-unfinished PR is a stall (below), and `wip` commits never increment `Attempts`
-by themselves; only the stall does, once per run. A resume starts from the
-last `wip` commit.
+success and not a new failure. Making checkpoints costs no attempts. A run
+stopped at the turn limit with a `[#ID] wip: ...` HEAD and no PR (connected) or
+no final commit (detached) is still a stall and costs one `Attempts`, exactly as
+today; what changes is that the resume starts from the last `wip` commit
+instead of from scratch. Unless the project says otherwise, `wip` commits stay
+in history (no squash), including on squash-merge projects' branches.
 
 **Stall:** commit or clean-tree check fails, or HEAD is a `wip` checkpoint
-and no PR was opened, branch check passes, no-op
+and the run did not finish (connected: no PR opened; detached: no final
+non-`wip` commit), branch check passes, no-op
 doesn't apply. Increment the shared attempt counter (max 3, same budget
 as retryable failures). Re-dispatch `cody resume` with the uncommitted
 diff (`git -C <wd> diff`, `status --porcelain`) and the last error so
