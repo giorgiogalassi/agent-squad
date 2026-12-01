@@ -300,6 +300,12 @@ the last 30 lines of `progress.txt` (`tail -n 30` of the `where --file progress`
 - `open pr:` — connected: always `yes`; detached: `yes` only for the
   last issue on the branch
 
+**Large issues.** When the issue carries a `Size: large` line, add
+`checkpoint commits: required` and `turn budget: 80` to Cody's prompt (the
+default is 40; pass it as the subagent's turn limit where the Agent call takes
+one). Cody then commits a `[#<id>] wip: ...` checkpoint after each completed
+acceptance criterion.
+
 Before spawning, determine the **working directory**: the
 `working_directory` supplied by the caller (a worktree session), else
 the project root (never `git rev-parse --show-toplevel`). Capture a
@@ -373,7 +379,14 @@ summary explicitly says no change was needed → `squad-progress.sh append`
 unblocking, move on. Connected: comment the reason on the issue instead
 of opening a PR.
 
-**Stall:** commit or clean-tree check fails, branch check passes, no-op
+**Checkpoints:** a `wip` commit carrying the issue ID is progress, not
+success and not a new failure: HEAD's subject being `[#ID] wip: ...` with an
+unfinished PR is a stall (below), and `wip` commits never increment `Attempts`
+by themselves; only the stall does, once per run. A resume starts from the
+last `wip` commit.
+
+**Stall:** commit or clean-tree check fails, or HEAD is a `wip` checkpoint
+and no PR was opened, branch check passes, no-op
 doesn't apply. Increment the shared attempt counter (max 3, same budget
 as retryable failures). Re-dispatch `cody resume` with the uncommitted
 diff (`git -C <wd> diff`, `status --porcelain`) and the last error so

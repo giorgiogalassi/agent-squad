@@ -239,6 +239,15 @@ builds — service and store before UI, a component before its styling —
 with the normal message format (run the branch `assert` call first). It may be red (WIP): the red tests are
 what survives a hard stop. Amend it as you finish the rest.
 
+**WIP checkpoint rule.** Besides the two-thirds checkpoint, commit after
+each acceptance criterion you complete, and at the latest after every 5 file
+edits since the last commit, so a stop never loses more than one step. The
+subject is `[#<issue-number>] wip: <what is done>`. Checkpoints stay in history
+(no squash) and may be red. When your prompt says `Size: large` or `checkpoint
+commits: required`, this rule is mandatory and the two-thirds checkpoint is
+not enough on its own. On `cody resume`, start from the last `wip` commit
+(`git log --oneline`), do not redo what it already holds.
+
 There is no fallback at the limit: the harness stops you *at*
 `maxTurns`, with no warning turn in which to react. A checkpoint you
 took early is the only thing that survives. Work

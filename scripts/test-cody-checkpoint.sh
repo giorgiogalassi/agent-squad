@@ -302,6 +302,14 @@ check "cody.md: claim runs before review and again at PR time" 2 "$(grep -c 'squ
 check "cody.md: re-claim and review each handle exit 20" 2 "$(awk '/claim --issue <n>/{f=1} f&&/^ *\| 20 \|/{c++} END{print c+0}' "$CODY")"
 grep -q 'git commit -m "\[#<issue-number>\]' "$CODY" && ok "cody.md: commit subject uses [#N]" || bad "cody.md: commit subject uses [#N]"
 
+# 4i. #505: WIP checkpoint rule in Cody, stall/resume in Ralph 2b, Size marker in Chisel
+grep -q 'wip: <what is done>' "$CODY" && ok "cody.md: wip checkpoint subject" || bad "cody.md: wip checkpoint subject"
+grep -q 'each acceptance criterion you complete' "$CODY" && ok "cody.md: commit per criterion" || bad "cody.md: commit per criterion"
+RALPH="$REPO_ROOT/claude/skills/ralph/SKILL.md"
+grep -q '`wip` commits never increment `Attempts`' "$RALPH" && ok "ralph: wip does not move Attempts" || bad "ralph: wip does not move Attempts"
+grep -q 'Size: large' "$RALPH" && ok "ralph: reads Size: large" || bad "ralph: reads Size: large"
+grep -q 'Size: large' "$REPO_ROOT/claude/skills/chisel/SKILL.md" && ok "chisel: Size marker" || bad "chisel: Size marker"
+
 # 5. exits 0 on garbage input
 RC=0; printf 'not json' | bash "$SUT" >/dev/null 2>&1 || RC=$?
 check "garbage input exits 0" 0 "$RC"

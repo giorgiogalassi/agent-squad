@@ -202,6 +202,15 @@ names a concept missing from the `## Owners` section of
 section if absent) before creating the issues; skip it when the row
 already exists; never rewrite or drop existing rows.
 
+## Size marker
+
+Chisel adds `Size: large` under the description (next to `Kind:`) when the
+issue has 5 or more acceptance criteria, or creates 4 or more new files
+(scripts, adapters, tests count). Anything smaller carries no `Size:` line.
+Where a natural seam exists, prefer splitting into separate issues; otherwise
+mark it. Chisel does not build a splitter. Ralph reads the marker (2a) and
+dispatches the issue with the checkpoint instruction and a higher turn budget.
+
 ## Kind and premises
 
 Every code issue carries two lines under the description:
@@ -345,6 +354,7 @@ Parent: [SQ-1]
 <description: context, what and why>
 Owner: <concept>: <owning lib/module>   (only when the issue introduces a new shared concept)
 Kind: behaviour | enabler | refactor | hardening
+Size: large   (only when the Size marker rule applies)
 Premises: P1   (IDs from the input; `Reason: <why>` instead for non-behaviour kinds)
 
 ### Acceptance criteria
