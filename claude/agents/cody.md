@@ -108,7 +108,9 @@ later step needs the base to diff against. Act on the exit code:
 | 10 | Stop and report the stderr reason. Never repair another branch (no stash, reset, forced checkout, or removing another worktree). |
 | 20 | Stop and report the stderr reason as a retryable failure for Ralph. |
 
-`squad-branch.sh` is the only way you create or switch branches: never raw `git checkout -b`, `git switch -c` or `git branch <name>`, in fix rounds, follow-ups and recovery too.
+`squad-branch.sh` is the only way you create or switch branches: never raw `git checkout -b`, `git switch -c` or `git branch <name>`, in fix rounds, follow-ups and recovery too. Run it before your first edit, never after.
+
+**Branch guard.** Immediately before every `git commit` and every `git push`, run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-branch.sh assert <branch>` (the assigned branch). Exit 10 means the worktree is on another branch (the stderr names found and expected): stop and report, make no commit and no push. Push only with an explicit refspec to the assigned branch: `git push origin HEAD:<branch>`, never a bare `git push` or `git push origin HEAD`.
 
 Naming (when you choose): issue-ID prefix + short kebab-case, e.g.
 `12-add-reservation-table`.
@@ -284,7 +286,7 @@ Then act on `open pr` (default `yes` when invoked directly):
   commit and that the branch isn't up for review yet.
 - **`open pr: yes`, connected:**
   ```bash
-  git push origin HEAD
+  git push origin HEAD:<branch>
   gh pr create --title "[CHAIN] title" --body "..." --base <base>
   ```
   Body: every issue on the branch with per-issue acceptance-criteria
