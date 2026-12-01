@@ -677,11 +677,11 @@ def append_tsv(path, cols, rows):
 
 def fix_local_rows(d):
     """Rewrite, once, rows stored under the real name of a local-only project (#401):
-    `project` becomes its public name and `branch` is emptied. A row stored as `local`
-    carries no name to map and is left. Returns the number of rows rewritten."""
+    `project` becomes its public name and `branch` is emptied. Rows already stored as
+    `local` or under a public name keep their project and lose their branch (older
+    versions kept the real branch). Returns the number of rows rewritten."""
     names = {n: p for n, p in public_names().items() if local_only(n)}
-    if not names:
-        return 0
+    safe = set(names.values()) | {"local"}
     changed = 0
     for t, (cols, _) in TABLES.items():
         path = os.path.join(d, t + ".tsv")
@@ -692,6 +692,9 @@ def fix_local_rows(d):
                 r["project"] = names[r["project"]]
                 if "branch" in r:
                     r["branch"] = ""
+                hit += 1
+            elif r["project"] in safe and r.get("branch"):
+                r["branch"] = ""
                 hit += 1
         if not hit:
             continue

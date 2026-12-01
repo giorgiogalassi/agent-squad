@@ -416,8 +416,8 @@ EOF2
 
 # check_local_leak <vault> (#401): LOCAL_LEAK=<file> <public name> for each tracked
 # file under projects/, squad-stats/ or INDEX.md that contains the real name of a
-# local-only project (a word match, case-insensitive). The finding names the file and
-# the public name, never the real name. Names come from the projects of
+# local-only project (a substring match, case-insensitive). The finding names the file and
+# the public name, never the real name (also not inside the path). Names come from the projects of
 # lore-config.local.json and the folders of projects/ that the vault git-ignores.
 check_local_leak() {
   local vault="$1" names="" n f pub
@@ -438,8 +438,14 @@ check_local_leak() {
   printf '%s\n' "$locals" | while IFS= read -r n; do
     [ -n "$n" ] || continue
     pub="$(squad_public_name "$vault" "$n")"
-    git -C "$vault" grep -I -l -i -w -F -e "$n" -- projects squad-stats INDEX.md 2>/dev/null \
-      | while IFS= read -r f; do printf 'LOCAL_LEAK=%s %s\n' "$f" "$pub"; done
+    git -C "$vault" grep -I -l -i -F -e "$n" -- projects squad-stats INDEX.md 2>/dev/null \
+      | while IFS= read -r f; do
+          # A path that carries the name is printed with the public name instead.
+          f="$(printf '%s' "$f" | REAL="$n" PUB="$pub" awk '{ s=$0; r=tolower(ENVIRON["REAL"]); o="";
+            while ((i=index(tolower(s), r)) > 0) { o=o substr(s,1,i-1) ENVIRON["PUB"]; s=substr(s,i+length(r)) }
+            print o s }')"
+          printf 'LOCAL_LEAK=%s %s\n' "$f" "$pub"
+        done
   done
 }
 

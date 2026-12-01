@@ -81,6 +81,11 @@ has "collect --fix reports rewritten rows" "ROWS_REWRITTEN=1" "$fx"
 lacks "after --fix no real name or branch" "zzcorp" "$(cat "$U")"
 lacks "after --fix no old branch" "feature/old" "$(cat "$U")"
 has "after --fix public name present" "client-1" "$(cat "$U")"
+# A legacy row stored as `local` still carries a branch: --fix blanks it.
+printf 'ts\tsession_id\tproject\tagent\tskill\tmodel\tinput\tcache_write_5m\tcache_write_1h\tcache_read\toutput\tmessage_id\ttools\ttool_errors\tcc_version\tbranch\n2026-12-01T09:00:00Z\ts0\tlocal\tmain\t\topus\t1\t0\t0\t0\t1\told2\t\t\t\tfeature/legacy\n' > "$U"
+python3 "$HOOKS/squad-stats.py" collect --fix >/dev/null 2>&1
+lacks "after --fix a legacy local row has no branch" "feature/legacy" "$(cat "$U")"
+has "legacy local row keeps its project" "local" "$(cat "$U")"
 python3 "$HOOKS/squad-stats.py" report >/dev/null 2>&1
 has "report shows the public name" "client-1" "$(cat "$V"/squad-stats/reports/*.md 2>/dev/null)"
 lacks "report has no real name" "zzcorp" "$(cat "$V"/squad-stats/reports/*.md 2>/dev/null)"
@@ -96,6 +101,12 @@ lacks "the finding does not repeat the real name" "zzcorp" "$lk"
 rend="$(printf '%s\n' "VAULT_SCOPE=vault" "$lk" | bash "$HOOKS/vault-check.sh" render)"
 has "render explains it" "client-1" "$rend"
 lacks "render does not repeat the real name" "zzcorp" "$rend"
+# A tracked path that carries the real name is not repeated in the finding.
+mkdir -p "$V/projects/other/zzcorp" && echo "notes on zzcorp_x" > "$V/projects/other/zzcorp/f.md"
+$G -C "$V" add -f projects/other && $G -C "$V" commit -q -m pathleak
+lk2="$(bash "$HOOKS/vault-check.sh" check --all --vault "$V" | grep 'LOCAL_LEAK=projects/other')"
+check "path with the name shows the public name" "LOCAL_LEAK=projects/other/client-1/f.md client-1" "$lk2"
+lacks "path finding has no real name" "zzcorp" "$lk2"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]
