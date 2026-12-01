@@ -35,9 +35,10 @@
 #   ARCHITECTURE_DRIFT=<days>,<commits>  architecture.md older than N days with more
 #                                      than M structural commits since (#404). Needs
 #                                      --repo <checkout>; skipped without it. Age is the
-#                                      file mtime (a stat, no git call in the vault); the
-#                                      commits are counted only once the file is old
-#                                      enough. N/M: chisel-config.json
+#                                      git commit date of the file (a fresh clone resets
+#                                      mtimes); the mtime stands in only when the file is
+#                                      untracked or has uncommitted changes. Commits are
+#                                      counted only once the file is old enough. N/M: chisel-config.json
 #                                      chisel.architecture_drift.{days,commits}, 60/30.
 # Vault scope (preceded by VAULT_SCOPE=vault):
 #   VAULT_STRAY_ROOT=<file>
@@ -226,13 +227,13 @@ epoch_of() {
 
 # arch_drift <architecture.md> <repo> <chisel-config.json>: prints
 # "<days>,<commits>" when the file is older than N days and more than M structural
-# commits touched the repo since its mtime; prints nothing otherwise. Structural =
+# commits touched the repo since it was written; prints nothing otherwise. Structural =
 # a commit touching package.json, a lockfile, a build/tooling config (root or one
 # level down, for workspaces), or adding/removing a file directly under a top-level
 # directory. Commits are only counted when the age test passes, so a fresh
 # architecture.md costs one stat and one date.
 arch_drift() {
-  local arch="$1" repo="$2" cfg="$3" nd=60 nc=30 m now age commits v
+  local arch="$1" repo="$2" cfg="$3" nd=60 nc=30 m mt now age commits v
   [ -f "$arch" ] && [ -d "$repo" ] || return 0
   if [ -f "$cfg" ] && [[ "$(<"$cfg")" == *architecture_drift* ]] && command -v jq >/dev/null 2>&1; then
     v="$(jq -r '.chisel.architecture_drift.days // empty' "$cfg" 2>/dev/null)"
@@ -242,9 +243,21 @@ arch_drift() {
   fi
   # BSD `stat -f %m` prints the mtime; GNU `stat -f` is filesystem status (it prints a
   # multi-line "File: ..." block), so accept the BSD output only when it is all digits.
-  m="$(stat -f %m -- "$arch" 2>/dev/null)"
-  case "$m" in ''|*[!0-9]*) m="$(stat -c %Y -- "$arch" 2>/dev/null)" ;; esac
-  case "$m" in ''|*[!0-9]*) return 0 ;; esac
+  mt="$(stat -f %m -- "$arch" 2>/dev/null)"
+  case "$mt" in ''|*[!0-9]*) mt="$(stat -c %Y -- "$arch" 2>/dev/null)" ;; esac
+  case "$mt" in ''|*[!0-9]*) return 0 ;; esac
+  # Written-at = max(commit date, mtime when the file is dirty); untracked -> mtime.
+  # A fresh clone resets mtimes, so the commit date is the stable source.
+  m="$mt"
+  local ad ab ct
+  ad="$(dirname -- "$arch")"; ab="$(basename -- "$arch")"
+  if git -C "$ad" ls-files --error-unmatch -- "$ab" >/dev/null 2>&1; then
+    ct="$(git -C "$ad" log -1 --format=%ct -- "$ab" 2>/dev/null)"
+    case "$ct" in ''|*[!0-9]*) ;; *)
+      m="$ct"
+      if [ -n "$(git -C "$ad" status --porcelain -- "$ab" 2>/dev/null)" ] && [ "$mt" -gt "$ct" ]; then m="$mt"; fi ;;
+    esac
+  fi
   now="$(epoch_of "$(now_ts)")"; [ -n "$now" ] || return 0
   age=$(( (now - m) / 86400 ))
   [ "$age" -gt "$nd" ] || return 0
@@ -256,7 +269,7 @@ arch_drift() {
       vite.config.ts vite.config.js webpack.config.js \
       ':(glob)*/package.json' ':(glob)*/tsconfig.json' 2>/dev/null
     git -C "$repo" log --since="$m" --diff-filter=AD --format=%H -- ':(glob)*/*' 2>/dev/null
-  } | sort -u | grep -c . )"
+  } | sort -u | head -n $((nc + 1)) | grep -c . )"
   [ "${commits:-0}" -gt "$nc" ] && echo "$age,$commits"
   return 0
 }

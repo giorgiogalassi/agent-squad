@@ -327,5 +327,16 @@ printf '{"chisel":{"mode":"detached","architecture_drift":{"days":60,"commits":2
 touch -t 202610250000 "$ARCH10"   # a fresh /seed rewrote it
 lacks "drift: gone after a fresh /seed" "ARCHITECTURE_DRIFT" "$(bash "$VC" check --vault "$V10" --project clean --repo "$R10")"
 
+# B1: age is the git commit date, not the mtime (a fresh clone resets mtimes).
+V11="$TMPROOT/v11"; mkvault "$V11"; git -C "$V11" init -q >/dev/null 2>&1
+mkdir -p "$V11/projects/clean/.squad"; ARCH11="$V11/projects/clean/.squad/architecture.md"
+printf '# arch\n' > "$ARCH11"; git -C "$V11" add projects/clean/.squad/architecture.md
+GIT_AUTHOR_DATE="2026-07-01T12:00:00" GIT_COMMITTER_DATE="2026-07-01T12:00:00" git -C "$V11" -c user.name=t -c user.email=t@t commit -q -m arch
+printf '{"chisel":{"mode":"detached","architecture_drift":{"days":60,"commits":2}}}\n' > "$V11/projects/clean/.squad/chisel-config.json"
+touch "$ARCH11"   # fresh clone: mtime is now, commit date is old
+has "drift: committed file ages by commit date, not mtime" "ARCHITECTURE_DRIFT=" "$(bash "$VC" check --vault "$V11" --project clean --repo "$R10")"
+printf '# arch v2\n' > "$ARCH11"   # uncommitted rewrite (fresh /seed): mtime is newer
+lacks "drift: dirty file uses its newer mtime" "ARCHITECTURE_DRIFT" "$(bash "$VC" check --vault "$V11" --project clean --repo "$R10")"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
