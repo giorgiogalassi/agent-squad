@@ -391,7 +391,7 @@ gcheck --plan "$PC" --diff "$DJ" --out "$DR"
 check "X-5 check re-run unchanged" "unchanged/no" "$(key OUTCOME)/$(key CHANGED)"
 gcheck --plan "$PA" --root "$N" --base main --head feat --out "$TMPROOT/out/drift2.json" --cache ""
 check "X-6 check builds the diff itself from --base/--head" "0/0" "$RC/$(key DRIFT_COUNT)"
-gcheck --plan "$PA" --validate
+gcheck --plan "$PA" --validate --root "$N"
 check "X-7 --validate counts the plan" "0/3/1/0" "$RC/$(key PLANNED_UNITS)/$(key PLANNED_EDGES)/$(key PLANNED_BOUNDARIES)"
 printf '{"kind":"planned","units":[{"name":"x"}]}\n' > "$TMPROOT/bad.json"
 gcheck --plan "$TMPROOT/bad.json" --validate
@@ -400,6 +400,44 @@ gcheck --plan "$TMPROOT/none.json" --diff "$DJ"
 check "X-9 missing plan: rc 10" "10" "$RC"
 gcheck --plan "$PA"
 check "X-10 no diff and no refs: rc 2" "2" "$RC"
+printf '{"version":1,"kind":"planned","units":[{"id":"apps/shell"},{"id":"Reader"}],"edges":[],"boundaries":[]}\n' > "$TMPROOT/plan-r.json"
+gcheck --plan "$TMPROOT/plan-r.json" --validate --root "$N"
+check "X-11 --validate: unit id that is no group and not new: rc 10 naming it" "10/1" "$RC/$(grep -c 'Reader' "$TMPROOT/err")"
+printf '{"version":1,"kind":"planned","units":[{"id":"apps/shell"},{"id":"Reader","new":true}],"edges":[],"boundaries":[]}\n' > "$TMPROOT/plan-n.json"
+gcheck --plan "$TMPROOT/plan-n.json" --validate --root "$N"
+check "X-12 --validate: a unit flagged new passes" "0/2" "$RC/$(key PLANNED_UNITS)"
+
+( cd "$TMPROOT" && mkdir -p emptycwd && cd emptycwd && env -u SQUAD_PROJECT_ROOT python3 "$GRAPH" check --plan "$PA" --validate >/dev/null 2>"$TMPROOT/err"; echo $? >"$TMPROOT/rc" )
+check "X-13 --validate with no --root and no project root: rc 10, asks for --root" "10/1" "$(cat "$TMPROOT/rc")/$(grep -c -- '--root' "$TMPROOT/err")"
+
+# A Claude plugin splits into skill folders, agent files and hooks.
+PL="$TMPROOT/plug"; git init -q -b main "$PL"
+printf '{"name":"p"}\n' | w "$PL/claude/.claude-plugin/plugin.json"
+printf 'x\n' | w "$PL/claude/skills/chisel/SKILL.md"
+printf 'x\n' | w "$PL/claude/skills/forge/SKILL.md"
+printf 'x\n' | w "$PL/claude/agents/reader.md"
+printf 'x\n' | w "$PL/claude/hooks/a.sh"
+printf 'x\n' | w "$PL/README.md"
+printf 'echo a\n' | w "$PL/scripts/x.sh"
+printf 'export const a = 1;\n' | w "$PL/scripts/lib/a.ts"
+printf 'export const b = 1;\n' | w "$PL/docs/b.ts"
+printf 'export const e = 1;\n' | w "$PL/claude/evals/e.ts"
+commit "$PL" base
+python3 "$GRAPH" extract --root "$PL" --ref HEAD --level unit --out "$TMPROOT/out/plug.json" >/dev/null 2>&1
+check "PU-1 plugin split overlays the source: code outside it keeps its units" "folder ['claude/agents/reader.md', 'claude/evals', 'claude/hooks', 'claude/skills/chisel', 'claude/skills/forge', 'docs', 'scripts']" \
+  "$(pj "$TMPROOT/out/plug.json" 'd["unit_source"]+" "+str(sorted(g["id"] for g in d["groups"]))')"
+printf '## Module map\n| Module | Path | Role |\n|---|---|---|\n| Chisel | `claude/skills/chisel/` | issues |\n| Scripts | `scripts/` | scripts |\n' > "$TMPROOT/plug-scout.md"
+python3 "$GRAPH" extract --root "$PL" --ref HEAD --level unit --scout "$TMPROOT/plug-scout.md" --out "$TMPROOT/out/plug-s.json" >/dev/null 2>&1
+check "PU-2 scout units stay intact; plugin units only fill the gaps" "scout ['Chisel', 'Scripts', 'claude/agents/reader.md', 'claude/hooks', 'claude/skills/forge']" \
+  "$(pj "$TMPROOT/out/plug-s.json" 'd["unit_source"]+" "+str(sorted(g["id"] for g in d["groups"]))')"
+check "PU-3 a file the scout maps keeps its scout unit" "Chisel/Scripts/claude/agents/reader.md" \
+  "$(python3 - "$GRAPH" "$PL" "$TMPROOT/plug-scout.md" <<'EOPY'
+import importlib.util,sys
+sp=importlib.util.spec_from_file_location("m",sys.argv[1]);m=importlib.util.module_from_spec(sp);sp.loader.exec_module(m)
+c=m.discover(m.TreeSnapshot(sys.argv[2]),sys.argv[3])
+print("/".join(c.group_of(f) for f in ("claude/skills/chisel/SKILL.md","scripts/x.sh","claude/agents/reader.md")))
+EOPY
+)"
 
 # event: an edge added by one issue and removed by the next is on the timeline
 # although the net diff shows neither.
