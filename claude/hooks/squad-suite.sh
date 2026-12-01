@@ -150,8 +150,10 @@ for t in $FAILED; do
       (cd "$REPO" && git archive "$BASE_SHA") 2>/dev/null | tar -x -C "$BASE_TMP" 2>/dev/null \
         || squad_fail 20 "git archive of $BASE_SHA failed"
       # a test that reads its repo (git log, rev-parse) must see one, as in a checkout
+      # (plumbing: a throwaway commit in the temp export, never the vault)
       (cd "$BASE_TMP" && git init -q && git add -A \
-        && git -c user.email=squad@localhost -c user.name=squad commit -q -m base) >/dev/null 2>&1 \
+        && GIT_AUTHOR_NAME=squad GIT_AUTHOR_EMAIL=squad@localhost GIT_COMMITTER_NAME=squad GIT_COMMITTER_EMAIL=squad@localhost \
+           git update-ref HEAD "$(git write-tree | xargs git commit-tree -m base)") >/dev/null 2>&1 \
         || squad_fail 20 "cannot initialise the base export as a git repository"
     fi
     if [ ! -f "$BASE_TMP/$SUITE/$t" ]; then v=missing
