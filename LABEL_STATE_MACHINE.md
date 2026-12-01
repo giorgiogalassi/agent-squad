@@ -61,6 +61,11 @@ count (`BLOCKERS`), and the label goes on exactly when it is above zero; the
 `L10 ...` tests in `scripts/test-squad-readiness.sh` pin that, and lint check 7
 fails if the row names a test file that has no `L10` test.
 
+L10 in detached mode: Chisel writes the line `Blocked: readiness` instead of a label,
+and Ralph's detached discovery excludes such entries (`squad-readiness.sh gate`),
+reporting `Skipped N issue(s) blocked by readiness`, unless the ID is named
+explicitly. The `L10 detached gate` tests in `scripts/test-squad-readiness.sh` pin it.
+
 Detached mode never calls `gh`, so nothing in this table applies beyond
 "n/a" / "simulated": Ralph appends checklist lines
 (`- [ ] Move <KEY> to In Progress` / `In Review` / `Blocked`) to the

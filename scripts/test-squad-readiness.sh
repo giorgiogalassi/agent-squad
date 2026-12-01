@@ -120,5 +120,58 @@ printf '## Issue D1\n\n### Blockers\n- premise: no confirmed gap (none)\n' > "$T
 mkbody g; OUT="$(bash "$S" apply --body "$TMP/g.md" --reader "$TMP/reader-only.md" --key D1 --mode detached 2>/dev/null)"
 check "premise-only block (reader failed): BLOCKERS=1 and marker" "1/1" "$(key BLOCKERS)/$(grep -c '^Blocked: readiness$' "$TMP/g.md")"
 
+# readiness gate (#508): detached batch discovery skips `Blocked: readiness` entries
+cat > "$TMP/batch.md" <<'EOS'
+# Batch
+
+## SQ-1: First
+Context.
+
+## SQ-2: Second
+Blocked by: [SQ-1] First
+
+## SQ-3: Third
+Context.
+
+Blocked: readiness
+
+## Readiness
+### Blockers
+- schema: undefined.
+
+## SQ-4: Fourth
+Mentions Blocked: readiness inline only.
+EOS
+OUT="$(bash "$S" gate --batch "$TMP/batch.md" 2>/dev/null)"
+check "L10 detached gate: SQ-3 skipped, others kept" "1/SQ-3" "$(key SKIPPED)/$(key SKIPPED_IDS)"
+check "L10 detached gate: skip line names it" "Skipped 1 issue(s) blocked by readiness: SQ-3 (name one explicitly to run it)." "$(key SKIP_LINE)"
+OUT="$(bash "$S" gate --batch "$TMP/batch.md" --named SQ-3 2>/dev/null)"
+check "L10 detached gate: explicit /ralph SQ-3 override runs it" "0/" "$(key SKIPPED)/$(key SKIPPED_IDS)"
+cat > "$TMP/batch2.md" <<'EOS'
+## SQ-1: One
+Context.
+
+## SQ-3: Three
+Context.
+
+Blocked: readiness
+
+## SQ-4: Four
+Blocked by: [SQ-3] Three
+
+## SQ-5: Five
+Blocked by: [SQ-4] Four
+
+## SQ-6: Six
+Blocked by: [SQ-1] One
+EOS
+OUT="$(bash "$S" gate --batch "$TMP/batch2.md" 2>/dev/null)"
+check "L10 gate dependents: SQ-3 skipped, SQ-4 and SQ-5 as dependents" "SQ-3/SQ-4,SQ-5/2" "$(key SKIPPED_IDS)/$(key SKIPPED_DEPENDENT_IDS)/$(key SKIPPED_DEPENDENTS)"
+check "L10 gate dependents: skip line" "Skipped 1 issue(s) blocked by readiness: SQ-3; 2 dependent(s): SQ-4,SQ-5 (name one explicitly to run it)." "$(key SKIP_LINE)"
+OUT="$(bash "$S" gate --batch "$TMP/batch2.md" --named SQ-4 2>/dev/null)"
+check "L10 gate dependents: --named SQ-4 keeps SQ-4, SQ-3 still skipped, SQ-5 kept" "SQ-3//0" "$(key SKIPPED_IDS)/$(key SKIPPED_DEPENDENT_IDS)/$(key SKIPPED_DEPENDENTS)"
+bash "$S" gate >/dev/null 2>&1; check "gate without --batch: exit 2" "2" "$?"
+bash "$S" gate --batch "$TMP/none.md" >/dev/null 2>&1; check "gate unreadable batch: exit 20" "20" "$?"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
