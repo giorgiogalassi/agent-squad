@@ -264,12 +264,19 @@ bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh append --issue <ID> --line "<
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh log --source ralph --line "<text>"
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-write --from <file>
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-status --value <Status>
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh where --file progress|log|run
 ```
 
 `run-write --from` takes the whole file (write it to a `mktemp` file first).
 `--set` values contain no `|` and no newline. Call `append` unconditionally.
+`run-rename` records a batch branch renamed or squashed after Ralph (#479): the
+row's `Branch` (and `Base`, when given) and a `Head` column (the new tip, added to
+older tables), the `Base` of rows stacked on the old name, `Reviewed` untouched,
+and one `progress.txt` line. Run it by hand or from any flow that renames or
+squashes a branch; a repeat is `unchanged`. Session start reports a row whose
+branch exists neither locally nor on origin.
 `where --file progress|log|run|env` emits `FILE=<path>`: read run state,
 `progress.txt`, `session.log` and the Cody summary from that path, never from the
 vault `.squad/` directory. `log` lines show in `session.log` only after the next fold.

@@ -90,6 +90,18 @@ run stale
 check "A-9b stale local head: gathers the newer origin head" "0/origin/stale/2" "$RC/$(key HEAD)/$(key COMMITS)"
 rm -rf "$SD/atlas/stale"; ( cd "$CL" && git branch -qD stale && git update-ref -d refs/remotes/origin/stale )
 
+# A row whose branch was renamed after Ralph (#479): gather by PR number finds the
+# renamed branch by the issue key and falls back from a vanished base, no --base needed.
+cp "$SD/ralph-run.md" "$TMPROOT/ralph-run.bak2"; cp "$SD/progress.txt" "$TMPROOT/progress.bak2"
+( cd "$CL" && git checkout -q -b 20-ticket origin/main && echo t > t20 && git add t20 && git commit -qm "ticket" && git checkout -q main )
+echo '| #20 | 20-old-ralph-name | 19-vanished-base |' >> "$SD/ralph-run.md"
+echo '[#20] 2026-11-04 resolved. PR: #200 (base: 19-vanished-base)' >> "$SD/progress.txt"
+run 200
+check "A-11 stale row by PR number: renamed head and default base, exit 0" "0/20-ticket" "$RC/$(key HEAD)"
+check "A-11b stale row: base fell back to origin/main" "origin/main" "$(key BASE)"
+cp "$TMPROOT/ralph-run.bak2" "$SD/ralph-run.md"; cp "$TMPROOT/progress.bak2" "$SD/progress.txt"
+rm -rf "$SD/atlas/pr-200"
+
 # One bad batch row does not abort the others.
 cp "$SD/ralph-run.md" "$TMPROOT/ralph-run.bak"
 echo '| #8 | no-such-branch | main |' >> "$SD/ralph-run.md"

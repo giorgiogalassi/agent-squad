@@ -7,6 +7,9 @@
 #   squad-progress.sh log --source <name> --line <text>  session.log "[ts] [name] <text>" via `lore event` (folded later)
 #   squad-progress.sh run-write --from <file>             replace ralph-run.md
 #   squad-progress.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
+#   squad-progress.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
+#                                                         a batch branch was renamed or squashed after Ralph (#479):
+#                                                         row Branch (+Base, +Head), stacked rows' Base, one progress line
 #   squad-progress.sh run-status --value <Status>         set the "Status:" header line
 #   squad-progress.sh where --file progress|log|run|env       print the current copy's path
 #
@@ -24,23 +27,25 @@
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
 
 VERB="${1:-}"
-[ -n "$VERB" ] || squad_fail 2 "usage: squad-progress.sh append|log|run-write|run-row|run-status|where ..."
+[ -n "$VERB" ] || squad_fail 2 "usage: squad-progress.sh append|log|run-write|run-row|run-rename|run-status|where ..."
 shift
-ISSUE=""; LINE=""; SOURCE=""; FROM=""; VALUE=""; WHICH=""; SETS=()
+ISSUE=""; LINE=""; SOURCE=""; FROM=""; VALUE=""; WHICH=""; SETS=(); BRANCH=""; NBASE=""; NHEAD=""
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --issue|--line|--source|--from|--value|--file|--set)
+    --issue|--line|--source|--from|--value|--file|--set|--branch|--base|--head)
       [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
       case "$1" in
         --issue) ISSUE="$2" ;; --line) LINE="$2" ;; --source) SOURCE="$2" ;;
         --from) FROM="$2" ;; --value) VALUE="$2" ;; --file) WHICH="$2" ;;
         --set) SETS+=("$2") ;;
+        --branch) BRANCH="$2" ;; --base) NBASE="$2" ;; --head) NHEAD="$2" ;;
       esac
       shift 2 ;;
     *) squad_fail 2 "unknown argument '$1'" ;;
   esac
 done
-case "$VERB" in append|log|run-write|run-row|run-status|where) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
+case "$VERB" in append|log|run-write|run-row|run-rename|run-status|where) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
 
 squad_resolve || squad_fail 20 "path resolution failed"
 V="$VAULT_PATH"; PROJ="${DISPLAY_NAME:-$(basename "$PROJECT_ROOT")}"
@@ -161,13 +166,16 @@ case "$VERB" in
       case "$VAL" in *"
 "*) rm -f "$T"; squad_fail 2 "--set value cannot contain a newline" ;; esac
       case "$VAL" in *'|'*) rm -f "$T"; squad_fail 2 "--set value cannot contain '|'" ;; esac
-      # An older table has no Contests column (#486): add it (default 0/-) so a run
-      # started before the column existed can still be resumed and updated.
-      if [ "$COL" = Contests ] && ! grep -Eq '^\|.*\| *Contests *\|' "$T"; then
-        awk '
-          /^\|/ && !h { sub(/[ \t]*$/, ""); print $0 " Contests |"; h = 1; next }
+      # An older table lacks the columns added later: Contests (#486, default 0/-) and
+      # Head (#479, default -). Add it so a run started before the column existed can
+      # still be resumed and updated.
+      DEF=""; case "$COL" in Contests) DEF="0/-" ;; Head) DEF="-" ;; esac
+      if [ -n "$DEF" ] && ! grep -Eq "^\\|.*\\| *$COL *\\|" "$T"; then
+        SQUAD_COL="$COL" SQUAD_DEF="$DEF" awk '
+          BEGIN { col = ENVIRON["SQUAD_COL"]; def = ENVIRON["SQUAD_DEF"] }
+          /^\|/ && !h { sub(/[ \t]*$/, ""); print $0 " " col " |"; h = 1; next }
           /^\|[-| ]+\|[ \t]*$/ { sub(/[ \t]*$/, ""); print $0 "----------|"; next }
-          /^\|/ { sub(/[ \t]*$/, ""); print $0 " 0/- |"; next }
+          /^\|/ { sub(/[ \t]*$/, ""); print $0 " " def " |"; next }
           { print }' "$T" > "$T.o" && mv "$T.o" "$T" || { rm -f "$T" "$T.o"; squad_fail 20 "cannot write $REL"; }
       fi
       # ENVIRON, not -v: -v interprets backslash escapes in the value.
@@ -195,4 +203,55 @@ case "$VERB" in
     if cmp -s "$T" "$CUR"; then rm -f "$T"; [ "$CUR" = "$W/$REL" ] || rm -f "$W/$REL"; unchanged; fi
     mv "$T" "$W/$REL" || squad_fail 20 "cannot write $REL"
     done_changed ;;
+
+  run-rename)
+    [ -n "$ISSUE" ] && [ -n "$BRANCH" ] || squad_fail 2 "run-rename requires --issue and --branch"
+    REL="$(relof run)"; CUR="$(current "$REL")"; ID="$(norm_id "$ISSUE")"
+    [ -f "$CUR" ] || squad_fail 10 "ralph-run.md does not exist"
+    # cell <issue-id> <column>: the cell of that row, empty when the column or row is missing.
+    cell() {
+      SQUAD_COL="$2" SQUAD_ID="#$1" awk '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        /^\|/ { n = split($0, c, "|")
+          if (!idx) { for (i = 2; i < n; i++) if (trim(c[i]) == ENVIRON["SQUAD_COL"]) idx = i; next }
+          if (idx && trim(c[2]) == ENVIRON["SQUAD_ID"]) { print trim(c[idx]); exit } }' "$(current "$REL")"
+    }
+    grep -Eq "^\\| *#$(esc_re "$ID") *\\|" "$CUR" || squad_fail 10 "ralph-run.md has no row for #$ID"
+    OLD="$(cell "$ID" Branch)"; REVIEWED="$(cell "$ID" Reviewed)"; OLDBASE="$(cell "$ID" Base)"
+    # Head: the given sha, else the new branch's tip (local, then origin), else "-".
+    if [ -z "$NHEAD" ]; then
+      for _r in "$BRANCH" "origin/$BRANCH"; do
+        NHEAD="$(git -C "${PROJECT_ROOT:-$PWD}" rev-parse --short=7 --verify -q "$_r^{commit}" 2>/dev/null)" && [ -n "$NHEAD" ] && break
+        NHEAD=""
+      done
+      [ -n "$NHEAD" ] || NHEAD="-"
+    fi
+    case "$BRANCH$NBASE$NHEAD" in *'|'*|*"
+"*) squad_fail 2 "--branch/--base/--head cannot contain '|' or a newline" ;; esac
+    ANY=no
+    run_set() {  # run_set <issue> <set>...
+      local iss="$1" args=() s; shift
+      for s in "$@"; do args+=(--set "$s"); done
+      _o="$(bash "${BASH_SOURCE[0]}" run-row --issue "$iss" "${args[@]}")" || return $?
+      case "$_o" in *CHANGED=yes*) ANY=yes ;; esac
+    }
+    SETA=("Branch=$BRANCH" "Head=$NHEAD"); [ -n "$NBASE" ] && SETA+=("Base=$NBASE")
+    run_set "$ID" "${SETA[@]}" || exit $?
+    # Stacked rows named the old branch as their base.
+    if [ -n "$OLD" ] && [ "$OLD" != "$BRANCH" ]; then
+      for _i in $(OLDB="$OLD" awk '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        /^\|/ { n = split($0, c, "|")
+          if (!idx) { for (i = 2; i < n; i++) if (trim(c[i]) == "Base") idx = i; next }
+          if (idx && trim(c[idx]) == ENVIRON["OLDB"]) { v = trim(c[2]); sub(/^#/, "", v); print v } }' "$CUR"); do
+        run_set "$_i" "Base=$BRANCH" || exit $?
+      done
+    fi
+    if [ "$OLD" != "$BRANCH" ]; then DESC="branch renamed: $OLD -> $BRANCH"; else DESC="branch rewritten: $BRANCH"; fi
+    # Row already in line (a repeat): nothing to record.
+    [ "$ANY" = yes ] || unchanged
+    _o="$(bash "${BASH_SOURCE[0]}" append --issue "$ISSUE" --line "$DESC (base: ${NBASE:-$OLDBASE}, head: $NHEAD, reviewed: ${REVIEWED:--}). ralph-run.md row updated")" || exit $?
+    case "$_o" in *CHANGED=yes*) ANY=yes ;; esac
+    [ "$ANY" = yes ] && done_changed
+    unchanged ;;
 esac

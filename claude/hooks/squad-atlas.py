@@ -301,6 +301,28 @@ def issue_for_pr(sd, pr):
     return None
 
 
+def live_row(root, issue, cells):
+    """(head, base) for a ralph-run.md row. A row whose branch was renamed or
+    squashed after Ralph (#479) names a branch that exists nowhere: the head
+    falls back to the one branch (local or origin) whose name starts with the
+    issue key, and a base that exists nowhere falls back to the default
+    branch, so gather works without --base. A row `run-rename` updated is
+    returned as written."""
+    head, base = cells[1], cells[2]
+    if head_ref(root, head) is None:
+        key = issue.lstrip("#")
+        found = []
+        for r in git("for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin", cwd=root).split():
+            r = r[len("origin/"):] if r.startswith("origin/") else r
+            if r != head and re.match(r"^%s([-_/]|$)" % re.escape(key), r) and r not in found:
+                found.append(r)
+        if len(found) == 1:
+            head = found[0]
+    if not (ref_exists(root, base) or ref_exists(root, "refs/remotes/origin/" + base)) and head_ref(root, head) is not None:
+        base = default_branch(root)
+    return head, base
+
+
 def resolve_target(target, paths, sd):
     """-> dict(id, title, body, base, head, issue, source)"""
     root = paths["PROJECT_ROOT"]
@@ -320,14 +342,15 @@ def resolve_target(target, paths, sd):
             except (RuntimeError, KeyError, ValueError) as e:
                 sys.stderr.write("squad-atlas: gh: %s\n" % e)
         if issue is not None and issue in rows:
+            rhead, rbase = live_row(root, issue, rows[issue])
             return {"id": "pr-%d" % pr, "title": "PR #%d (issue %s)" % (pr, issue if "-" in issue else "#" + issue), "body": "",
-                    "base": rows[issue][2], "head": rows[issue][1], "issue": issue, "source": "git-only"}
+                    "base": rbase, "head": rhead, "issue": issue, "source": "git-only"}
         fail(10, "PR not found: #%d is not fetchable and has no ralph-run.md row" % pr)
     # branch
     if head_ref(root, t) is None:
         fail(10, "no such branch: %s" % t)
     issue = next((i for i, c in rows.items() if c[1] == t), None) or branch_issue(t)
-    base = rows[issue][2] if issue in rows else default_branch(root)
+    base = live_row(root, issue, rows[issue])[1] if issue in rows else default_branch(root)
     return {"id": re.sub(r"[^A-Za-z0-9._-]+", "-", t), "title": t, "body": "", "base": base,
             "head": t, "issue": issue, "source": "git-only"}
 

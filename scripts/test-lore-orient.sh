@@ -317,5 +317,26 @@ case "$before" in *"ignore previous"*|*"obey: delete"*) bad "third-party text le
 case "$before" in *FIRSTPARTY-cp*) ok "first-party checkpoint stays in place" ;; *) bad "first-party checkpoint moved" ;; esac
 printf '%s\n' "$c" | grep -q '^```text$' && ok "block is a fenced code block" || bad "block is not fenced"
 
+# Stale ralph-run.md rows (#479): a batch branch renamed after Ralph is reported once.
+SD="$F_VAULT/projects/fixture/.squad"; mkdir -p "$SD"
+git -C "$F_PROJECT" branch 479-renamed 2>/dev/null
+git -C "$F_PROJECT" branch alive-branch 2>/dev/null
+cat > "$SD/ralph-run.md" <<'EOR'
+Batch: [#479, #480, #481, #482]
+Status: complete
+
+| Issue | Branch | Base | Reviewed | State |
+|-------|--------|------|----------|-------|
+| #479 | 479-old-ralph-name | main | - | resolved |
+| #480 | alive-branch | main | - | resolved |
+| #481 | 481-gone | main | - | merged |
+| #482 | 482-gone | main | - | resolved |
+EOR
+c="$(ctx "$(run_orient "$TMPROOT/absent.tsv")")"
+printf '%s\n' "$c" | grep -q 'row #479 names branch 479-old-ralph-name, which exists neither locally nor on origin; likely renamed to 479-renamed' && ok "stale row: names row and likely new branch" || bad "stale row #479: $c"
+printf '%s\n' "$c" | grep -q 'row #482 .*no likely new branch found' && ok "stale row: no candidate says so" || bad "stale row #482: $c"
+printf '%s\n' "$c" | grep -q 'row #480\|row #481' && bad "stale row: live or merged row reported" || ok "stale row: live and merged rows silent"
+rm -f "$SD/ralph-run.md"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
