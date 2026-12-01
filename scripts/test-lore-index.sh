@@ -142,5 +142,18 @@ check "local-only: index functions skip it" "$before_idx" "$(cat "$LIDX")"
 (. "$VC"; index_set_row "$LIDX" control active 2026-01-01 1 >/dev/null)
 has "control: non-excluded project still gets a row" "projects/control/status" "$(cat "$LIDX")"
 
+# Public name (#401): with one set, the SessionEnd sync adds a neutral row (no link,
+# no real name) in a vault-level commit; the second run is a no-op.
+printf '{"projects":{"%s":"fixture"},"public":{"%s":"client-1"}}\n' "$L_PROJECT" "$L_PROJECT" > "$L_VAULT/lore-config.local.json"
+printf 'lore-config.local.json\n' >> "$L_VAULT/.git/info/exclude"
+printf '{"cwd":"%s"}' "$L_PROJECT" | bash "$SUT" >/dev/null 2>&1
+check "public name: neutral INDEX row" "| client-1 | local | $TODAY |" "$(grep 'client-1' "$LIDX")"
+lacks "public name: no real name in INDEX" "fixture" "$(cat "$LIDX")"
+lacks "public name: no real name in git log" "fixture" "$(git -C "$L_VAULT" log --format=%B "$BASE_SHA"..HEAD)"
+check "public name: INDEX.md only in the commit" "INDEX.md" "$(git -C "$L_VAULT" show --name-only --format= HEAD)"
+n2="$(git -C "$L_VAULT" rev-list --count HEAD)"
+printf '{"cwd":"%s"}' "$L_PROJECT" | bash "$SUT" >/dev/null 2>&1
+check "public name: second SessionEnd is a no-op" "$n2" "$(git -C "$L_VAULT" rev-list --count HEAD)"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
