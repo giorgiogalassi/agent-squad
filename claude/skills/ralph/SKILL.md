@@ -497,20 +497,28 @@ Cap = `ralph.review_rounds` (default 2); cap 0 means skip Phase 2e like
 and `Verdict` from the issue's `ralph-run.md` row; `Rounds` at the cap
 means skip to step 5 with `<X>` = the stored `Verdict`.
 
-0. **Full suite.** Before every review (first and fix rounds), run the
-   repo's full bash suite once on the branch, in the issue's working
-   directory, against the base (skip silently when the repo has no
-   `scripts/test-*.sh`):
+0. **Full suite.** Before every review, run the repo's bash suite on the
+   branch, in the issue's working directory, against the base. Skip
+   silently when `ralph.full_suite` is `off`, when the repo has no
+   `scripts/test-*.sh`, or when the script exits 10 (no tests match: no
+   note, no `Full suite:` line):
    ```bash
    bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-suite.sh run --base <BASE_REF>
    ```
-   It can take minutes. It compares the branch's failures with the base's
-   (run from a `git archive` export, cached per base SHA) and emits
-   `TESTS_RUN`, `TESTS_FAILED`, `FAILED_TESTS`, `BASE_SHA`,
-   `BASE_FAILED_TESTS`, `NEW_FAILURES`, `PRE_EXISTING`, `FLAKY`,
-   `DURATION_S`. Exit 0 whatever the failures are; a non-zero exit means
-   no result: note the reason and run Reven without it. Pass the keys to
-   Reven in step 1 as `Full suite:`.
+   A full run takes about 20 minutes on a large suite. On a fix round
+   run it narrowed instead: add `--only <FAILED_TESTS of the previous
+   run>` and `--changed-since <Reviewed>` (the previously failing tests
+   plus the tests touched by the fix; if both are empty, skip). Each test
+   is killed after `--timeout` seconds (default 600); a timeout is a
+   failure, named in `TIMED_OUT`. The script compares the branch's
+   failures with the base's (run from a `git archive` export, itself a
+   git repository, cached per base SHA, a base failure retried once
+   before it is cached) and emits `TESTS_RUN`, `TESTS_FAILED`,
+   `FAILED_TESTS`, `BASE_SHA`, `BASE_FAILED_TESTS`, `NEW_FAILURES`,
+   `PRE_EXISTING`, `FLAKY`, `TIMED_OUT`, `DURATION_S`. Exit 0 whatever the
+   failures are; any other non-zero exit besides 10 means no result: note
+   the reason and run Reven without it. Pass the keys to Reven in step 1
+   as `Full suite:`.
 1. **Review.** Spawn the `reven` agent (Agent) with: connected, the PR
    number; detached, the branch and its base; the issue and its
    acceptance criteria; the mode; the `Full suite:` keys from step 0; and,
