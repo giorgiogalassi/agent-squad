@@ -261,12 +261,13 @@ Always commit:
 
 ```bash
 git add <path> <path> ...        # the files you created or modified
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-branch.sh assert <branch>   # exit 10: stop
 git commit -m "[#<issue-number>] brief description"   # GitHub issues: [#341], never [341]
 git rev-parse HEAD
 ```
 
 If you took a checkpoint in 4c and have not pushed yet, fold the rest
-into it with `git commit --amend` instead of adding a second commit;
+into it with `git commit --amend` (run the `assert` call first) instead of adding a second commit;
 once pushed, add a new commit rather than rewriting history.
 
 **Stage by path, never `git add -A` or `git add .`.** A working tree is
@@ -286,13 +287,14 @@ Then act on `open pr` (default `yes` when invoked directly):
   commit and that the branch isn't up for review yet.
 - **`open pr: yes`, connected:**
   ```bash
+  bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-branch.sh assert <branch>   # exit 10: stop, no push
   git push origin HEAD:<branch>
   gh pr create --title "[CHAIN] title" --body "..." --base <base>
   ```
   Body: every issue on the branch with per-issue acceptance-criteria
   checklists, plus notes for Reven. Always pass `--base` so a stacked
-  branch never targets main by accident. If `gh` is unavailable, push
-  and print manual instructions. Immediately after the PR is created,
+  branch never targets main by accident. If `gh` is unavailable, run
+  `assert`, push with `git push origin HEAD:<branch>` and print manual instructions. Immediately after the PR is created,
   for every covered issue `<n>`, first re-run the idempotent claim:
   ```bash
   bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh claim --issue <n>
@@ -389,7 +391,7 @@ printed after it):
   harness stops you at `maxTurns`. The step 4c checkpoint is the safety
   net. If you can see the task will not finish in the turns left, stop
   early on purpose: commit what is done and print its SHA; then, in
-  connected mode only, push and open a draft PR noting what remains. In
+  connected mode only, run `assert`, push with `git push origin HEAD:<branch>` and open a draft PR noting what remains. In
   detached mode never push — commit and print the paste-ready state, per
   step 6.
 - No printed commit SHA = failed task, partial work included — always
@@ -398,5 +400,5 @@ printed after it):
 ---
 
 > **Note:** `gh pr create` needs an authenticated GitHub CLI. Other
-> forges: substitute their CLI. No CLI at all: push and print manual PR
-> instructions.
+> forges: substitute their CLI. No CLI at all: run `assert`, push with
+> `git push origin HEAD:<branch>` and print manual PR instructions.
