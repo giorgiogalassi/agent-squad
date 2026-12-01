@@ -44,6 +44,13 @@ check "unknown ralph key rejected" \
 check "ralph not an object rejected" \
   '{"chisel":{"mode":"detached","ralph":3}}' "chisel.ralph: expected an object"
 
+check "architecture_drift valid is clean" \
+  '{"chisel":{"mode":"detached","issue_prefix":"SQ","architecture_drift":{"days":60,"commits":30}}}' CLEAN
+check "architecture_drift negative rejected" \
+  '{"chisel":{"mode":"detached","architecture_drift":{"days":-1}}}' "chisel.architecture_drift.days: expected an integer"
+check "architecture_drift unknown key rejected" \
+  '{"chisel":{"mode":"detached","architecture_drift":{"weeks":2}}}' "chisel.architecture_drift.weeks: unknown key"
+
 check "mode list rejected" '{"chisel":{"mode":[]}}' "mode: invalid value"
 check "mode object rejected" '{"chisel":{"mode":{}}}' "mode: invalid value"
 check "mode number rejected" '{"chisel":{"mode":3}}' "mode: invalid value"
