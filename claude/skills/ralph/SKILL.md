@@ -513,8 +513,8 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
    Reven in step 1 as `Full suite:`.
 1. **Review.** Spawn the `reven` agent (Agent) with: connected, the PR
    number; detached, the branch and its base; the issue and its
-   acceptance criteria; the mode; and, when `.squad/review-context.md`
-   exists, its content (at most 100 lines) labelled as extra
+   acceptance criteria; the mode; the `Full suite:` keys from step 0; and,
+   when `.squad/review-context.md` exists, its content (at most 100 lines) labelled as extra
    user-supplied context. From the second review of an issue on, add the
    previous verdict and `git -C <wd> diff <Reviewed>..HEAD` as the scope
    and tell Reven to check that the previous blocking issues are
