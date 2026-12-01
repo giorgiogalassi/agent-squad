@@ -322,7 +322,7 @@ SD="$F_VAULT/projects/fixture/.squad"; mkdir -p "$SD"
 git -C "$F_PROJECT" branch 479-renamed 2>/dev/null
 git -C "$F_PROJECT" branch alive-branch 2>/dev/null
 cat > "$SD/ralph-run.md" <<'EOR'
-Batch: [#479, #480, #481, #482]
+Batch: [#479, #480, #481, #482, #483, #484]
 Status: complete
 
 | Issue | Branch | Base | Reviewed | State |
@@ -330,12 +330,15 @@ Status: complete
 | #479 | 479-old-ralph-name | main | - | resolved |
 | #480 | alive-branch | main | - | resolved |
 | #481 | 481-gone | main | - | merged |
-| #482 | 482-gone | main | - | resolved |
+| #482 | 482-gone | main | - | running |
+| #483 | 483-gone | main | - | resolved |
+| #484 | 484-gone | main | - | escalated |
 EOR
 c="$(ctx "$(run_orient "$TMPROOT/absent.tsv")")"
 printf '%s\n' "$c" | grep -q 'row #479 names branch 479-old-ralph-name, which exists neither locally nor on origin; likely renamed to 479-renamed' && ok "stale row: names row and likely new branch" || bad "stale row #479: $c"
 printf '%s\n' "$c" | grep -q 'row #482 .*no likely new branch found' && ok "stale row: no candidate says so" || bad "stale row #482: $c"
-printf '%s\n' "$c" | grep -q 'row #480\|row #481' && bad "stale row: live or merged row reported" || ok "stale row: live and merged rows silent"
+printf '%s\n' "$c" | grep -q 'row #480\|row #481\|row #483' && bad "stale row: live or resolved row reported" || ok "stale row: live and resolved-without-candidate rows silent"
+printf '%s\n' "$c" | grep -q 'row #484 .*no likely new branch found' && ok "stale row: in-flight escalated row reported" || bad "stale row #484: $c"
 rm -f "$SD/ralph-run.md"
 
 echo "passed=$PASS failed=$FAIL"
