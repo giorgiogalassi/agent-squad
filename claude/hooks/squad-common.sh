@@ -186,9 +186,18 @@ squad_shared_projects() {
   return 0
 }
 
-# squad_public_name <vault> <project>: the project name, or "local" when local-only.
+# squad_public_name <vault> <project>: the project name; when local-only, the neutral
+# name the owner chose in lore-config.local.json (`"public": {"/abs/root": "client-1"}`,
+# keyed by the same checkout root that `projects` maps to the project, #401), else
+# "local". Only characters safe in a commit message and a TSV field are kept.
 squad_public_name() {
-  if squad_local_only "$1" "$2"; then printf 'local'; else printf '%s' "$2"; fi
+  local f pub=""
+  if ! squad_local_only "$1" "$2"; then printf '%s' "$2"; return 0; fi
+  f="$1/lore-config.local.json"
+  if [ -f "$f" ] && command -v jq >/dev/null 2>&1; then
+    pub="$(jq -r --arg n "$2" '. as $c | [($c.projects // {}) | to_entries[] | select(.value == $n) | .key] | map($c.public[.]? // empty | strings) | first // empty' "$f" 2>/dev/null | tr -c 'A-Za-z0-9._-' '-' | sed 's/^-*//; s/-*$//')"
+  fi
+  printf '%s' "${pub:-local}"
 }
 
 # --- vault commits (#350): the one owner of "where a vault write is committed" ---

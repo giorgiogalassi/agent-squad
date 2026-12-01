@@ -264,12 +264,19 @@ bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh append --issue <ID> --line "<
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh log --source ralph --line "<text>"
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-write --from <file>
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-status --value <Status>
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh where --file progress|log|run
 ```
 
 `run-write --from` takes the whole file (write it to a `mktemp` file first).
 `--set` values contain no `|` and no newline. Call `append` unconditionally.
+`run-rename` records a batch branch renamed or squashed after Ralph (#479): the
+row's `Branch` (and `Base`, when given) and a `Head` column (the new tip, added to
+older tables), the `Base` of rows stacked on the old name, `Reviewed` untouched,
+and one `progress.txt` line. Run it by hand or from any flow that renames or
+squashes a branch; a repeat is `unchanged`. Session start reports a row whose
+branch exists neither locally nor on origin.
 `where --file progress|log|run|env` emits `FILE=<path>`: read run state,
 `progress.txt`, `session.log` and the Cody summary from that path, never from the
 vault `.squad/` directory. `log` lines show in `session.log` only after the next fold.
@@ -299,6 +306,12 @@ the last 30 lines of `progress.txt` (`tail -n 30` of the `where --file progress`
   the first issue on a branch, `continue` after
 - `open pr:` — connected: always `yes`; detached: `yes` only for the
   last issue on the branch
+
+**Large issues.** When the issue carries a `Size: large` line, add
+`checkpoint commits: required` to Cody's prompt. The turn limit stays the
+`maxTurns: 40` of Cody's frontmatter: no per-spawn limit exists, so the
+checkpoint commits are the protection, not a larger budget. Cody then commits a `[#<id>] wip: ...` checkpoint after each completed
+acceptance criterion.
 
 Before spawning, determine the **working directory**: the
 `working_directory` supplied by the caller (a worktree session), else
@@ -353,7 +366,8 @@ anyway.
 1. **Commit check:** HEAD's subject carries this issue's ID. Match the
    ID token tolerantly across conventions (`[SQ-26]`, bare `ABC-1234`,
    `[#44]`). If the project's history shows no ID convention at all,
-   degrade to: HEAD changed since baseline.
+   degrade to: HEAD changed since baseline. A `[#ID] wip: ...` HEAD passes
+   this check but is classified as a stall by the Stall rule below.
 2. **Clean-tree check:** `status --porcelain` matches its baseline
    (pre-existing user WIP that is unchanged also passes — only nothing
    *new* may be uncommitted).
@@ -373,7 +387,17 @@ summary explicitly says no change was needed → `squad-progress.sh append`
 unblocking, move on. Connected: comment the reason on the issue instead
 of opening a PR.
 
-**Stall:** commit or clean-tree check fails, branch check passes, no-op
+**Checkpoints:** a `wip` commit carrying the issue ID is progress, not
+success and not a new failure. Making checkpoints costs no attempts. A run
+stopped at the turn limit with a `[#ID] wip: ...` HEAD and no PR (connected) or
+no final commit (detached) is still a stall and costs one `Attempts`, exactly as
+today; what changes is that the resume starts from the last `wip` commit
+instead of from scratch. Unless the project says otherwise, `wip` commits stay
+in history (no squash), including on squash-merge projects' branches.
+
+**Stall:** commit or clean-tree check fails, or HEAD is a `wip` checkpoint
+and the run did not finish (connected: no PR opened; detached: no final
+non-`wip` commit), branch check passes, no-op
 doesn't apply. Increment the shared attempt counter (max 3, same budget
 as retryable failures). Re-dispatch `cody resume` with the uncommitted
 diff (`git -C <wd> diff`, `status --porcelain`) and the last error so

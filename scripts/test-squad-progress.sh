@@ -301,6 +301,27 @@ for MODE502 in pr direct; do
   check "content branch $MODE502: checkout files not modified by us" "" "$(git -C "$V" status --porcelain --untracked-files=no)"
 done
 
+# run-rename (#479): a batch branch renamed/squashed after Ralph
+mkvault rn; V="$TMPROOT/rn"; RRF="$V/projects/proj/.squad/ralph-run.md"
+cp "$TMPROOT/run.md" "$RRF"; sed -i.bak 's/| - | - | pending |/| abc1234 | APPROVED | resolved |/' "$RRF"; rm -f "$RRF.bak"
+sp "$V" run-rename --issue '#5' --branch 5-renamed --head def5678
+check "run-rename: exits 0" 0 "$RC"
+check "run-rename: applied" 1 "$(printf '%s\n' "$OUT" | grep -c 'OUTCOME=applied')"
+check "run-rename: Branch updated" 1 "$(cnt "$RRF" '^\| #5 \| 5-renamed \| main \|')"
+check "run-rename: Head column added with the sha" 1 "$(cnt "$RRF" '^\| #5 .*\| abc1234 \| APPROVED \| resolved \| def5678 \|$')"
+check "run-rename: other rows get the Head default" 1 "$(cnt "$RRF" '^\| #6 .*\| - \|$')"
+check "run-rename: stacked row's Base follows" 1 "$(cnt "$RRF" '^\| #6 \| 6-b \| 5-renamed \|')"
+check "run-rename: progress line appended" 1 "$(cnt "$V/projects/proj/.squad/progress.txt" '^\[#5\] branch renamed: 5-a -> 5-renamed \(base: main, head: def5678, reviewed: abc1234\)')"
+sp "$V" run-rename --issue '#5' --branch 5-renamed --head def5678
+check "run-rename: repeat is unchanged" 1 "$(printf '%s\n' "$OUT" | grep -c 'OUTCOME=unchanged')"
+sp "$V" run-rename --issue '#5' --branch 5-renamed --head 0000aaa --base other
+check "run-rename: re-squash updates Head and Base, keeps Reviewed" 1 "$(cnt "$RRF" '^\| #5 \| 5-renamed \| other \|.*\| abc1234 \|.*\| 0000aaa \|$')"
+check "run-rename: rewrite line says rewritten" 1 "$(cnt "$V/projects/proj/.squad/progress.txt" '^\[#5\] branch rewritten: 5-renamed \(base: other, head: 0000aaa')"
+sp "$V" run-rename --issue '#99' --branch x
+check "run-rename: unknown row exits 10" 10 "$RC"
+sp "$V" run-rename --issue '#5'
+check "run-rename: missing --branch exits 2" 2 "$RC"
+
 # no project (#441): exit 10 with the reason, never a usage error
 mkdir -p "$TMPROOT/hooks-np"
 cp "$TMPROOT"/hooks/{squad-progress.sh,squad-incidents.sh,squad-common.sh,lore} "$TMPROOT/hooks-np/"

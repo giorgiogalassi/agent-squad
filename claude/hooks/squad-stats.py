@@ -3,7 +3,9 @@
 
 Verbs (stdout follows SCRIPT_CONTRACT.md: KEY=value lines only):
 
-  collect             Import Claude Code transcripts into the stats store.
+  collect [--fix]     Import Claude Code transcripts into the stats store.
+                      --fix first rewrites rows stored under the real name of
+                      a local-only project to its public name (#401).
   branch <name>       Per-branch view: sessions, wall time from session.log
                       start/end pairs, cost from the store (see cmd_branch).
   report [--days N]   Aggregate the store (plus GitHub PR outcomes in
@@ -247,16 +249,40 @@ def parse_ts(s):
 
 # --------------------------------------------------------- project names
 
-def load_project_map():
-    """lore-config.json `projects` maps a checkout root to a display name."""
-    path = os.path.join(vault_dir(), "lore-config.json")
+def _read_config(name):
     try:
-        with open(path) as f:
-            projects = json.load(f).get("projects") or {}
-        return sorted(((k.rstrip("/"), v) for k, v in projects.items()
-                       if isinstance(v, str)), key=lambda kv: -len(kv[0]))
-    except (OSError, ValueError, AttributeError):
-        return []
+        with open(os.path.join(vault_dir(), name)) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def load_project_map():
+    """lore-config.json and lore-config.local.json `projects` map a checkout root
+    to a display name; the untracked local file also holds local-only projects (#355)."""
+    merged = {}
+    for name in ("lore-config.json", "lore-config.local.json"):
+        projects = _read_config(name).get("projects")
+        if isinstance(projects, dict):
+            merged.update((k.rstrip("/"), v) for k, v in projects.items() if isinstance(v, str))
+    return sorted(merged.items(), key=lambda kv: -len(kv[0]))
+
+
+def public_names():
+    """Project name -> neutral public name from lore-config.local.json
+    (`"public": {"<root>": "client-1"}`, #401); the same rule as squad_public_name."""
+    cfg = _read_config("lore-config.local.json")
+    pub, projects = cfg.get("public"), cfg.get("projects")
+    out = {}
+    if isinstance(pub, dict) and isinstance(projects, dict):
+        for root, name in projects.items():
+            p = pub.get(root)
+            if isinstance(name, str) and isinstance(p, str) and name not in out:
+                p = re.sub(r"[^A-Za-z0-9._-]", "-", p).strip("-")
+                if p:
+                    out[name] = p
+    return out
 
 
 _LOCAL_ONLY = {}
@@ -276,9 +302,16 @@ def local_only(name):
     return _LOCAL_ONLY[name]
 
 
+def public_name(name):
+    """What may be stored for <name>: itself, or for a local-only project its
+    public name (`local` when none is set, #401)."""
+    if name != "unknown" and local_only(name):
+        return public_names().get(name, "local")
+    return name
+
+
 def project_name(cwd, pmap):
-    name = _project_name(cwd, pmap)
-    return "local" if name != "unknown" and local_only(name) else name
+    return public_name(_project_name(cwd, pmap))
 
 
 def _project_name(cwd, pmap):
@@ -572,7 +605,10 @@ def import_transcripts(pmap):
         session_id = next((r.get("sessionId") for r in records if r.get("sessionId")),
                           os.path.splitext(os.path.basename(main))[0])
         cwd = next((r.get("cwd") for r in records if r.get("cwd")), "")
-        project = project_name(cwd, pmap)
+        real = _project_name(cwd, pmap)
+        project = public_name(real)
+        # A local-only project's branch names are the third party's: never stored (#401).
+        hide_branch = real != "unknown" and local_only(real)
         events = skill_events(records)
         usage = usage_rows(records, "main", events, project)
         hooks = hook_rows(records, session_id, project)
@@ -593,6 +629,9 @@ def import_transcripts(pmap):
             hooks.extend(hook_rows(srecs, session_id, project))
             if agent == "reven":
                 verdicts.extend(verdict_rows(srecs, session_id, project))
+        if hide_branch:
+            for r in usage:
+                r["branch"] = ""
         yield main, {"usage": usage, "verdicts": verdicts, "hooks": hooks}
 
 
@@ -636,10 +675,48 @@ def append_tsv(path, cols, rows):
         fail(20, "cannot write %s: %s" % (path, e))
 
 
+def fix_local_rows(d):
+    """Rewrite, once, rows stored under the real name of a local-only project (#401):
+    `project` becomes its public name and `branch` is emptied. Rows already stored as
+    `local` or under a public name keep their project and lose their branch (older
+    versions kept the real branch). Returns the number of rows rewritten."""
+    names = {n: p for n, p in public_names().items() if local_only(n)}
+    safe = set(names.values()) | {"local"}
+    changed = 0
+    for t, (cols, _) in TABLES.items():
+        path = os.path.join(d, t + ".tsv")
+        rows = read_tsv(path, cols)
+        hit = 0
+        for r in rows:
+            if r["project"] in names:
+                r["project"] = names[r["project"]]
+                if "branch" in r:
+                    r["branch"] = ""
+                hit += 1
+            elif r["project"] in safe and r.get("branch"):
+                r["branch"] = ""
+                hit += 1
+        if not hit:
+            continue
+        tmp = path + ".tmp.%d" % os.getpid()
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write("\t".join(cols) + "\n")
+                for r in rows:
+                    f.write("\t".join(clean_field(r[c]) for c in cols) + "\n")
+            os.replace(tmp, path)
+        except OSError as e:
+            fail(20, "cannot write %s: %s" % (path, e))
+        changed += hit
+    return changed
+
+
 def cmd_collect(args):
-    if args:
-        fail(2, "collect takes no arguments")
+    fix = args == ["--fix"]
+    if args and not fix:
+        fail(2, "usage: collect [--fix]")
     d = ensure_store()
+    fixed = fix_local_rows(d) if fix else 0
     seen = {t: {r[key] for r in read_tsv(os.path.join(d, t + ".tsv"), cols)}
             for t, (cols, key) in TABLES.items()}
     new = {t: [] for t in TABLES}
@@ -672,12 +749,14 @@ def cmd_collect(args):
     for t, (cols, _) in TABLES.items():
         new[t].sort(key=lambda r: r["ts"])
         append_tsv(os.path.join(d, t + ".tsv"), cols, new[t])
-    changed = any(new.values())
+    changed = any(new.values()) or fixed > 0
     emit("OUTCOME", "applied" if changed else "unchanged")
     emit("CHANGED", "yes" if changed else "no")
     emit("ROWS_ADDED", len(new["usage"]))
     emit("VERDICTS_ADDED", len(new["verdicts"]))
     emit("HOOK_RUNS_ADDED", len(new["hooks"]))
+    if fix:
+        emit("ROWS_REWRITTEN", fixed)
     emit("FILES_SCANNED", files)
     emit("OLDEST_TRANSCRIPT", oldest.strftime("%Y-%m-%d") if oldest else "")
     emit("STORE", d)
@@ -938,7 +1017,7 @@ def pr_outcomes(since, paths):
     except (RuntimeError, ValueError) as e:
         sys.stderr.write("squad-stats: GitHub section skipped: %s\n" % e)
         return "gh-error", None
-    return "github", {"project": name, "prs": results}
+    return "github", {"project": public_name(name), "prs": results}
 
 
 def cmd_report(args):
@@ -1627,7 +1706,7 @@ def render_html(md_lines, ctx):
 
 def main(argv):
     if not argv:
-        fail(2, "usage: squad-stats.py collect | report [--days N] | branch <name>")
+        fail(2, "usage: squad-stats.py collect [--fix] | report [--days N] | branch <name>")
     verb, args = argv[0], argv[1:]
     if verb == "collect":
         cmd_collect(args)

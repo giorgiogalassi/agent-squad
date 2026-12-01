@@ -538,6 +538,51 @@ if [ -f "$STATE/progress.txt" ]; then
   OUTPUT="${OUTPUT}progress.txt (tail):${NL}$(tail -n 5 "$STATE/progress.txt")${NL}"
 fi
 
+# Stale ralph-run.md rows (#479): a batch branch renamed or squashed after Ralph leaves
+# its row naming a branch that exists nowhere. One line per such row (at most 5), naming
+# the likely new branch: one whose name starts with the issue key, else one with the same
+# tree as the row's Reviewed commit. Ralph's States: pending|running|resolved|escalated|
+# skipped|needs-review. skipped rows are ignored; resolved rows (normally squash-merged
+# with the branch deleted) are reported only when a likely new branch is found; the
+# "no likely new branch" line is kept for rows still in flight.
+if [ -f "$STATE/ralph-run.md" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  _stale=""; _sn=0
+  _refs="$(git -C "$ROOT" for-each-ref --format='%(refname:short) %(tree)' refs/heads refs/remotes/origin 2>/dev/null)"
+  while IFS='|' read -r _iss _br _rev _st; do
+    [ "$_sn" -ge 5 ] && break
+    [ "$_st" = skipped ] && continue
+    [ -n "$_br" ] && [ "$_br" != "-" ] || continue
+    git -C "$ROOT" rev-parse --verify -q "refs/heads/$_br" >/dev/null 2>&1 && continue
+    git -C "$ROOT" rev-parse --verify -q "refs/remotes/origin/$_br" >/dev/null 2>&1 && continue
+    _key="${_iss#\#}"; _cand=""; _why=""
+    while read -r _r _t; do
+      _r="${_r#origin/}"; [ "$_r" = "$_br" ] && continue
+      case "$_r" in "$_key"|"$_key"-*|"$_key"_*|"$_key"/*) _cand="$_r"; _why="name starts with $_key"; break ;; esac
+    done <<< "$_refs"
+    if [ -z "$_cand" ] && [ -n "$_rev" ] && [ "$_rev" != "-" ]; then
+      _tree="$(git -C "$ROOT" rev-parse --verify -q "$_rev^{tree}" 2>/dev/null)"
+      if [ -n "$_tree" ]; then
+        while read -r _r _t; do
+          [ "$_t" = "$_tree" ] && { _cand="${_r#origin/}"; _why="same tree as reviewed $_rev"; break; }
+        done <<< "$_refs"
+      fi
+    fi
+    [ -z "$_cand" ] && case "$_st" in pending|running|escalated|needs-review) ;; *) continue ;; esac
+    if [ -n "$_cand" ]; then
+      _stale="${_stale}ralph-run.md row $_iss names branch $_br, which exists neither locally nor on origin; likely renamed to $_cand ($_why). Record it: squad-progress.sh run-rename --issue $_iss --branch $_cand${NL}"
+    else
+      _stale="${_stale}ralph-run.md row $_iss names branch $_br, which exists neither locally nor on origin; no likely new branch found. Record it: squad-progress.sh run-rename --issue $_iss --branch <new>${NL}"
+    fi
+    _sn=$((_sn + 1))
+  done < <(awk -F'|' '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    /^\|/ { if (!idx) { for (i = 2; i < NF; i++) { h = trim($i); if (h == "Branch") b = i; if (h == "Reviewed") r = i; if (h == "State") t = i; if (h == "Issue") idx = i }
+             next }
+             if ($0 ~ /^\|[-| ]+\|[ \t]*$/) next
+             print trim($2) "|" trim($b) "|" trim($r) "|" trim($t) }' "$STATE/ralph-run.md")
+  [ -n "$_stale" ] && OUTPUT="${OUTPUT}Stale batch branches:${NL}${_stale}"
+fi
+
 if [ -f "$STATE/session.log" ]; then
   OUTPUT="${OUTPUT}session.log (tail):${NL}$( [ -n "$SQUAD_COMMON_OK" ] && { tail -n 5 "$STATE/session.log" | squad_fence_render log -; } || echo "(session.log withheld: squad-common.sh missing, cannot fence third-party text)" )${NL}"
 fi

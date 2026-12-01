@@ -131,7 +131,7 @@ components and modules. Understand existing patterns first.
 
 **Spend at most a third of your turn budget here, and write something
 before you reach it.** "Do not read the whole codebase" is not a limit
-you can act on; a count is. With the default `maxTurns: 40` that means
+you can act on; a count is. With `maxTurns: 40` (fixed in the frontmatter; no prompt value changes it) that means
 roughly 13 turns of exploring before the first file is written. Reading
 is not progress, and an agent that dies having read everything and
 written nothing has produced less than one that guessed and committed.
@@ -237,7 +237,18 @@ the first commit for the end of the task: at two thirds of your turn
 budget (roughly turn 27 of the default 40), commit whatever currently
 builds — service and store before UI, a component before its styling —
 with the normal message format (run the branch `assert` call first). It may be red (WIP): the red tests are
-what survives a hard stop. Amend it as you finish the rest.
+what survives a hard stop. Amend only this two-thirds checkpoint, and only
+while it is not pushed.
+
+**WIP checkpoint rule.** Besides the two-thirds checkpoint, commit after
+each acceptance criterion you complete, and at the latest after every 5 file
+edits since the last commit, so a stop never loses more than one step. The
+subject is `[#<issue-number>] wip: <what is done>`. Checkpoints stay in history
+(no squash; unless the project says otherwise) and may be red. `wip` commits
+are never amended or squashed. When your prompt says `Size: large` or `checkpoint
+commits: required`, this rule is mandatory and the two-thirds checkpoint is
+not enough on its own. On `cody resume`, start from the last `wip` commit
+(`git log --oneline`), do not redo what it already holds.
 
 There is no fallback at the limit: the harness stops you *at*
 `maxTurns`, with no warning turn in which to react. A checkpoint you
@@ -266,9 +277,11 @@ git commit -m "[#<issue-number>] brief description"   # GitHub issues: [#341], n
 git rev-parse HEAD
 ```
 
-If you took a checkpoint in 4c and have not pushed yet, fold the rest
-into it with `git commit --amend` (run the `assert` call first) instead of adding a second commit;
-once pushed, add a new commit rather than rewriting history.
+If you took the two-thirds checkpoint in 4c and have not pushed yet, fold the
+rest into it with `git commit --amend` (run the `assert` call first) instead of
+adding a second commit; once pushed, add a new commit rather than rewriting
+history. Never amend a `wip` commit: the final commit is a separate commit with
+the normal `[#<issue-number>] description` subject.
 
 **Stage by path, never `git add -A` or `git add .`.** A working tree is
 not yours alone: it routinely carries the user's own untracked notes,
