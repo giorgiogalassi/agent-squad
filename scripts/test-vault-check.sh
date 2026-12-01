@@ -2,6 +2,9 @@
 # Tests claude/hooks/vault-check.sh and its SessionStart wiring (#333).
 # Plain bash 3.2; every vault is a fixture, nothing touches ~/second-brain.
 set -u
+# The caller's session env must not steer the hooks under test (BSD sed has no \| so use -E).
+for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
+unset SECOND_BRAIN_PATH
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-vault-check
@@ -230,7 +233,7 @@ printf '{"projects":{"%s":"clean"}}\n' "$PROJ7" > "$V8/lore-config.json"
 o="$(cd "$PROJ7" && SECOND_BRAIN_PATH="$V8" bash "$TMPROOT/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 lacks "clean project: orientation has no Vault health block" "Vault health" "$o"
 
-# ---- budget: 400 files, under 200 ms without --all
+# ---- budget: 400 files, guard against a 10x slowdown (see bounds below)
 V9="$TMPROOT/v9"; mkvault "$V9"
 mkdir -p "$V9/projects/clean/notes"
 i=0; while [ $i -lt 400 ]; do printf 'n\n' > "$V9/projects/clean/notes/f$i.md"; i=$((i+1)); done
@@ -238,10 +241,11 @@ for n in 1 2 3 4 5 6 7 8 9 10 11 12; do mkdir -p "$V9/projects/p$n"; printf '# S
 # Guard against an order-of-magnitude slowdown, not normal variance: best of 3 runs.
 # Each assertion has its own bound, kept under 10x its typical CI time (check ~54 ms,
 # orientation ~133 ms) and above the worst CI flake seen (372 ms, orientation), so a
-# real 10x slowdown of either still fails. Locally both stay at 200 ms.
+# real 10x slowdown of either still fails. The same bounds apply locally and in CI: a
+# laptop running several agents or builds at once measured 286 ms (orientation) and
+# 482 ms (check) against the old 200 ms local budget with no code change (#516).
 # TEST_BUDGET_DELAY_S (test-only) injects a sleep into each timed run.
-CHECK_BUDGET_MS=200; ORIENT_BUDGET_MS=200
-if [ -n "${CI:-}" ]; then CHECK_BUDGET_MS=400; ORIENT_BUDGET_MS=1000; fi
+CHECK_BUDGET_MS=400; ORIENT_BUDGET_MS=1000
 HAVE_CLOCK=1; command -v python3 >/dev/null 2>&1 || HAVE_CLOCK=0
 now_ms() { python3 -c 'import time;print(int(time.time()*1000))'; }
 # best_ms <cmd...>: prints the fastest of 3 wall-clock runs in ms; a run whose

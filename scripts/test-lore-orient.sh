@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Tests claude/hooks/lore-orient.sh output shape. Plain bash 3.2; needs jq to validate.
 set -u
+# The caller's session env must not steer the hooks under test (BSD sed has no \| so use -E).
+for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
+unset SECOND_BRAIN_PATH
 # Never write the real vault incident store.
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
