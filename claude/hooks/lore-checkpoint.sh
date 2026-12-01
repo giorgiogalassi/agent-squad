@@ -351,9 +351,21 @@ sync_index() {
   local idx upd st r1 r2 probe wr
   idx="$(squad_vault_rroot "$VAULT" "$SQUAD_VAULT_LEVEL")/INDEX.md"
   [ -f "$idx" ] && [ -f "$STATUS" ] && [ -f "$HOOK_DIR/vault-check.sh" ] || return 0
-  squad_local_only "$VAULT" "$DISPLAY" && return 0
   upd="$(sed -n 's/^Last updated: \([0-9-]*\).*/\1/p' "$STATUS" | head -n 1)"
   [ -n "$upd" ] || return 0
+  # A local-only project (#401) gets one neutral row: public name, status local, no link.
+  if squad_local_only "$VAULT" "$DISPLAY"; then
+    # Dry run on a copy: the vault-level worktree is only created when the row changes.
+    probe="$(mktemp)"; cp "$idx" "$probe"
+    r1="$( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_local_row "$probe" "$DISPLAY" "$upd" "$VAULT" 2>/dev/null )"
+    rm -f "$probe"
+    [ -n "$r1" ] || return 0
+    wr="$(squad_vault_wroot "$VAULT" "$SQUAD_VAULT_LEVEL" 2>/dev/null)" && [ -n "$wr" ] && [ -f "$wr/INDEX.md" ] || return 0
+    ( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_local_row "$wr/INDEX.md" "$DISPLAY" "$upd" "$VAULT" >/dev/null 2>&1 )
+    git -C "$VAULT" rev-parse --git-dir >/dev/null 2>&1 || return 0
+    SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "lore: index $(squad_public_name "$VAULT" "$DISPLAY")" --paths INDEX.md >/dev/null 2>&1
+    return 0
+  fi
   st=active; grep -q '^tags:.*paused' "$STATUS" && st=paused
   # Dry run on a copy: the vault-level worktree is only created when the row changes.
   probe="$(mktemp)"; cp "$idx" "$probe"

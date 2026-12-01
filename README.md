@@ -492,6 +492,13 @@ On the first `/seed`, Seed creates the vault mapping (and the vault, after askin
   by default).
 - `lore-config.local.json` (same schema, untracked, listed in the vault
   `.gitignore`) maps local-only projects; it is read before `lore-config.json`.
+  An optional `"public": {"/abs/root": "client-1"}` gives a local-only project a
+  neutral name (#401): commit messages, its INDEX row (`| client-1 | local | date |`,
+  no link), the `squad-stats` rows (`project` = the public name, `branch` empty;
+  `squad-stats.py collect --fix` rewrites older rows once) and promoted rules
+  (`[global, from client-1]`) use it instead of `local`. `lore check` reports
+  `LOCAL_LEAK=<file> <public name>` when a tracked file under `projects/`,
+  `squad-stats/` or `INDEX.md` holds the real name.
 - Per-project `.squad/` state lives inside the vault at
   `<vault>/projects/<project-name>/.squad/`, not in the host project directory.
 - Optional per-project `context` in `lore-config.json`

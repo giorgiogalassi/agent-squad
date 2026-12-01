@@ -203,7 +203,11 @@ only; project-only → `projects/<n>/decisions.md` only. Never both.
    `- [YYYY-MM-DD] [global] <rule>`, or
    `- [YYYY-MM-DD] [global, from <project>] <rule>` when validated on a
    project, except a local-only project (`git -C <vault> check-ignore -q
-   projects/<n>/status.md` succeeds): write `[global]`, never its name. Never a `[<project>]`-only tag. Write nothing to decisions.md.
+   projects/<n>/status.md` succeeds): never its real name. When
+   `lore-config.local.json` gives it a public name (#401), write
+   `[global, from <publicName>]`, reading the name from
+   `bash -c '. "${CLAUDE_PLUGIN_ROOT}/hooks/squad-common.sh"; squad_public_name <vault> <n>'`
+   (it prints `local` when none is set: then write `[global]`). Never a `[<project>]`-only tag. Write nothing to decisions.md.
 3. **Project-only.** Write through `lore decide` (same entry and caps as below). Append exactly one `[rule]` entry to
    `projects/<n>/decisions.md` (see Decision format), with project
    context. `--decision` (or, when the text is a design decision rather

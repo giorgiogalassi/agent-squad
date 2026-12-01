@@ -35,6 +35,8 @@
 # Vault scope (preceded by VAULT_SCOPE=vault):
 #   VAULT_STRAY_ROOT=<file>
 #   VAULT_PROJECT_NO_INDEX=<project>
+#   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or INDEX.md
+#                                      holding the real name of a local-only project (#401)
 #   VAULT_CONFIG_INVALID=<file>        lore-config(.local).json that fails to parse;
 #                                      UNMAPPED is not reported while one is invalid
 #   VAULT_PROJECT_UNMAPPED=<project>   folder in projects/ named by no entry in
@@ -98,6 +100,47 @@ index_set_row() {
         new = "| [[projects/" name "/status\\|" name "]] | " st " | " date " |"
         for (i = n; i > last; i--) lines[i + 1] = lines[i]
         lines[last + 1] = new; n++; res = "added"
+      } else exit
+      for (i = 1; i <= n; i++) print lines[i] > out
+      print res
+    }' "$idx")" || res=""
+  if [ -n "$res" ] && [ -s "$tmp" ]; then mv "$tmp" "$idx"; else rm -f "$tmp"; res=""; fi
+  echo "$res"
+}
+
+# index_set_local_row <index.md> <project> <date> [<vault>]: the INDEX row of a local-only
+# project (#401): its public name (squad_public_name), status "local", the date, no
+# wikilink (the folder is not in the remote, and the real name must not be either).
+# Same table and same awk shape as index_set_row; prints "date", "added" or "".
+# A project that is not local-only is left to index_set_row; one with no public name
+# gets no row.
+index_set_local_row() {
+  local idx="$1" name="$2" date="$3" vault="${4:-}" pub tmp res
+  [ -f "$idx" ] || return 0
+  [ -n "$vault" ] || vault="$(dirname "$idx")"
+  squad_local_only "$vault" "$name" || return 0
+  pub="$(squad_public_name "$vault" "$name")"
+  # No public name set: no row (several unnamed projects would share "local").
+  [ "$pub" != local ] || return 0
+  tmp="$idx.vl.$$"
+  res="$(IDX_NAME="$pub" IDX_DATE="$date" awk -v out="$tmp" '
+    BEGIN { name = ENVIRON["IDX_NAME"]; date = ENVIRON["IDX_DATE"]; res = "" }
+    { lines[++n] = $0
+      if ($0 ~ /^## /) insec = ($0 == "## Projects")
+      if (insec && substr($0, 1, 1) == "|") last = n
+      if (insec && substr($0, 1, 1) == "|") {
+        c = split($0, f, "|"); cell = f[2]; gsub(/^ +| +$/, "", cell)
+        if (cell == name) { row = n; old = f[c - 1]; gsub(/^ +| +$/, "", old); ost = f[c - 2]; gsub(/^ +| +$/, "", ost) } } }
+    END {
+      if (row) {
+        if (old >= date && ost == "local") exit
+        c = split(lines[row], f, "|")
+        f[c - 1] = " " date " "; f[c - 2] = " local "
+        s = ""; for (i = 2; i < c; i++) s = s "|" f[i]
+        lines[row] = s "|"; res = "date"
+      } else if (last) {
+        for (i = n; i > last; i--) lines[i + 1] = lines[i]
+        lines[last + 1] = "| " name " | local | " date " |"; n++; res = "added"
       } else exit
       for (i = 1; i <= n; i++) print lines[i] > out
       print res
@@ -237,7 +280,11 @@ check_project() {
   # --fix first, so the findings below describe what is left.
   if [ "$fix" = 1 ]; then
     if [ -f "$status" ] && [ -n "$updated" ]; then
-      r="$(index_set_row "$idx" "$name" "$([ "$paused" = 1 ] && echo paused || echo active)" "${updated%% *}")"
+      if squad_local_only "$vault" "$name"; then
+        r="$(index_set_local_row "$idx" "$name" "${updated%% *}" "$vault")"
+      else
+        r="$(index_set_row "$idx" "$name" "$([ "$paused" = 1 ] && echo paused || echo active)" "${updated%% *}")"
+      fi
       case "$r" in
         date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}" ;;
         added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}" ;;
@@ -363,7 +410,37 @@ EOF2
       done
     fi
   fi
+  out="${out}$(check_local_leak "$vault")"
   if [ -n "$out" ]; then emit VAULT_SCOPE vault; printf '%s' "$out"; fi
+}
+
+# check_local_leak <vault> (#401): LOCAL_LEAK=<file> <public name> for each tracked
+# file under projects/, squad-stats/ or INDEX.md that contains the real name of a
+# local-only project (a word match, case-insensitive). The finding names the file and
+# the public name, never the real name. Names come from the projects of
+# lore-config.local.json and the folders of projects/ that the vault git-ignores.
+check_local_leak() {
+  local vault="$1" names="" n f pub
+  git -C "$vault" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  if command -v jq >/dev/null 2>&1 && [ -f "$vault/lore-config.local.json" ]; then
+    names="$(jq -r '.projects[]? | strings' "$vault/lore-config.local.json" 2>/dev/null)"
+  fi
+  for f in "$vault"/projects/*/; do
+    [ -d "$f" ] || continue
+    n="${f%/}"; n="${n##*/}"; names="${names}${NL}${n}"
+  done
+  # One git call for the whole list (a fork per project breaks the time budget).
+  names="$(printf '%s\n' "$names" | sed '/^$/d' | sort -u)"
+  [ -n "$names" ] || return 0
+  local shared; shared="$(printf '%s\n' "$names" | squad_shared_projects "$vault")"
+  local locals; locals="$(if [ -n "$shared" ]; then printf '%s\n' "$names" | grep -vxF "$shared"; else printf '%s\n' "$names"; fi)"
+  [ -n "$locals" ] || return 0
+  printf '%s\n' "$locals" | while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    pub="$(squad_public_name "$vault" "$n")"
+    git -C "$vault" grep -I -l -i -w -F -e "$n" -- projects squad-stats INDEX.md 2>/dev/null \
+      | while IFS= read -r f; do printf 'LOCAL_LEAK=%s %s\n' "$f" "$pub"; done
+  done
 }
 
 render() {
@@ -384,6 +461,7 @@ render() {
       JOURNAL_POINTER_MISSING) echo "decisions.md: context is repo and $v has no JOURNAL pointer (#330)" ;;
       VAULT_STRAY_ROOT) echo "vault root: stray file $v" ;;
       VAULT_PROJECT_UNMAPPED) echo "projects/$v exists but no lore-config.json or lore-config.local.json entry maps a checkout to it (run /seed, or map it in lore-config.local.json for a local-only project)" ;;
+      LOCAL_LEAK) echo "tracked file ${v% *} contains the real name of a local-only project (public name ${v##* }): remove it and rewrite stats rows with: squad-stats.py collect --fix" ;;
       VAULT_CONFIG_INVALID) echo "$v is not valid JSON; project mappings in it are ignored (fix or restore it)" ;;
       VAULT_PROJECT_NO_INDEX) echo "INDEX.md: project $v has a status.md and no row" ;;
       FIXED_INDEX_ROW_DATE) echo "fixed: INDEX row date for $v" ;;
