@@ -236,7 +236,7 @@ in practice — regressions here are caught by looking.)
 the first commit for the end of the task: at two thirds of your turn
 budget (roughly turn 27 of the default 40), commit whatever currently
 builds — service and store before UI, a component before its styling —
-with the normal message format. It may be red (WIP): the red tests are
+with the normal message format (run the branch `assert` call first). It may be red (WIP): the red tests are
 what survives a hard stop. Amend it as you finish the rest.
 
 There is no fallback at the limit: the harness stops you *at*
