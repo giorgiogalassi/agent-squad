@@ -65,7 +65,9 @@ Verbs (stdout follows SCRIPT_CONTRACT.md: KEY=value lines only):
 Units (nodes of the change graph, `groups` of every graph.json), first
 source that yields units wins, so a unit always comes from the project's
 own declarations when it has any:
-  1. manifest  project.json, pyproject.toml / setup.py / setup.cfg, and
+  1. manifest  A Claude plugin (`.claude-plugin/plugin.json`) split into one unit
+               per skill folder, per agent file and one for hooks, plus
+               project.json, pyproject.toml / setup.py / setup.cfg, and
                package.json (the folders `workspaces` / pnpm-workspace.yaml
                name; with none declared, every nested package.json). The
                unit id is the manifest folder, its label the declared name.
@@ -114,10 +116,13 @@ name they export; barrel files (index.*, __init__.py) are not declarations.
 
 Planned graph (written by Forge, read by `check`; intent, never truth), JSON:
   {"version": 1, "kind": "planned", "generated": "YYYY-MM-DD",
-   "units":      [{"id": "<unit id>", "note": "<why>"}],     units expected to change
+   "units":      [{"id": "<unit id>", "note": "<why>", "new": true?}],  units expected to change;
+                 `new: true` marks a unit that does not exist yet
    "edges":      [{"from": "<unit id>", "to": "<unit id>"}], new dependencies expected
    "boundaries": [{"from": "<unit id|glob>", "to": "<unit id|glob>", "reason": "<why>"}]}
-`boundaries` are dependencies that must not exist (`*` globs allowed). Drift
+`check --validate` extracts the groups of the project (the same unit ids `diff`
+reports) and exits 10 naming every unit id that is neither one of them nor
+flagged `"new": true`. `boundaries` are dependencies that must not exist (`*` globs allowed). Drift
 kinds: unplanned_unit (a changed unit not in `units`), unplanned_dependency (an
 added edge not in `edges`), broken_boundary (an added edge matching a
 boundary; reported instead of unplanned_dependency). The `(workspace)` and
@@ -716,6 +721,34 @@ def folder_units(files):
     return [Unit(r, r, [r], "folder") for r in roots]
 
 
+def plugin_units(files, taken):
+    """Units of every Claude plugin (a `.claude-plugin/plugin.json` folder): one per
+    skill folder, one per agent file, one for hooks. The plugin folder itself is
+    not a unit, so a change to two skills shows as two units."""
+    out = []
+    for f in sorted(files):
+        if not (f == ".claude-plugin/plugin.json" or f.endswith("/.claude-plugin/plugin.json")):
+            continue
+        d = f[:-len("/.claude-plugin/plugin.json")] if "/" in f else ""
+        pre = d + "/" if d else ""
+        found = []
+        for g in sorted(files):
+            if not g.startswith(pre):
+                continue
+            parts = g[len(pre):].split("/")
+            if parts[0] == "skills" and len(parts) > 2:
+                found.append(pre + "skills/" + parts[1])
+            elif parts[0] == "agents" and len(parts) == 2:
+                found.append(g)
+            elif parts[0] == "hooks" and len(parts) > 1:
+                found.append(pre + "hooks")
+        for uid in sorted(set(found)):
+            if uid not in taken:
+                taken.add(uid)
+                out.append(Unit(uid, uid, [uid], "manifest"))
+    return out
+
+
 def discover(snap, scout_path=None):
     files = snap.files
     mf = {}
@@ -771,6 +804,7 @@ def discover(snap, scout_path=None):
         pj = load_json(texts.get(ms.get("package.json", ""))) if "package.json" in ms else None
         if isinstance(pj, dict) and isinstance(pj.get("name"), str):
             pkg_names[pj["name"]] = d
+    units += plugin_units(files, set(u.id for u in units))
     source = "manifest" if units else None
     if not units:
         groups = module_map(scout_path) if scout_path else []
@@ -1409,6 +1443,14 @@ def cmd_check(argv):
         fail(2, usage)
     plan = load_plan(plan_path)
     if o.get("validate"):
+        root = os.path.abspath(o.get("root") or paths.get("PROJECT_ROOT") or "")
+        if os.path.isdir(root):
+            scout = o.get("scout") or (os.path.join(squad_dir, "scout-cache.md") if squad_dir else None)
+            known = set(discover(TreeSnapshot(root), scout).units) | set(SKIP_DRIFT)
+            bad = [u["id"] for u in plan["units"] if u["id"] not in known and u.get("new") is not True]
+            if bad:
+                fail(10, "planned graph %s: unit id(s) %s are not groups of `extract` and not flagged \"new\": true"
+                     % (plan_path, ", ".join(bad)))
         emit("OUTCOME", "unchanged")
         emit("CHANGED", "no")
         emit("PLAN", plan_path)

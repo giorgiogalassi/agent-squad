@@ -389,12 +389,14 @@ yourself. Write `<SQUAD_DIR>/forge/planned-graph.json` beside the YAML:
 
 ```json
 {"version": 1, "kind": "planned", "generated": "YYYY-MM-DD",
- "units": [{"id": "<unit id from groups, or a new one>", "note": "<why it changes>"}],
+ "units": [{"id": "<unit id from groups>", "note": "<why it changes>"}, {"id": "<new unit id>", "note": "<why>", "new": true}],
  "edges": [{"from": "<unit id>", "to": "<unit id>"}],
  "boundaries": [{"from": "<unit id or glob>", "to": "<unit id or glob>", "reason": "<why it must not exist>"}]}
 ```
 
-`units` = every unit the analysis expects to change; `edges` = new
+`units` = every unit the analysis expects to change, each with an id copied
+from `groups` (never the scout's names); a unit that does not exist yet carries
+`"new": true`, otherwise `--validate` exits 10 naming it; `edges` = new
 dependencies it expects (an existing edge is not listed); `boundaries` =
 dependencies that must not exist, from the constraints and the project's
 rules. Then validate it:

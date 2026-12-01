@@ -391,7 +391,7 @@ gcheck --plan "$PC" --diff "$DJ" --out "$DR"
 check "X-5 check re-run unchanged" "unchanged/no" "$(key OUTCOME)/$(key CHANGED)"
 gcheck --plan "$PA" --root "$N" --base main --head feat --out "$TMPROOT/out/drift2.json" --cache ""
 check "X-6 check builds the diff itself from --base/--head" "0/0" "$RC/$(key DRIFT_COUNT)"
-gcheck --plan "$PA" --validate
+gcheck --plan "$PA" --validate --root "$N"
 check "X-7 --validate counts the plan" "0/3/1/0" "$RC/$(key PLANNED_UNITS)/$(key PLANNED_EDGES)/$(key PLANNED_BOUNDARIES)"
 printf '{"kind":"planned","units":[{"name":"x"}]}\n' > "$TMPROOT/bad.json"
 gcheck --plan "$TMPROOT/bad.json" --validate
@@ -400,6 +400,25 @@ gcheck --plan "$TMPROOT/none.json" --diff "$DJ"
 check "X-9 missing plan: rc 10" "10" "$RC"
 gcheck --plan "$PA"
 check "X-10 no diff and no refs: rc 2" "2" "$RC"
+printf '{"version":1,"kind":"planned","units":[{"id":"apps/shell"},{"id":"Reader"}],"edges":[],"boundaries":[]}\n' > "$TMPROOT/plan-r.json"
+gcheck --plan "$TMPROOT/plan-r.json" --validate --root "$N"
+check "X-11 --validate: unit id that is no group and not new: rc 10 naming it" "10/1" "$RC/$(grep -c 'Reader' "$TMPROOT/err")"
+printf '{"version":1,"kind":"planned","units":[{"id":"apps/shell"},{"id":"Reader","new":true}],"edges":[],"boundaries":[]}\n' > "$TMPROOT/plan-n.json"
+gcheck --plan "$TMPROOT/plan-n.json" --validate --root "$N"
+check "X-12 --validate: a unit flagged new passes" "0/2" "$RC/$(key PLANNED_UNITS)"
+
+# A Claude plugin splits into skill folders, agent files and hooks.
+PL="$TMPROOT/plug"; git init -q -b main "$PL"
+printf '{"name":"p"}\n' | w "$PL/claude/.claude-plugin/plugin.json"
+printf 'x\n' | w "$PL/claude/skills/chisel/SKILL.md"
+printf 'x\n' | w "$PL/claude/skills/forge/SKILL.md"
+printf 'x\n' | w "$PL/claude/agents/reader.md"
+printf 'x\n' | w "$PL/claude/hooks/a.sh"
+printf 'x\n' | w "$PL/README.md"
+commit "$PL" base
+python3 "$GRAPH" extract --root "$PL" --ref HEAD --level unit --out "$TMPROOT/out/plug.json" >/dev/null 2>&1
+check "PU-1 plugin: one unit per skill, per agent file, one for hooks" "manifest ['claude/agents/reader.md', 'claude/hooks', 'claude/skills/chisel', 'claude/skills/forge']" \
+  "$(pj "$TMPROOT/out/plug.json" 'd["unit_source"]+" "+str(sorted(g["id"] for g in d["groups"]))')"
 
 # event: an edge added by one issue and removed by the next is on the timeline
 # although the net diff shows neither.

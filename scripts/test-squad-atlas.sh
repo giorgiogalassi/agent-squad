@@ -188,6 +188,14 @@ mkdir -p "$CL/app"
 SQUAD_PROJECT_ROOT="$CL/app" run below
 check "P-15 below-root project: units grouped despite the repo-root prefix" "manifest/libs/a,libs/b" "$(key UNIT_SOURCE)/$(key MODULES)"
 
+# A Claude plugin splits into skills, agents and hooks: two touched skills/agents are two units.
+( cd "$CL" && git checkout -q -b plug origin/main && mkdir -p claude/.claude-plugin claude/skills/chisel claude/skills/forge claude/agents claude/hooks \
+  && echo '{"name":"p"}' > claude/.claude-plugin/plugin.json && echo x > claude/skills/chisel/SKILL.md && echo x > claude/skills/forge/SKILL.md \
+  && echo x > claude/agents/reader.md && echo x > claude/hooks/h.sh && git add -A && git commit -qm plugin \
+  && echo y >> claude/skills/chisel/SKILL.md && echo y >> claude/agents/reader.md && git add -A && git commit -qm touch && git checkout -q main )
+run plug --base plug~1
+check "P-16 plugin manifest: a skill and an agent are two units" "manifest/claude/agents/reader.md,claude/skills/chisel" "$(key UNIT_SOURCE)/$(key MODULES)"
+
 ( cd "$CL" && git remote remove origin )
 run feat
 check "A-7 no origin: falls back to local main" "0/main/4" "$RC/$(key BASE)/$(key COMMITS)"
