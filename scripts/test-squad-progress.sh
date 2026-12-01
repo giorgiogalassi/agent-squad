@@ -267,22 +267,35 @@ check "off main direct: nothing written" "" "$(git -C "$V" status --porcelain)"
 # 10b. Content branch checked out (#502): a branch that carries real commits of its own.
 # Neither the writers nor the SessionEnd hook may add a commit to it, in PR mode
 # (session worktree) or direct mode (refusal, exit 10).
-cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,vault-check.sh} "$TMPROOT/hooks/"
+# Local-only vaults (no origin) are out of scope here by design (#427).
+# The fixture must reach the writers: every sourced helper copied, path-resolve.sh executable.
+cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,vault-check.sh,decisions-lint.sh} "$TMPROOT/hooks/"
+chmod +x "$TMPROOT/hooks/path-resolve.sh"
 mkdir -p "$TMPROOT/cpbin"; printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$TMPROOT/cpbin/claude"; chmod +x "$TMPROOT/cpbin/claude"
 for MODE502 in pr direct; do
   mkvault c-$MODE502 "{\"vault_main\": \"$MODE502\"}"; V="$TMPROOT/c-$MODE502"
   printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2020-01-01 00:00 by x\n\n## Goal\n\n## Last checkpoint\n\n## Context refs\n' > "$V/projects/proj/status.md"
-  printf '| proj | active | 2020-01-01 |\n' > "$V/INDEX.md"
+  printf '# Index\n\n## Projects\n\n| Project | Status | Last updated |\n|---|---|---|\n| [[projects/proj/status\\|proj]] | active | 2019-01-01 |\n' > "$V/INDEX.md"
   git -C "$V" add -A; git -C "$V" commit -qm status; git -C "$V" push -q origin main 2>/dev/null
   git -C "$V" switch -qc content/x; echo c > "$V/c.txt"; git -C "$V" add c.txt; git -C "$V" commit -qm content
   TIP="$(git -C "$V" rev-parse content/x)"
   sp "$V" append --issue '#1' --line 't'
   if [ "$MODE502" = pr ]; then check "content branch $MODE502: append exits 0" 0 "$RC"; else check "content branch $MODE502: append exits 10" 10 "$RC"; fi
   sp "$V" log --source seed --line x
-  [ "$RC" = 0 ] || [ "$RC" = 10 ] && ok "content branch $MODE502: log exits 0 or 10" || bad "content branch $MODE502: log exited $RC"
+  if [ "$MODE502" = pr ]; then check "content branch $MODE502: log exits 0" 0 "$RC"; else check "content branch $MODE502: log exits 10" 10 "$RC"; fi
   fold "$V"
-  printf '{"cwd":"%s","session_id":"s502"}' "$TMPROOT" | SECOND_BRAIN_PATH="$V" PATH="$TMPROOT/cpbin:$PATH" bash "$TMPROOT/hooks/lore-checkpoint.sh" >/dev/null 2>&1
+  printf '{"cwd":"%s","session_id":"s502"}' "$TMPROOT" | SECOND_BRAIN_PATH="$V" PATH="$TMPROOT/cpbin:$PATH" bash "$TMPROOT/hooks/lore-checkpoint.sh" >"$TMPROOT/hook-out" 2>&1
   sleep 1.5
+  # Positive signal that the hook reached its writers (a guard bail would pass the
+  # "no commit" checks trivially): PR mode lands the INDEX sync on the vault-level
+  # session branch, direct mode refuses at the off-default guard and logs it.
+  if [ "$MODE502" = pr ]; then
+    check "content branch pr: INDEX sync committed on the vault-level session branch" 1 \
+      "$(git -C "$V" log --format=%s --branches='lore/_vault-*' | grep -c '^lore: index proj')"
+  else
+    check "content branch direct: hook refused at the off-default guard" 1 \
+      "$(grep -c 'not on its default branch' "$V/projects/proj/.lore-checkpoint.log" 2>/dev/null)"
+  fi
   check "content branch $MODE502: no commit on content/x" "$TIP" "$(git -C "$V" rev-parse content/x)"
   check "content branch $MODE502: no lore: commit on content/x" 0 "$(git -C "$V" log --format=%s main..content/x | grep -c '^lore:')"
   check "content branch $MODE502: checkout files not modified by us" "" "$(git -C "$V" status --porcelain --untracked-files=no)"
