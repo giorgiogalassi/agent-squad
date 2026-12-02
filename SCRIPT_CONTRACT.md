@@ -241,7 +241,21 @@ found, project not configured or invalid result, 20 tool failure; failures print
   block, clarifications without `## Proposed clarifications` or a `- ` statement, invalid
   result. Emits `VERDICT`, `BLOCKERS`, `GUESSES`, `INFERRED`, `STE_FINDINGS`,
   `RESULT_FILE`, `PATCH_FILE`, `OUTCOME=written`, `CHANGED=yes`.
-- Tests: `scripts/test-ready.sh` (gh shim, repo mode). Lint check 18 keeps module skills
+- `measure-prepare <key>`: needs `<STATE_DIR>/readiness/<key>/result.json` and the ticket
+  file `<STATE_DIR>/readiness/tickets/<key>.json`, else exit 10 (`REASON=no-result` or
+  `no-ticket`, hint `run /ready <key> first`). Builds the patched ticket in a fresh
+  `ready-work.*` directory with `patch-apply.py` (its exit 10 and 20 pass through). Emits
+  `RAW_FILE`, `PATCHED_FILE`, `RESULT_FILE`, `WORK_DIR`, `OUTCOME=prepared`.
+- `measure-write <key> --raw <f> x3 --patched <f> x3 [--date YYYY-MM-DD] [--work-dir <d>]`:
+  counts each Reader reply with `squad-readiness.sh result` and writes
+  `<STATE_DIR>/readiness/measure-<key>-<YYYYMMDD>.json` (same day: overwritten):
+  `schema_version` 0, `ticket_key`, `date`, `runs` {`raw`, `patched`: [{`guesses`,
+  `blockers`, `inferred`}]}, `median` and `range` as `<variant>.<guesses|blockers|total>`
+  (`total` = guesses + blockers; range `[min, max]`). Emits `RAW_MEDIAN_TOTAL`,
+  `PATCHED_MEDIAN_TOTAL`, `MEASURE_FILE`, `OUTCOME=written`, `CHANGED=yes`. Exit 10: no
+  `result.json`, no ticket file, or a reply without `## Issue <key>` (nothing written);
+  20 unreadable file; 2 usage (not 3 + 3 files, bad key or date).
+- Tests: `scripts/test-ready.sh` (gh shim, repo mode), `scripts/test-ready-measure.sh`. Lint check 18 keeps module skills
   and agents off tracker CLIs and MCP tools: `scripts/test-squad-lint-tracker.sh`.
 
 ## The `apply-readiness` verb

@@ -9,6 +9,9 @@
 #   ready.sh prepare <key>
 #   ready.sh lint --file <path>
 #   ready.sh write <key> --reader <file> --clarifications <file> [--challenge <file>] [--work-dir <dir>]
+#   ready.sh measure-prepare <key>
+#   ready.sh measure-write <key> --raw <f> --raw <f> --raw <f> --patched <f> --patched <f> --patched <f>
+#                          [--date YYYY-MM-DD] [--work-dir <dir>]
 #
 # init: PROJECT_ROOT from `path-resolve.sh --project-root`; writes
 #   <PROJECT_ROOT>/.squad/config.json (schema_version 0, memory repo, tracker,
@@ -42,6 +45,22 @@
 #   PATCH_FILE, OUTCOME=written, CHANGED=yes.
 #   Exit 10: no ticket file or Reader block for <key>, bad clarifications, or an
 #   invalid result (nothing written); 20 tool failure; 2 usage.
+#
+# measure-prepare / measure-write: the scripted part of `/ready --measure <key>` (#540).
+#   measure-prepare needs <STATE_DIR>/readiness/<key>/result.json, else exit 10
+#   (REASON=no-result, hint `run /ready <key> first`). It builds the patched ticket in
+#   a fresh work dir with core/hooks/patch-apply.py (the result's `patch` on the ticket
+#   file `<STATE_DIR>/readiness/tickets/<key>.json`; no ticket file: exit 10). Emits
+#   RAW_FILE, PATCHED_FILE, RESULT_FILE, WORK_DIR (ready-work.*), OUTCOME=prepared.
+#   The skill runs the Reader 3 times on each file and saves the six replies.
+#   measure-write counts each reply with squad-readiness.sh result and writes
+#   <STATE_DIR>/readiness/measure-<key>-<YYYYMMDD>.json (same day: overwritten) with
+#   the runs, the median and the range per variant (measure-build.py). --date defaults
+#   to today. Exactly 3 --raw and 3 --patched. Emits RAW_MEDIAN_TOTAL,
+#   PATCHED_MEDIAN_TOTAL, MEASURE_FILE, OUTCOME=written, CHANGED=yes; removes --work-dir
+#   (only a directory named ready-work.*). Exit 10: no result.json, no ticket file, or a
+#   Reader reply without `## Issue <key>` (nothing written); 20 unreadable file or tool
+#   failure; 2 usage. Never writes to a tracker.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../../../core/hooks/squad-common.sh"
 HOOKS_CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../core/hooks" && pwd)"
@@ -53,8 +72,8 @@ fail10() { squad_emit REASON "$1"; squad_fail 10 "$2"; }
 VERB="${1:-}"
 [ $# -gt 0 ] && shift
 case "$VERB" in
-  init|prepare|lint|write) ;;
-  *) squad_fail 2 "usage: ready.sh init|prepare|lint|write ... (see the header)" ;;
+  init|prepare|lint|write|measure-prepare|measure-write) ;;
+  *) squad_fail 2 "usage: ready.sh init|prepare|lint|write|measure-prepare|measure-write ... (see the header)" ;;
 esac
 
 command -v jq >/dev/null 2>&1 || fail20 jq-missing "ready.sh: jq not found"
@@ -77,6 +96,9 @@ resolve_paths() {
     squad_fail 10 "no project directory resolved; run /ready --init"
   fi
 }
+
+# kv_of <KEY> <text>: the value of a KEY=value line.
+kv_of() { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 
 # glossary_path: prints the glossary file, or `none`.
 glossary_path() {
@@ -219,5 +241,81 @@ write)
   squad_emit STE_FINDINGS "$(jq -r '.ste_findings | length' "$OUT_DIR/result.json")"
   squad_emit RESULT_FILE "$OUT_DIR/result.json"; squad_emit PATCH_FILE "$OUT_DIR/patch.md"
   squad_emit OUTCOME written; squad_emit CHANGED yes
+  exit 0 ;;
+
+measure-prepare)
+  [ $# -eq 1 ] || squad_fail 2 "usage: ready.sh measure-prepare <key>"
+  KEY="$1"
+  case "$KEY" in *[!A-Za-z0-9._-]*|.|..|.*) squad_fail 2 "invalid ticket key '$KEY'" ;; esac
+  resolve_paths
+  RESULT="$STATE_DIR_R/readiness/$KEY/result.json"
+  [ -f "$RESULT" ] || fail10 no-result "no result for $KEY: run /ready $KEY first"
+  TICKET="$STATE_DIR_R/readiness/tickets/$KEY.json"
+  [ -f "$TICKET" ] || fail10 no-ticket "no ticket file for $KEY: run /ready $KEY first"
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/ready-work.XXXXXX")" || fail20 tmp-failed "cannot create a work dir"
+  python3 "$HOOKS_CORE/patch-apply.py" --ticket "$TICKET" --patch "$RESULT" --out "$WORK/patched.json" >"$WORK/pa.out" 2>"$WORK/pa.err"; RC=$?
+  if [ "$RC" -ne 0 ]; then
+    grep '^REASON=' "$WORK/pa.out" | head -n 1
+    ERRT="$(tr '\n' ' ' < "$WORK/pa.err")"; rm -rf "$WORK"   # lint:tmp-ok
+    squad_fail "$RC" "${ERRT:-patch-apply failed for $KEY (exit $RC)}"
+  fi
+  squad_emit RAW_FILE "$TICKET"; squad_emit PATCHED_FILE "$WORK/patched.json"
+  squad_emit RESULT_FILE "$RESULT"; squad_emit WORK_DIR "$WORK"; squad_emit OUTCOME prepared
+  exit 0 ;;
+
+measure-write)
+  KEY="${1:-}"; [ $# -gt 0 ] && shift
+  RAWS=""; PATS=""; NRAW=0; NPAT=0; WORK=""; DATE=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --raw|--patched|--date|--work-dir)
+        [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
+        case "$1" in
+          --raw) RAWS="$RAWS$2
+"; NRAW=$((NRAW+1)) ;;
+          --patched) PATS="$PATS$2
+"; NPAT=$((NPAT+1)) ;;
+          --date) DATE="$2" ;;
+          --work-dir) WORK="$2" ;;
+        esac
+        shift 2 ;;
+      *) squad_fail 2 "unknown argument: $1" ;;
+    esac
+  done
+  [ -n "$KEY" ] || squad_fail 2 "usage: ready.sh measure-write <key> --raw <f> x3 --patched <f> x3 [--date <d>] [--work-dir <d>]"
+  case "$KEY" in *[!A-Za-z0-9._-]*|.|..|.*) squad_fail 2 "invalid ticket key '$KEY'" ;; esac
+  [ "$NRAW" -eq 3 ] && [ "$NPAT" -eq 3 ] || squad_fail 2 "need exactly 3 --raw and 3 --patched files"
+  [ -n "$DATE" ] || DATE="$(date +%Y-%m-%d)"
+  case "$DATE" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) squad_fail 2 "--date must be YYYY-MM-DD" ;; esac
+  resolve_paths
+  RESULT="$STATE_DIR_R/readiness/$KEY/result.json"
+  [ -f "$RESULT" ] || fail10 no-result "no result for $KEY: run /ready $KEY first"
+  TICKET="$STATE_DIR_R/readiness/tickets/$KEY.json"
+  [ -f "$TICKET" ] || fail10 no-ticket "no ticket file for $KEY: run /ready $KEY first"
+  for f in $(printf '%s%s' "$RAWS" "$PATS"); do
+    [ -r "$f" ] || fail20 unreadable "cannot read $f"
+  done
+
+  TMPD="$(mktemp -d "${TMPDIR:-/tmp}/ready-measure.XXXXXX")" || fail20 tmp-failed "cannot create a temp dir"
+  trap 'rm -rf "$TMPD"' EXIT   # lint:tmp-ok
+  : > "$TMPD/counts"
+  # Counting hashes the raw ticket into a throw-away result; only the counts are kept.
+  for VARIANT in raw patched; do
+    if [ "$VARIANT" = raw ]; then LIST="$RAWS"; else LIST="$PATS"; fi
+    for f in $(printf '%s' "$LIST"); do
+      CNT="$(bash "$HERE/squad-readiness.sh" result --reader "$f" --key "$KEY" --ticket "$TICKET" --out "$TMPD/one.json" 2>"$TMPD/err")"; RC=$?
+      [ "$RC" -eq 0 ] || fail10 bad-reader "Reader text $f: $(tr '\n' ' ' < "$TMPD/err")"
+      printf '%s %s %s %s\n' "$VARIANT" "$(kv_of GUESSES "$CNT")" "$(kv_of BLOCKERS "$CNT")" "$(kv_of INFERRED "$CNT")" >> "$TMPD/counts"
+    done
+  done
+  OUT_ROOT="$STATE_DIR_R/readiness"
+  MFILE="$OUT_ROOT/measure-$KEY-$(printf '%s' "$DATE" | tr -d -).json"
+  MEDS="$(python3 "$HERE/measure-build.py" --key "$KEY" --date "$DATE" --counts "$TMPD/counts" --out "$TMPD/measure.json" 2>"$TMPD/err")"; RC=$?
+  [ "$RC" -eq 0 ] || squad_fail "$RC" "$(tr '\n' ' ' < "$TMPD/err")"
+  cp "$TMPD/measure.json" "$MFILE.tmp.$$" && mv "$MFILE.tmp.$$" "$MFILE" || { rm -f "$MFILE.tmp.$$"; fail20 write-failed "cannot write $MFILE"; }
+  case "$WORK" in */ready-work.*) [ -d "$WORK" ] && rm -rf "$WORK" ;; esac   # lint:tmp-ok
+  set -- $MEDS
+  squad_emit RAW_MEDIAN_TOTAL "$1"; squad_emit PATCHED_MEDIAN_TOTAL "$2"
+  squad_emit MEASURE_FILE "$MFILE"; squad_emit OUTCOME written; squad_emit CHANGED yes
   exit 0 ;;
 esac
