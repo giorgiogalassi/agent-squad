@@ -2,7 +2,7 @@
 # squad-lint.sh — parity and contract lint for the claude/ and codex/ trees.
 #
 # Turns the exhortation in CLAUDE.md ("grep both trees before declaring
-# done") into a gate. Fifteen checks, each independent and each able to fail
+# done") into a gate. Eighteen checks, each independent and each able to fail
 # the run on its own:
 #
 #   1. path-resolution protocol presence in every skill and agent
@@ -52,7 +52,7 @@
 #  14. first contact through lore map (#429): claude/skills/seed/SKILL.md must
 #      not call `lore-map.sh set` (it calls `lore map`).
 #  15. one definition of the interface-level categories (#483): they live in
-#      claude/agents/reader.md; claude/skills/chisel/SKILL.md refers to it and
+#      claude/modules/readiness/agents/reader.md; claude/skills/chisel/SKILL.md refers to it and
 #      must not name two or more of their distinctive labels (`public API shape`,
 #      `new dependency`, `behaviour between units`).
 #
@@ -64,6 +64,11 @@
 #      .github/workflows/ spells ~/.claude/hooks or $HOME/.claude/hooks; the
 #      plugin root is the only install. *.md files are exempt. Escape:
 #      `lint:claude-hooks-ok` on the same line.
+#  18. tracker reads only through verbs (ADR-0002, #538): no skill or agent file under
+#      claude/modules/*/skills or claude/modules/*/agents runs `gh`, `curl`, `wget`, a
+#      Jira CLI (`jira`, `acli`), or names an `mcp__` tool; read-ticket and the other
+#      core/hooks verbs are the only way to a tracker. Escape: `lint:tracker-ok` on the
+#      same line.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -124,6 +129,10 @@ check_path_resolution_protocol() {
   fi
   if [ -d claude/agents ]; then
     target_files="$target_files $(find claude/agents -name '*.md')"
+  fi
+  # Module skills and agents (ADR-0006) are checked like the plugin-level ones.
+  if [ -d claude/modules ]; then
+    target_files="$target_files $(find claude/modules -path '*/skills/*' -name SKILL.md) $(find claude/modules -path '*/agents/*' -name '*.md')"
   fi
   if [ -d codex/agents ]; then
     target_files="$target_files $(find codex/agents -name '*.toml')"
@@ -349,7 +358,7 @@ EOF
 check_delegation_tool() {
   local f tools body before="$VIOLATIONS"
   section "5. delegation tool in allowed-tools"
-  for f in claude/skills/*/SKILL.md; do
+  for f in claude/skills/*/SKILL.md claude/modules/*/skills/*/SKILL.md; do
     [ -f "$f" ] || continue
     tools="$(grep -m1 '^allowed-tools:' "$f" || true)"
     body="$(awk '/^---$/{n++; next} n>=2' "$f")"
@@ -402,7 +411,7 @@ check_gh_write_ban() {
   fi
 
   local targets
-  targets="$( { find claude/skills -type f -name '*.md' 2>/dev/null; find claude/agents -maxdepth 1 -type f -name '*.md' 2>/dev/null; } | sort)"
+  targets="$( { find claude/skills claude/modules -path '*/skills/*' -type f -name '*.md' 2>/dev/null; find claude/agents claude/modules/*/agents -maxdepth 1 -type f -name '*.md' 2>/dev/null; } | sort)"
   for f in $targets; do
     lines=(); mut=()
     while IFS= read -r line || [ -n "$line" ]; do lines[${#lines[@]}]="$line"; done < "$f"
@@ -543,7 +552,7 @@ check_plugin_layout() {
         fail "$f sets frontmatter key '$key', which plugin subagents ignore"
       fi
     done
-  done < <(find claude/agents -maxdepth 1 -type f -name '*.md' 2>/dev/null)
+  done < <(find claude/agents claude/modules/*/agents -maxdepth 1 -type f -name '*.md' 2>/dev/null)
   [ "$VIOLATIONS" -eq "$before" ] && ok "plugin manifest, hooks.json and agent frontmatter are consistent"
 }
 
@@ -647,7 +656,7 @@ check_chisel_categories() {
     for p in 'public API shape' 'new dependency' 'behaviour between units'; do
       grep -qi "$p" "$f" && n=$((n+1))
     done
-    [ "$n" -ge 2 ] && fail "$f restates the interface-level categories; refer to claude/agents/reader.md instead"
+    [ "$n" -ge 2 ] && fail "$f restates the interface-level categories; refer to claude/modules/readiness/agents/reader.md instead"
   fi
   [ "$VIOLATIONS" -eq "$before" ] && ok "chisel refers to reader.md for the categories"
 }
@@ -717,6 +726,25 @@ EOF2
   [ "$VIOLATIONS" -eq "$before" ] && ok "no script references ~/.claude/hooks"
 }
 
+# ---------------------------------------------------------------------
+# Check 18: tracker reads only through verbs (ADR-0002). Stricter than check 6: not
+# even a read form of gh is allowed in module skills and agents.
+# ---------------------------------------------------------------------
+TRACKER_CMD_RE='(^|[^[:alnum:]_/.-])(gh|curl|wget|jira|acli) +[A-Za-z-]'
+check_tracker_verbs_only() {
+  local before="$VIOLATIONS" f hit line
+  section "18. tracker access only through core/hooks verbs"
+  while IFS= read -r f; do
+    hit="$(grep -nE "$TRACKER_CMD_RE|mcp__" "$f" 2>/dev/null | grep -vF 'lint:tracker-ok')"
+    [ -n "$hit" ] && while IFS= read -r line; do
+      fail "$f:${line%%:*}: names a tracker CLI or MCP tool (gh, curl, wget, jira, acli, mcp__); read tickets through claude/core/hooks/read-ticket"
+    done <<EOF3
+$hit
+EOF3
+  done < <({ find claude/modules -path '*/skills/*' -type f -name '*.md'; find claude/modules -path '*/agents/*' -type f -name '*.md'; } 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "module skills and agents reach a tracker only through core/hooks verbs"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -734,6 +762,7 @@ check_seed_uses_lore_map
 check_chisel_categories
 check_module_boundary
 check_no_home_hooks
+check_tracker_verbs_only
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

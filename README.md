@@ -254,8 +254,11 @@ agent-squad/
       cody.md       Claude agent definition for implementation
       reven.md      Claude agent definition for review
       lore.md       Claude agent for second-brain memory
-      challenge.md  Stateless agent that stress-tests a proposal or draft
-      reader.md     Stateless read-only agent that judges an issue as Cody receives it
+    modules/readiness/
+      agents/       challenge.md (stateless stress-test of a proposal or draft) and
+                    reader.md (stateless read-only judge of an issue as Cody receives it)
+      skills/ready/ /ready: assess an existing ticket, never writes to the tracker
+      hooks/        ready.sh (init, prepare, lint, write) and squad-readiness.sh
     hooks/
       path-resolve.sh Shared vault/project-root resolution. Required —
                        every skill and agent calls it as step one.
@@ -311,7 +314,7 @@ the plugin. Leaving both in place fires every hook twice.
 
 Plugin subagents ignore the `hooks`, `mcpServers`, `permissionMode` and
 `initialPrompt` frontmatter keys, so `squad-lint.sh` check 9 rejects them in
-`claude/agents/*.md`. `allowed-tools` in a skill pre-approves tools for the
+`claude/agents/*.md` and `claude/modules/*/agents/*.md`. `allowed-tools` in a skill pre-approves tools for the
 invoking turn only; it does not restrict other tools.
 
 ### Project board workflows (connected mode)

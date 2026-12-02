@@ -7,10 +7,10 @@
   "license": "MIT",
   "skills": ["./modules/readiness/skills"],
   "agents": [
-    "./agents/challenge.md",
     "./agents/cody.md",
     "./agents/lore.md",
-    "./agents/reader.md",
-    "./agents/reven.md"
+    "./agents/reven.md",
+    "./modules/readiness/agents/challenge.md",
+    "./modules/readiness/agents/reader.md"
   ]
 }

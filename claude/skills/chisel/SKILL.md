@@ -160,7 +160,7 @@ print the stderr line verbatim and stop; create nothing.
 Each issue: completable by one agent in one session without external
 context; mapped to acceptance criteria from the input; independent of
 the batch or explicitly ordered. Interface-level decisions, as
-`claude/agents/reader.md` defines them (that file is the only definition), are
+`claude/modules/readiness/agents/reader.md` defines them (that file is the only definition), are
 decided in the issue; internal choices stay with Cody. Never create issues for
 micro-tasks that belong as checklist items or anything out of scope in the PRD. A good issue: clear title, what and
 why, the criteria it covers, explicit dependencies.
