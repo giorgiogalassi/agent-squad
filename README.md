@@ -415,7 +415,7 @@ merged change reaches users once the plugin version is bumped
 
 `chisel-config-validate.py` is an optional CI-style gate that checks
 every `chisel-config.json` in the vault against the schema documented in
-`claude/skills/chisel/SKILL.md`. It is not invoked automatically
+`claude/modules/readiness/skills/chisel/SKILL.md`. It is not invoked automatically
 by any skill or agent — run it manually (`--prune` to remove flagged
 keys; read-only otherwise).
 

@@ -279,7 +279,7 @@ See `README.md`'s Installation section.
 
 Grep for `path-resolve.sh` to verify:
 
-- `claude/modules/readiness/skills/{forge,archy}/SKILL.md`, `claude/skills/{chisel,ralph,seed}/SKILL.md`
+- `claude/modules/readiness/skills/{forge,archy,chisel}/SKILL.md`, `claude/skills/{ralph,seed}/SKILL.md`
 - `claude/agents/{cody,reven,lore}.md`
 - `claude/hooks/lore-orient.sh`
 - `claude/core/hooks/path-resolve.sh` — the actual implementation; everything

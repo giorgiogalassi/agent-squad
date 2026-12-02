@@ -1,0 +1,9 @@
+gh auth status
+gh --version
+gh project view 2 --owner octocat
+gh issue create --title Parent batch --body Parent summary --label needs-review
+gh project item-add 2 --owner octocat --url https://github.com/stub-owner/stub-repo/issues/101
+gh issue create --title First slice --body First body --parent 101 --label needs-review
+gh project item-add 2 --owner octocat --url https://github.com/stub-owner/stub-repo/issues/102
+gh issue create --title Second slice --body Second body --parent 101 --blocked-by 102 --label needs-review --label blocked
+gh project item-add 2 --owner octocat --url https://github.com/stub-owner/stub-repo/issues/103

@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# create-ticket -- create one ticket in the project's tracker from a draft file (#542;
+# ADR-0002, ADR-0003: issue creation is a verb, opt-in through `apply`).
+# Contract: SCRIPT_CONTRACT.md "The create-ticket verb". Bash 3.2; needs jq, python3.
+#
+# Usage:
+#   create-ticket --draft <file> --batch-dir <dir> [--config <file>]
+#   create-ticket --preflight --batch-dir <dir> [--config <file>]
+#
+# Config: --config, else <SQUAD_DIR>/config.json; no file means tracker `github`. `tracker`
+# selects trackers/<tracker>/create-ticket.sh and preflight.sh.
+#
+# Create, in order (the first failing step stops the run with nothing created):
+#   1. the draft passes the `draft` schema and --batch-dir exists (else exit 2)
+#   2. <batch-dir>/created.json (`{"batch_id": ..., "created": {"<draft_key>": {"key", "url"}}}`;
+#      a missing file is an empty record whose batch_id is the directory name). The draft's key
+#      already there: print KEY, URL, OUTCOME=exists, exit 0, no call
+#   3. paths resolve; `apply` is on (else exit 10 apply-off); the mode is connected (else 10
+#      not-connected); trackers/<tracker>/create-ticket.sh exists (else 10 no-create-verb)
+#   4. meta.parent and every meta.blocked_by draft key map to a real key through created.json;
+#      one missing exits 10 REASON=dependency-not-created
+#   5. labels = meta.labels, meta.review_label (unless empty or `none`) and, when the readiness
+#      result next to the draft (<draft dir>/<draft basename without .json>.readiness.json) has
+#      verdict `blocked`, the blocked state label (`state_labels.blocked` of the config, else of
+#      <STATE_DIR>/chisel-config.json `chisel.state_labels.blocked`, else `blocked`). That file
+#      missing or unreadable: no label, READINESS=missing
+#   6. the tracker script creates the ticket; created.json is rewritten (temp file, then mv) right
+#      after, so a partial run leaves it consistent
+# Stdout: KEY, URL, OUTCOME=created|exists, READINESS=ready|blocked|missing, and
+# PROJECT_ADD=added|failed|skipped (the draft's meta.project, `<owner>/<number>`; a failed add
+# never undoes the created ticket). REASON= on a refusal or failure.
+# Exit 0 created or exists, 2 usage or bad draft, 10 refused, 20 failure.
+#
+# --preflight runs the tracker's checks before anything is created (the draft files in
+# <batch-dir>/D*.json name the projects): apply on, connected, tool and login, project reachable.
+# Stdout OUTCOME=ready; exit 0 ready, 10 refused (apply-off, not-connected, no-create-verb),
+# 20 a check failed (REASON=).
+
+. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+
+DRAFT=""; BATCH=""; CONFIG=""; HAVE_CONFIG=0; PRE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --draft|--batch-dir|--config)
+      [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
+      case "$1" in --draft) DRAFT="$2" ;; --batch-dir) BATCH="$2" ;; --config) CONFIG="$2"; HAVE_CONFIG=1 ;; esac
+      shift 2 ;;
+    --preflight) PRE=1; shift ;;
+    *) squad_fail 2 "unknown argument '$1'" ;;
+  esac
+done
+if [ "$PRE" = 1 ]; then
+  [ -z "$DRAFT" ] && [ -n "$BATCH" ] || squad_fail 2 "usage: create-ticket --preflight --batch-dir <dir> [--config <file>]"
+else
+  [ -n "$DRAFT" ] && [ -n "$BATCH" ] || squad_fail 2 "usage: create-ticket --draft <file> --batch-dir <dir> [--config <file>]"
+fi
+[ "$HAVE_CONFIG" = 0 ] || [ -f "$CONFIG" ] || squad_fail 2 "config file not found: $CONFIG"
+[ -d "$BATCH" ] || squad_fail 2 "batch dir not found: $BATCH"
+
+fail20() { squad_emit REASON "$1"; squad_fail 20 "$2"; }
+refuse() { squad_emit REASON "$1"; squad_fail 10 "$2"; }
+
+command -v jq >/dev/null 2>&1 || fail20 jq-missing "create-ticket: jq not found"
+command -v python3 >/dev/null 2>&1 || fail20 python3-missing "create-ticket: python3 not found"
+
+CREATED="$BATCH/created.json"
+BATCH_ID="$(basename "$(cd "$BATCH" && pwd)")"
+if [ "$PRE" = 0 ]; then
+  [ -f "$DRAFT" ] || squad_fail 2 "draft file not found: $DRAFT"
+  python3 "$SQUAD_HOOKS_DIR/squad-validate.py" --schema draft --file "$DRAFT" >/dev/null 2>&1 \
+    || squad_fail 2 "draft fails the draft schema: $DRAFT"
+  DKEY="$(jq -r '.meta.draft_key' "$DRAFT")"
+  case "$DKEY" in *[!A-Za-z0-9._-]*|"") squad_fail 2 "invalid draft key '$DKEY'" ;; esac
+
+  # Already created: no call, nothing resolved.
+  if [ -f "$CREATED" ]; then
+    jq -e '(.created | type) == "object"' "$CREATED" >/dev/null 2>&1 || fail20 bad-created "created.json is not a valid record: $CREATED"
+    if jq -e --arg k "$DKEY" '.created[$k] != null' "$CREATED" >/dev/null 2>&1; then
+      squad_emit KEY "$(jq -r --arg k "$DKEY" '.created[$k].key' "$CREATED")"
+      squad_emit URL "$(jq -r --arg k "$DKEY" '.created[$k].url // ""' "$CREATED")"
+      squad_emit OUTCOME exists
+      exit 0
+    fi
+  fi
+fi
+
+squad_resolve || fail20 not-configured "path resolution failed; run /ready --init"
+[ -n "${STATE_DIR:-}" ] || fail20 not-configured "no project resolved; run /ready --init"
+
+if [ "$HAVE_CONFIG" = 0 ] && [ -f "$SQUAD_DIR/config.json" ]; then CONFIG="$SQUAD_DIR/config.json"; fi
+TRACKER=github
+if [ -n "$CONFIG" ]; then
+  jq -e . "$CONFIG" >/dev/null 2>&1 || fail20 bad-config "invalid JSON in $CONFIG"
+  TRACKER="$(jq -r '(.tracker // "github") | strings' "$CONFIG" 2>/dev/null)"
+  [ -n "$TRACKER" ] || TRACKER=github
+fi
+APPLY="$(squad_apply_on "$CONFIG")"
+[ "$APPLY" = true ] || refuse apply-off "apply is off; set \"apply\": true in the project config to create tickets"
+[ "$TRACKER_MODE" = connected ] || refuse not-connected "tracker mode is $TRACKER_MODE; create-ticket writes only in connected mode"
+case "$TRACKER" in *[!a-z0-9_-]*) squad_fail 2 "unknown tracker '$TRACKER'" ;; esac
+SCRIPT="$SQUAD_HOOKS_DIR/trackers/$TRACKER/create-ticket.sh"
+[ -f "$SCRIPT" ] || refuse no-create-verb "tracker '$TRACKER' has no create verb in this release"
+TCONF="${CONFIG:--}"
+
+if [ "$PRE" = 1 ]; then
+  PROJECTS="$(for f in "$BATCH"/D*.json; do [ -f "$f" ] && jq -r '.meta.project // empty' "$f" 2>/dev/null; done | sort -u)"
+  # shellcheck disable=SC2086
+  POUT="$(PROJECT_ROOT="$PROJECT_ROOT" bash "$SQUAD_HOOKS_DIR/trackers/$TRACKER/preflight.sh" "$TCONF" $PROJECTS)"
+  PRC=$?
+  [ -n "$POUT" ] && printf '%s\n' "$POUT"
+  [ "$PRC" = 0 ] || exit 20
+  squad_emit OUTCOME ready
+  exit 0
+fi
+
+# Map the draft keys this draft depends on to real keys; a missing one creates nothing.
+real_key() {  # real_key <draft key>: prints the key, or nothing
+  [ -f "$CREATED" ] && jq -r --arg k "$1" '.created[$k].key // empty' "$CREATED" 2>/dev/null
+}
+PARENT_DK="$(jq -r '.meta.parent // empty' "$DRAFT")"
+PARENT_KEY=""
+if [ -n "$PARENT_DK" ]; then
+  PARENT_KEY="$(real_key "$PARENT_DK")"
+  [ -n "$PARENT_KEY" ] || refuse dependency-not-created "parent draft '$PARENT_DK' is not in created.json"
+fi
+BLOCKERS=""
+for dk in $(jq -r '.meta.blocked_by[]' "$DRAFT"); do
+  rk="$(real_key "$dk")"
+  [ -n "$rk" ] || refuse dependency-not-created "blocking draft '$dk' is not in created.json"
+  BLOCKERS="${BLOCKERS:+$BLOCKERS,}$rk"
+done
+
+# Labels: draft labels, review label, blocked label from the readiness result.
+RES="$(dirname "$DRAFT")/$(basename "$DRAFT" .json).readiness.json"
+READINESS=missing
+if [ -f "$RES" ] && python3 "$SQUAD_HOOKS_DIR/squad-validate.py" --schema readiness-result --file "$RES" >/dev/null 2>&1; then
+  READINESS="$(jq -r '.verdict' "$RES")"
+fi
+LABELS="$(jq -r '.meta.labels[]' "$DRAFT")"
+RV="$(jq -r '.meta.review_label // empty' "$DRAFT")"
+if [ -n "$RV" ] && [ "$RV" != none ]; then LABELS="$LABELS
+$RV"; fi
+if [ "$READINESS" = blocked ]; then
+  BL=""
+  [ -n "$CONFIG" ] && BL="$(jq -r '(.state_labels.blocked // empty) | strings' "$CONFIG" 2>/dev/null)"
+  [ -z "$BL" ] && [ -f "$STATE_DIR/chisel-config.json" ] \
+    && BL="$(jq -r '(.chisel.state_labels.blocked // empty) | strings' "$STATE_DIR/chisel-config.json" 2>/dev/null)"
+  [ -n "$BL" ] || BL=blocked
+  LABELS="$LABELS
+$BL"
+fi
+LABELS="$(printf '%s\n' "$LABELS" | awk 'NF && !seen[$0]++')"
+
+W="$(mktemp -d "${TMPDIR:-/tmp}/create-ticket.XXXXXX")" || fail20 write-failed "mktemp failed"
+trap 'rm -rf "$W"' EXIT   # lint:tmp-ok
+printf '%s\n' "$LABELS" > "$W/labels"
+
+TOUT="$(PROJECT_ROOT="$PROJECT_ROOT" TRACKER_MODE="$TRACKER_MODE" bash "$SCRIPT" "$DRAFT" "$TCONF" "$PARENT_KEY" "$BLOCKERS" "$W/labels")"
+TRC=$?
+case "$TRC" in
+  0) ;;
+  2|10|20) printf '%s\n' "$TOUT" | grep -E '^REASON=' | head -n 1; exit "$TRC" ;;
+  *) exit 20 ;;
+esac
+NKEY="$(printf '%s\n' "$TOUT" | sed -n 's/^KEY=//p' | head -n 1)"
+NURL="$(printf '%s\n' "$TOUT" | sed -n 's/^URL=//p' | head -n 1)"
+[ -n "$NKEY" ] || fail20 no-key "tracker '$TRACKER' returned no key"
+
+# Record the new key; created.json always stays a complete, valid record.
+if [ -f "$CREATED" ]; then SRC="$CREATED"; else printf '{"batch_id":"%s","created":{}}\n' "$BATCH_ID" > "$W/empty.json"; SRC="$W/empty.json"; fi
+jq --arg k "$DKEY" --arg key "$NKEY" --arg url "$NURL" '.created[$k] = {key: $key, url: $url}' "$SRC" > "$W/created.json" \
+  && mv -f "$W/created.json" "$CREATED.tmp.$$" && mv -f "$CREATED.tmp.$$" "$CREATED" \
+  || fail20 write-failed "cannot write $CREATED (ticket $NKEY was created)"
+
+squad_emit KEY "$NKEY"
+squad_emit URL "$NURL"
+printf '%s\n' "$TOUT" | grep -E '^PROJECT_ADD=' | head -n 1
+squad_emit READINESS "$READINESS"
+squad_emit OUTCOME created
+exit 0
