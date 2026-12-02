@@ -18,3 +18,5 @@ through `claude/core/` (ADR-0006). A module references only `claude/core/` and i
 
 - `skills/`: skills the module owns. `agents/`: agent files the module owns (listed in `plugin.json`).
 - `hooks/`: scripts the module owns. They source shared code from `claude/core/hooks/`.
+- Skill `ready` (`skills/ready/SKILL.md`) and agents `reader`, `challenge` (`agents/`). Their steps that need
+  no judgement are verbs of `hooks/ready.sh`; tracker access goes only through `core/hooks/read-ticket`.
