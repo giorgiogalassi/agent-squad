@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Fake macOS `security` for the Jira read-ticket tests (#537); never touches the
+# real keychain. Only `find-generic-password -s squad-jira -a <email> -w` is
+# served: it prints $SECURITY_SHIM_TOKEN when $SECURITY_SHIM_EMAIL matches the
+# account, else exits 44 (item not found). Each call is logged to
+# $SECURITY_SHIM_LOG (argv only). Bash 3.2.
+printf 'security %s\n' "$*" >> "${SECURITY_SHIM_LOG:-/dev/null}"
+[ "${1:-}" = find-generic-password ] || { echo "security-shim: unsupported" >&2; exit 1; }
+svc=""; acct=""; w=0
+while [ $# -gt 0 ]; do
+  case "$1" in -s) svc="$2"; shift 2 ;; -a) acct="$2"; shift 2 ;; -w) w=1; shift ;; *) shift ;; esac
+done
+[ "$svc" = squad-jira ] && [ "$w" = 1 ] && [ -n "${SECURITY_SHIM_TOKEN:-}" ] && [ "$acct" = "${SECURITY_SHIM_EMAIL:-}" ] || exit 44
+printf '%s\n' "$SECURITY_SHIM_TOKEN"

@@ -1,0 +1,17 @@
+{"key":"PROJ-1","fields":{"summary":"Add the export","status":{"name":"In Progress"},"labels":["backend","needs-review"],
+"reporter":{"accountId":"acc-rep","displayName":"Rita"},"assignee":{"accountId":"acc-asg","displayName":"Alan"},
+"description":{"type":"doc","version":1,"content":[
+ {"type":"paragraph","content":[{"type":"text","text":"First paragraph."}]},
+ {"type":"paragraph","content":[{"type":"text","text":"Second "},{"type":"text","text":"paragraph","marks":[{"type":"strong"}]},{"type":"text","text":"."}]},
+ {"type":"bulletList","content":[
+  {"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"item one"}]}]},
+  {"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"item two"}]}]}]}]},
+"subtasks":[{"key":"PROJ-11","fields":{"summary":"Write the parser","status":{"name":"Done"}}},{"key":"PROJ-12","fields":{"summary":"Write the docs","status":{"name":"To Do"}}}],
+"issuelinks":[
+ {"type":{"name":"Blocks","inward":"is blocked by","outward":"blocks"},"outwardIssue":{"key":"PROJ-30"}},
+ {"type":{"name":"Blocks","inward":"is blocked by","outward":"blocks"},"inwardIssue":{"key":"PROJ-20"}}],
+"comment":{"comments":[],"total":3},
+"customfield_10010":5,
+"customfield_10020":[{"value":"Alpha"},{"name":"Beta"},"Gamma"],
+"customfield_10030":{"value":"High"},
+"customfield_10040":null}}
