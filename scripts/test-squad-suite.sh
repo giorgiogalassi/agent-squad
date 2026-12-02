@@ -69,6 +69,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$R2/scripts/test-hang.sh"
 printf '#!/usr/bin/env bash\nm="$(dirname "$0")/.m"\nif [ -f "$m" ]; then exit 0; fi\n: > "$m"; exit 1\n' > "$R2/scripts/test-basefl.sh"
 printf '#!/usr/bin/env bash\ngit -C "$(dirname "$0")/.." log -1 --format=%%H >/dev/null 2>&1\n' > "$R2/scripts/test-gitlog.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$R2/scripts/test-other.sh"
+printf '#!/usr/bin/env bash\nsleep 30\n' > "$R2/scripts/test-basehang.sh"
 g2 add -A >/dev/null; g2 commit -q -m base; g2 branch -M main
 g2 checkout -q -b feat
 printf '#!/usr/bin/env bash\nsleep 30\n' > "$R2/scripts/test-hang.sh"
@@ -78,11 +79,14 @@ g2 commit -q -am change
 T0="$(date +%s)"
 OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --timeout 2 2>/dev/null)"
 check "hang finishes quickly" yes "$([ $(( $(date +%s) - T0 )) -lt 25 ] && echo yes)"
-check "timeout is reported" test-hang.sh "$(key TIMED_OUT)"
+check "timeout is reported" test-basehang.sh,test-hang.sh "$(key TIMED_OUT)"
 case ",$(key FAILED_TESTS)," in *,test-hang.sh,*) r=yes ;; *) r=no ;; esac
 check "timeout counts as a failure" yes "$r"
 check "base fail-once-then-pass is cached pass" "test-basefl.sh pass" "$(grep basefl "$TMP/cache2/$(key BASE_SHA).txt")"
 check "git test passes in the base export" "test-gitlog.sh pass" "$(grep gitlog "$TMP/cache2/$(key BASE_SHA).txt")"
+check "base timeout is not cached" "" "$(grep basehang "$TMP/cache2/$(key BASE_SHA).txt")"
+case ",$(key PRE_EXISTING)," in *,test-basehang.sh,*) r=yes ;; *) r=no ;; esac
+check "base timeout still reported as pre-existing" yes "$r"
 rm -rf "$TMP/cache2"
 OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --only test-other.sh 2>/dev/null)"
 check "--only runs the selection" 1 "$(key TESTS_RUN)"

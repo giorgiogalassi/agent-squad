@@ -163,10 +163,13 @@ for t in $FAILED; do
     fi
     if [ ! -f "$BASE_TMP/$SUITE/$t" ]; then v=missing
     elif run_test "$BASE_TMP" "$t"; then v=pass
-    elif run_test "$BASE_TMP" "$t"; then v=pass  # one retry: never cache a transient fail
     else
-      v=fail
-      [ "$?" -eq 124 ] && NOCACHE=yes  # a base timeout depends on --timeout: do not cache it
+      run_test "$BASE_TMP" "$t"; brc=$?  # one retry: never cache a transient fail
+      if [ "$brc" -eq 0 ]; then v=pass
+      else
+        v=fail
+        [ "$brc" -eq 124 ] && NOCACHE=yes  # a base timeout depends on --timeout: do not cache it
+      fi
     fi
     [ -n "$CFILE" ] && [ "$NOCACHE" != yes ] && printf '%s %s\n' "$t" "$v" >>"$CFILE" 2>/dev/null
   fi
