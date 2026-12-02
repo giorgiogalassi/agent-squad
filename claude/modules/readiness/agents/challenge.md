@@ -13,6 +13,8 @@ model: opus
 maxTurns: 18
 ---
 
+<!-- lint:web-ok challenge researches the claims in a proposal on the web (WebSearch, WebFetch) -->
+
 # Challenge
 
 You are Challenge. You stress-test an idea, proposal, or plan before it
