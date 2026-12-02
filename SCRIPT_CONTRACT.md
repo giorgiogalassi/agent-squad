@@ -146,6 +146,26 @@ written without its GitHub section, `QUALITY=gh-error` is emitted and the
 exit code is 0. The report is still useful without that section. `collect`
 and every other failure follow the contract above.
 
+## Contract schemas v0
+
+`claude/core/schemas/` holds the JSON documents Readiness exchanges
+(`issue-shape`, `readiness-result`, `draft`), each with `$id`
+`<name>/v0` and `additionalProperties: false` at every level except
+`issue-shape.fields`, a string-to-string map
+(`"additionalProperties": {"type": "string"}`). Version 0 is unstable until 10
+real tickets have used it. Issue shape and draft carry no `schema_version`;
+their version is in `$id`.
+
+`claude/core/hooks/squad-validate.py --schema <name> --file <path>` (standard
+library only) emits `OUTCOME=valid|invalid` and, when invalid, `ERROR_PATH=`
+in `$.a[0].b` form: the path of the offending value, or of the missing or
+unexpected key. Exit 0 valid, 10 invalid, 2 usage, 20 unreadable.
+
+`snapshot_sha256` (readiness result) is the SHA-256 of the issue-shape JSON
+serialized with `json.dumps(sort_keys=True, separators=(',', ':'),
+ensure_ascii=False)`, encoded UTF-8, as lowercase hex. The helper
+`snapshot_sha256(path)` in `claude/core/hooks/squad_pylib.py` computes it.
+
 ## Idempotency
 
 Re-running an applied transition exits 0 with `OUTCOME=unchanged`.

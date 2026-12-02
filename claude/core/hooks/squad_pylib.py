@@ -181,3 +181,15 @@ def commit_paths(paths, targets, message):
         return subprocess.run(argv, capture_output=True, text=True, timeout=180).returncode
     except (OSError, subprocess.TimeoutExpired):
         return 20
+
+
+def snapshot_sha256(path):
+    """SHA-256 of the issue-shape JSON at path, as lowercase hex: the document
+    serialized with sort_keys, compact separators and ensure_ascii=False,
+    encoded UTF-8. Key order in the file does not change the hash."""
+    import hashlib
+    import json
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    text = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

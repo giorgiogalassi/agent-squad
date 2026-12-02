@@ -1,0 +1,188 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "readiness-result/v0",
+  "title": "Readiness result v0",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "enum": [
+        0
+      ]
+    },
+    "ticket_key": {
+      "type": "string"
+    },
+    "snapshot_sha256": {
+      "type": "string"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "blocked"
+      ]
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "blockers": {
+          "type": "integer"
+        },
+        "guesses": {
+          "type": "integer"
+        },
+        "inferred": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "blockers",
+        "guesses",
+        "inferred"
+      ],
+      "additionalProperties": false
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "category"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "guesses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "category"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "inferred": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "category"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "patch": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "set",
+              "append",
+              "add_item"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "path",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ste_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "sentence": {
+            "type": "string"
+          },
+          "suggestion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "line",
+          "sentence",
+          "suggestion"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rendered_markdown": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "ticket_key",
+    "snapshot_sha256",
+    "verdict",
+    "counts",
+    "blockers",
+    "guesses",
+    "inferred",
+    "patch",
+    "ste_findings",
+    "rendered_markdown"
+  ],
+  "additionalProperties": false
+}
