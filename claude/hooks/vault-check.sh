@@ -274,7 +274,9 @@ epoch_of() {
 # a commit touching package.json, a lockfile, a build/tooling config (root or one
 # level down, for workspaces), or adding/removing a file directly under a top-level
 # directory. Commits are only counted when the age test passes, so a fresh
-# architecture.md costs one stat and one date.
+# architecture.md costs one stat and one date. Not reported in a shallow clone:
+# architecture.md's last commit there is the shallow boundary (dated at the tip) and
+# the history to count is missing, so the age reads as fresh. Run on a full clone.
 arch_drift() {
   local arch="$1" repo="$2" cfg="$3" nd=60 nc=30 m mt now age commits v
   [ -f "$arch" ] && [ -d "$repo" ] || return 0
