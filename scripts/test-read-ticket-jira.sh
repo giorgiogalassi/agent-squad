@@ -35,7 +35,8 @@ P="$(cd "$P" && pwd -P)"
 cat > "$P/.squad/config.json" <<'JSON'
 {"memory":"repo","tracker":"jira","jira":{"site":"https://acme.atlassian.net/","custom_fields":{"customfield_10010":"Story points","customfield_10020":"Teams","customfield_10030":"Priority","customfield_10040":"Empty one"}}}
 JSON
-run() { rm -rf "$TMP/state"; : > "$TMP/sleep.log"; OUT="$(cd "$P" && bash "$RT" "$@" 2>"$TMP/err")"; RC=$?; ERR="$(cat "$TMP/err")"; }
+export CURL_SHIM_STATE="$TMP/shimstate"
+run() { rm -rf "$CURL_SHIM_STATE"; : > "$TMP/sleep.log"; OUT="$(cd "$P" && bash "$RT" "$@" 2>"$TMP/err")"; RC=$?; ERR="$(cat "$TMP/err")"; }
 fileof() { echo "$P/.squad/readiness/tickets/$1.json"; }
 F="$(fileof PROJ-1)"
 j() { jq -c "$1" "$F"; }
@@ -65,7 +66,7 @@ run PROJ-2; F="$(fileof PROJ-2)"
 check "J-9 exit 0" 0 "$RC"
 EXP='Goal\n\nPing @Alice please\nnext line\n\n1. step one\n2. step two\n  - nested\n\n```bash\necho one\necho two\n```\n\nquoted text\n\nLast.'
 check "J-9 rich description" "\"$EXP\"" "$(j '.description')"
-check "J-9 no comments, no links, no fields" '[[],[],{}]' "$(j '[.comments,.links,.fields]')"
+check "J-9 no comments, no links, empty custom fields" '[[],[],{"Story points":"","Teams":"","Priority":"","Empty one":""}]' "$(j '[.comments,.links,.fields]')"
 python3 "$VAL" --schema issue-shape --file "$F" >/dev/null; check "J-9 passes issue-shape" 0 $?
 
 # J-10 null description, null people
