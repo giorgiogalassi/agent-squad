@@ -730,7 +730,8 @@ EOF2
 # Check 18: tracker reads only through verbs (ADR-0002). Stricter than check 6: not
 # even a read form of gh is allowed in module skills and agents.
 # ---------------------------------------------------------------------
-TRACKER_CMD_RE='(^|[^[:alnum:]_/.-])(gh|curl|wget|jira|acli) +[A-Za-z-]'
+# gh, curl and wget anywhere; a Jira CLI only at a command position (prose says `--tracker jira --site`).
+TRACKER_CMD_RE='(^|[^[:alnum:]_/.-])(gh|curl|wget) +[A-Za-z-]|(^|[`;|&(]|\$\() *(jira|acli) +[A-Za-z-]'
 check_tracker_verbs_only() {
   local before="$VIOLATIONS" f hit line
   section "18. tracker access only through core/hooks verbs"
