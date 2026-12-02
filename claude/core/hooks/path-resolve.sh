@@ -74,7 +74,17 @@
 # `path-resolve.sh --state-name` prints just the directory name (for scripts
 # that hold a vault and a project name but no project root).
 #
-# Output: six KEY=VALUE lines on stdout, always in this order. Read
+# Repo mode (#532): `<PROJECT_ROOT>/.squad/config.json` (v0) is read first and wins
+# over any vault mapping. `memory: repo` keeps everything in the repo: SQUAD_DIR =
+# STATE_DIR = <PROJECT_ROOT>/.squad, VAULT_PATH empty, DISPLAY_NAME = `project`
+# (default: the repo directory name), TRACKER_MODE connected only when `apply` is
+# true, and a seventh line CONTEXT=repo. `memory: vault` needs the usual vault
+# mapping (else exit 10, `run /lore start`) and resolves exactly as before. Invalid
+# JSON or a missing/invalid `memory`: exit 10 naming the file or key. No repo config,
+# no mapping and no vault directory: exit 10, `run /ready --init` (the vault default
+# is never invented). `--project-root` prints only PROJECT_ROOT, no mapping lookup.
+#
+# Output: six KEY=VALUE lines on stdout, always in this order (repo mode adds CONTEXT=repo). Read
 # them with the values a shell or an agent can both parse directly.
 #
 # Ships in the plugin's hooks/ directory; skills and agents call it as
@@ -136,6 +146,41 @@ if [ -n "$ROOT" ]; then
   ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P || printf '%s' "$ROOT")"
 else
   CAND="$(pwd -P 2>/dev/null)"
+fi
+
+if [ "${1:-}" = "--project-root" ]; then
+  echo "PROJECT_ROOT=${ROOT:-$CAND}"
+  exit 0
+fi
+
+# die <exit> <message>: one stderr line, no stdout.
+die() { echo "path-resolve: $2" >&2; exit "$1"; }
+
+# Repo config (#532): <PROJECT_ROOT>/.squad/config.json, read before any mapping.
+REPO_CFG=""; MEMORY=""
+[ -n "$ROOT" ] && [ -f "$ROOT/.squad/config.json" ] && REPO_CFG="$ROOT/.squad/config.json"
+if [ -n "$REPO_CFG" ]; then
+  command -v jq >/dev/null 2>&1 || die 10 "jq not found; cannot read $REPO_CFG"
+  jq -e . "$REPO_CFG" >/dev/null 2>&1 || die 10 "invalid JSON in $REPO_CFG"
+  MEMORY="$(jq -r '(.memory // empty) | strings' "$REPO_CFG" 2>/dev/null)"
+  case "$MEMORY" in
+    repo|vault) ;;
+    *) die 10 "$REPO_CFG: key 'memory' is missing or invalid (expected \"repo\" or \"vault\")" ;;
+  esac
+  if [ "$MEMORY" = repo ]; then
+    R_NAME="$(jq -r '(.project // empty) | strings' "$REPO_CFG" 2>/dev/null)"
+    [ -n "$R_NAME" ] || R_NAME="$(basename "$ROOT")"
+    R_APPLY="$(jq -r 'if .apply == true then "true" else "false" end' "$REPO_CFG" 2>/dev/null)"
+    R_MODE=detached; [ "$R_APPLY" = true ] && R_MODE=connected
+    echo "VAULT_PATH="
+    echo "PROJECT_ROOT=$ROOT"
+    echo "DISPLAY_NAME=$R_NAME"
+    echo "SQUAD_DIR=$ROOT/.squad"
+    echo "TRACKER_MODE=$R_MODE"
+    echo "STATE_DIR=$ROOT/.squad"
+    echo "CONTEXT=repo"
+    exit 0
+  fi
 fi
 
 # lore-config.local.json (#355) is an optional, untracked file with the same
@@ -219,6 +264,15 @@ if command -v jq >/dev/null 2>&1; then
     DISPLAY="$(resolve_display "$CAND")"
     [ -n "$DISPLAY" ] && ROOT="$CAND"
   fi
+fi
+
+if [ "$MEMORY" = vault ] && [ -z "$DISPLAY" ]; then
+  die 10 "$REPO_CFG sets memory vault but no vault mapping exists for $ROOT; run /lore start"
+fi
+# SQUAD_ALLOW_UNMAPPED=1 (first-contact callers: `lore map`, `lore need`) skips this exit.
+if [ -z "$REPO_CFG" ] && [ -z "$DISPLAY" ] && [ -z "${SQUAD_ALLOW_UNMAPPED:-}" ] \
+   && [ -z "${SECOND_BRAIN_PATH:-}" ] && [ ! -d "$VAULT" ]; then
+  die 10 "no .squad/config.json and no vault mapping for ${ROOT:-$CAND}; run /ready --init"
 fi
 
 CONTEXT=""

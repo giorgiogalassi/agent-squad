@@ -46,7 +46,7 @@ if [ "$VERB" = set ]; then
 fi
 
 if [ -z "$VAULT" ]; then
-  squad_resolve || squad_fail 20 "path resolution failed"
+  SQUAD_ALLOW_UNMAPPED=1 squad_resolve || squad_fail 20 "path resolution failed"
   VAULT="$VAULT_PATH"
 fi
 [ -d "$VAULT" ] || squad_fail 10 "no vault at $VAULT"

@@ -53,7 +53,7 @@ squad_fail_incident() {
 # DISPLAY_NAME, SQUAD_DIR, TRACKER_MODE, STATE_DIR. Returns 0, or 20 if resolution fails.
 squad_resolve() {
   local out line key val
-  unset TRACKER_MODE
+  unset TRACKER_MODE CONTEXT
   if ! out="$(bash "$SQUAD_HOOKS_DIR/path-resolve.sh" 2>/dev/null)"; then
     echo "squad: path-resolve.sh failed" >&2
     return 20
@@ -61,7 +61,7 @@ squad_resolve() {
   while IFS= read -r line; do
     key="${line%%=*}"; val="${line#*=}"
     case "$key" in
-      VAULT_PATH|PROJECT_ROOT|DISPLAY_NAME|SQUAD_DIR|TRACKER_MODE|STATE_DIR)
+      VAULT_PATH|PROJECT_ROOT|DISPLAY_NAME|SQUAD_DIR|TRACKER_MODE|STATE_DIR|CONTEXT)
         export "$key=$val" ;;
     esac
   done <<EOF2

@@ -207,6 +207,35 @@ evals), run `${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and read its
 `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`; parse by key, not position). `squad-lint.sh`
 forbids the full block and requires the fallback.
 
+## Repo mode (#532)
+
+Resolution order: the repo config first, then the vault mapping.
+
+1. `<PROJECT_ROOT>/.squad/config.json` (v0; `PROJECT_ROOT` as above, never
+   `--show-toplevel`). Read with `jq`; invalid JSON, or a missing or invalid `memory`,
+   exits 10 naming the file or key. Keys: `schema_version` (0), `memory`
+   (`repo`|`vault`, required), `project` (default: the repo directory name), `tracker`
+   (`github`|`jira`, default `github`), `apply` (default false in repo mode), `glossary`
+   (default `glossary.md`), `github.repo`, `jira.site`, `jira.custom_fields`,
+   `state_labels` (`in_progress`, `in_review`, `blocked`; defaults `in-progress`,
+   `in-review`, `blocked`; read by `squad-labels.sh` in repo mode). Unknown keys are ignored.
+2. `memory: repo`: the config is the mapping and wins over any vault mapping. Output:
+   `VAULT_PATH` empty, `DISPLAY_NAME` = `project`, `SQUAD_DIR` = `STATE_DIR` =
+   `<PROJECT_ROOT>/.squad`, `TRACKER_MODE` `connected` only when `apply` is true, and a
+   seventh line `CONTEXT=repo`. No vault file is read or written.
+3. `memory: vault`: needs the vault mapping (else exit 10, `run /lore start`) and then
+   resolves exactly as without a config; `TRACKER_MODE` still comes from
+   `chisel-config.json`, the config file never changes it.
+4. No repo config, no mapping, `SECOND_BRAIN_PATH` unset and no `$HOME/second-brain`:
+   exit 10, `run /ready --init`. The vault default is never invented. First-contact
+   callers (`lore map`, `lore need`) set `SQUAD_ALLOW_UNMAPPED=1` to skip this exit.
+
+Without a repo config the output is byte-identical to before (six lines).
+`path-resolve.sh --project-root` prints only `PROJECT_ROOT=` (no mapping lookup, exit 0).
+In repo mode `lore-core root` appends `.squad/` to `<project>/.gitignore` when no line
+equals `.squad/` or `.squad` (creating the file), and `lore-core commit` exits 0 with
+`OUTCOME=unchanged`, `CHANGED=no`, `REASON=repo-mode`.
+
 ## What does NOT change
 
 Actual git operations scoped to the current checkout — branch name,

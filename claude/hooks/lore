@@ -513,7 +513,7 @@ cmd_map() {
   [ -n "$root" ] || root="$PWD"
   [ -d "$root" ] || squad_fail 2 "root is not a directory: $root"
   # shellcheck disable=SC2046
-  resolved="$(cd "$root" && bash "$CORE_HOOKS/path-resolve.sh" 2>/dev/null)" || squad_fail 20 "path resolution failed"
+  resolved="$(cd "$root" && SQUAD_ALLOW_UNMAPPED=1 bash "$CORE_HOOKS/path-resolve.sh" 2>/dev/null)" || squad_fail 20 "path resolution failed"
   vault="$(printf '%s\n' "$resolved" | sed -n 's/^VAULT_PATH=//p')"
   pr_root="$(printf '%s\n' "$resolved" | sed -n 's/^PROJECT_ROOT=//p')"
   disp="$(printf '%s\n' "$resolved" | sed -n 's/^DISPLAY_NAME=//p')"
@@ -630,7 +630,7 @@ cmd_project() {
   done
   [ -n "$root" ] || root="$PWD"
   [ -d "$root" ] || squad_fail 2 "root is not a directory: $root"
-  resolved="$(cd "$root" && bash "$CORE_HOOKS/path-resolve.sh" 2>/dev/null)" || squad_fail 20 "path resolution failed"
+  resolved="$(cd "$root" && SQUAD_ALLOW_UNMAPPED=1 bash "$CORE_HOOKS/path-resolve.sh" 2>/dev/null)" || squad_fail 20 "path resolution failed"
   pr_root="$(printf '%s\n' "$resolved" | sed -n 's/^PROJECT_ROOT=//p')"
   disp="$(printf '%s\n' "$resolved" | sed -n 's/^DISPLAY_NAME=//p')"
   [ -n "$pr_root" ] || pr_root="$(cd "$root" && pwd -P)"
