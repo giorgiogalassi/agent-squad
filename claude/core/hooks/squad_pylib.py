@@ -193,3 +193,80 @@ def snapshot_sha256(path):
         doc = json.load(f)
     text = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _reader_block(text, key):
+    """Lines of the `## Issue <key>` block (heading dropped), or None."""
+    lines, on = [], False
+    for line in text.split("\n"):
+        if line.startswith("## Issue "):
+            if on:
+                break
+            if line.rstrip() == "## Issue " + key:
+                on = True
+                continue
+        if on:
+            lines.append(line)
+    return lines if on else None
+
+
+def _reader_items(block, section):
+    """Bullets under `### <section>`: each top-level `- ` bullet is one item,
+    following non-blank, non-bullet or indented lines join it. `- none` and an
+    empty section give no items."""
+    items, inside, cur = [], False, None
+    for line in block:
+        if line.startswith("### "):
+            inside = line.rstrip() == "### " + section
+            cur = None
+        elif not inside:
+            continue
+        elif line.startswith("- "):
+            cur = [line[2:].strip()]
+            items.append(cur)
+        elif not line.strip():
+            cur = None
+        elif cur is not None:
+            cur.append(line.strip())
+    items = [" ".join(p for p in i if p) for i in items]
+    return [i for i in items if not re.match(r"^none\.?$", i, re.I)]
+
+
+def readiness_result(reader_path, key, ticket_path, out_path):
+    """Write a readiness-result document (core/schemas/readiness-result) for
+    `## Issue <key>` of the Reader output at reader_path; ticket_path is the
+    issue-shape file hashed into snapshot_sha256. -> (guesses, inferred,
+    blockers) counts. Raises KeyError when the key has no block, OSError or
+    ValueError when a file cannot be read or written."""
+    import json
+    with open(reader_path, encoding="utf-8") as f:
+        block = _reader_block(f.read(), key)
+    if block is None:
+        raise KeyError(key)
+    sha = snapshot_sha256(ticket_path)
+
+    def typed(prefix, texts, categorized):
+        out = []
+        for n, text in enumerate(texts, 1):
+            cat, body = "general", text
+            if categorized and ":" in text:
+                head, rest = text.split(":", 1)
+                cat, body = head.strip().lower() or "general", rest.strip()
+            out.append({"id": "%s%d" % (prefix, n), "text": body, "category": cat})
+        return out
+
+    blockers = typed("B", _reader_items(block, "Blockers"), True)
+    guesses = typed("G", _reader_items(block, "Guessed"), False)
+    inferred = typed("I", _reader_items(block, "Inferred from code"), False)
+    doc = {
+        "schema_version": 0, "ticket_key": key, "snapshot_sha256": sha,
+        "verdict": "blocked" if blockers else "ready",
+        "counts": {"blockers": len(blockers), "guesses": len(guesses), "inferred": len(inferred)},
+        "blockers": blockers, "guesses": guesses, "inferred": inferred,
+        "patch": [], "ste_findings": [],
+        "rendered_markdown": "\n".join(block).strip("\n"),
+    }
+    text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return len(guesses), len(inferred), len(blockers)
