@@ -114,9 +114,16 @@ loop
 check "CT-6 READINESS" missing "$(kv READINESS "$LAST")"
 grep -q -- '--label blocked' "$GH_SHIM_LOG"; check "CT-6 no blocked label" 1 $?
 fresh a6b true; batch3
-printf '{"memory":"repo","apply":true,"state_labels":{"blocked":"stuck"}}\n' > "$P/.squad/config.json"
 loop
-grep -q -- '--blocked-by 102 --label needs-review --label stuck' "$GH_SHIM_LOG"; check "CT-6 blocked label from config" 0 $?
+grep -q -- '--blocked-by 102 --label needs-review --label blocked' "$GH_SHIM_LOG"; check "CT-6 default blocked label" 0 $?
+fresh a6c true; batch3
+# core no longer reads module config: a config's state_labels and a chisel-config.json are ignored
+printf '{"memory":"repo","apply":true,"state_labels":{"blocked":"ignored"}}\n' > "$P/.squad/config.json"
+printf '{"chisel":{"state_labels":{"blocked":"ignored2"}}}\n' > "$P/.squad/chisel-config.json"
+for d in D1 D2 D3; do run --draft "$B/$d.json" --batch-dir "$B" --blocked-label stuck; LAST="$OUT"; done
+grep -q -- '--blocked-by 102 --label needs-review --label stuck' "$GH_SHIM_LOG"; check "CT-6 blocked label from --blocked-label" 0 $?
+grep -q -- 'ignored' "$GH_SHIM_LOG"; check "CT-6 config blocked label not read" 1 $?
+run --draft "$B/D3.json" --batch-dir "$B" --blocked-label; check "CT-6 --blocked-label needs a value" 2 "$RC"
 
 # CT-7 project add fails: the issue stays recorded, PROJECT_ADD=failed
 fresh a7 true; batch3

@@ -21,8 +21,16 @@
 # Directory of this file (core/hooks/).
 SQUAD_COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SQUAD_HOOKS_DIR="$SQUAD_COMMON_DIR"
-# Directory of the non-core scripts (squad-incidents.sh, lore): the sibling hooks/.
-SQUAD_PLUGIN_HOOKS_DIR="$(cd "$SQUAD_COMMON_DIR/../../hooks" 2>/dev/null && pwd)"
+# Directory of the non-core scripts (squad-incidents.sh, lore): the sibling hooks/. Core
+# works without it (ADR-0006): empty when absent, and every use below checks the file.
+SQUAD_PLUGIN_HOOKS_DIR="$(cd "$SQUAD_COMMON_DIR/../../hooks" 2>/dev/null && pwd)" || SQUAD_PLUGIN_HOOKS_DIR=""
+
+# squad_lore_path: print the path of the `lore` dispatcher and return 0; return 1 when the
+# plugin's hooks/ is not beside core (core used alone).
+squad_lore_path() {
+  [ -n "$SQUAD_PLUGIN_HOOKS_DIR" ] && [ -f "$SQUAD_PLUGIN_HOOKS_DIR/lore" ] || return 1
+  printf '%s' "$SQUAD_PLUGIN_HOOKS_DIR/lore"
+}
 
 # squad_fail <code> <reason>: one stderr line, then exit <code>.
 squad_fail() {
@@ -34,9 +42,14 @@ squad_fail() {
 }
 
 # squad_incident <component> <exit> <reason> [kind]: record an incident via
-# squad-incidents.sh (same dir as this file). Opt-in; silent, never fails,
-# safe under set -e and before squad_resolve (store path has its own fallback).
+# squad-incidents.sh (the plugin's hooks/). Opt-in; silent, never fails, safe under set -e
+# and before squad_resolve (store path has its own fallback). Without that script (core
+# used alone) it is a no-op with one stderr line, unless SQUAD_INCIDENTS=off.
 squad_incident() {
+  if [ -z "$SQUAD_PLUGIN_HOOKS_DIR" ] || [ ! -f "$SQUAD_PLUGIN_HOOKS_DIR/squad-incidents.sh" ]; then
+    [ "${SQUAD_INCIDENTS:-}" = off ] || echo "squad: incident not recorded (squad-incidents.sh not installed)" >&2
+    return 0
+  fi
   bash "$SQUAD_PLUGIN_HOOKS_DIR/squad-incidents.sh" record --source script \
     --kind "${4:-failure}" --component "${1:-}" --exit "${2:-}" --reason "${3:-}" \
     --project "${DISPLAY_NAME:-}" --session "${CLAUDE_SESSION_ID:-}" \
@@ -835,8 +848,7 @@ squad_vault_ff() {
 # squad_vault_push_pending at the next start.
 squad_vault_push_detached() {
   local v="$1" self
-  self="$SQUAD_PLUGIN_HOOKS_DIR/lore"
-  [ -f "$self" ] || return 0
+  self="$(squad_lore_path)" || return 0
   if command -v setsid >/dev/null 2>&1; then
     nohup setsid bash "$self" push --vault "$v" </dev/null >/dev/null 2>&1 &
   else

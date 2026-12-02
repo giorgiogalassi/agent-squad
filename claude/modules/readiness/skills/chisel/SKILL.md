@@ -349,8 +349,11 @@ Applies when the configuration is connected and the preflight above exited 0. Ti
 noun, <=60 chars. For each draft in order:
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/<batch-id>/<Dn>.json --batch-dir <STATE_DIR>/drafts/<batch-id>
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/<batch-id>/<Dn>.json --batch-dir <STATE_DIR>/drafts/<batch-id> --blocked-label <state_labels.blocked>
 ```
+
+`<state_labels.blocked>` is the value from this skill's configuration (`blocked` by default).
+The verb reads no Chisel config itself.
 
 Read `KEY`, `URL`, `OUTCOME`, `READINESS`, `PROJECT_ADD`. Act on the exit code:
 
@@ -361,8 +364,8 @@ Read `KEY`, `URL`, `OUTCOME`, `READINESS`, `PROJECT_ADD`. Act on the exit code:
 | 10 | Print `REASON` and the stderr line and stop (`dependency-not-created` means a blocker or parent earlier in the order was skipped). |
 | 20 | Print `REASON` and the stderr line, list what was and was not created, and stop. Re-running `/chisel` resumes: the verb skips every draft already in `created.json`. |
 
-The verb applies the labels (the draft's `labels`, `meta.review_label`, and `state_labels.blocked`
-when the readiness verdict is blocked, LABEL_STATE_MACHINE row L10), wires the parent and the
+The verb applies the labels (the draft's `labels`, `meta.review_label`, and the `--blocked-label` value
+(`state_labels.blocked`) when the readiness verdict is blocked, LABEL_STATE_MACHINE row L10), wires the parent and the
 blockers natively, and adds the issue to `chisel.project`. Chisel is the only place that ever
 adds `review_label`; `LABEL_STATE_MACHINE.md` says where and why it is removed later.
 `READINESS=missing` is not an error: that draft had no readiness result.
