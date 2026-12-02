@@ -132,7 +132,7 @@ check "J-32 no custom fields without config" '{}' "$(jq -c .fields "$(fileof PRO
 
 # J-33 insecure site: http:// is refused before any request, except localhost / 127.0.0.1
 setsite() { printf '{"memory":"repo","tracker":"jira","jira":{"site":"%s"}}\n' "$1" > "$P/.squad/config.json"; }
-for S in http://example.atlassian.net http://localhost.evil.example http://localhost@evil.example http://evil.example/localhost http://127.0.0.1.evil.example; do
+for S in http://example.atlassian.net http://localhost.evil.example http://localhost@evil.example http://evil.example/localhost http://127.0.0.1.evil.example http://localhost:1@evil.example http://127.0.0.1:9@evil.example http://localhost:8.evil.example; do
   setsite "$S"; : > "$CURL_SHIM_LOG"; run PROJ-1
   check "J-33 $S exits 20" 20 "$RC"; check "J-33 $S REASON" insecure-site "$(kv REASON "$OUT")"
   check "J-33 $S no curl call" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
@@ -145,16 +145,17 @@ done
 setsite "https://acme.atlassian.net"
 
 # J-35 a newline in the token or the email is refused before curl runs
-NL_TOKEN="$(printf 'tok_abc\ndef')"
+NL_TOKEN="$(printf 'tok_SENTINELZQ\ndef')"
 : > "$CURL_SHIM_LOG"; JIRA_API_TOKEN="$NL_TOKEN" run PROJ-1
 check "J-35 token with newline exits 20" 20 "$RC"; check "J-35 REASON" bad-credential "$(kv REASON "$OUT")"
 check "J-35 no curl call" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
 : > "$CURL_SHIM_LOG"; JIRA_EMAIL="$(printf 'rita@example.com\nuser = "x"')" run PROJ-1
 check "J-35 email with newline exits 20" 20 "$RC"; check "J-35 email REASON" bad-credential "$(kv REASON "$OUT")"
+check "J-35 no curl call for email" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
 : > "$CURL_SHIM_LOG"; JIRA_API_TOKEN="$(printf 'tok\rabc')" run PROJ-1
 check "J-35 token with carriage return exits 20" 20 "$RC"
 check "J-35 no curl call for CR" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
-if printf '%s\n%s' "$OUT" "$ERR" | grep -q 'abc'; then bad "J-35 no token text in output"; else ok "J-35 no token text in output"; fi
+if printf '%s\n%s' "$OUT" "$ERR" | grep -q 'SENTINELZQ'; then bad "J-35 no token text in output"; else ok "J-35 no token text in output"; fi
 
 # J-36 the contract names the Jira reasons, jq, and the once-per-request 429 retry
 JB="$(awk '/^- Jira tracker/{f=1;next} f&&/^- /{f=0} f' "$REPO_ROOT/SCRIPT_CONTRACT.md")"

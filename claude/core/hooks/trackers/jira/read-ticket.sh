@@ -44,14 +44,14 @@ SITE="${SITE%/}"
 case "$SITE" in *[[:space:]\"\'\\]*) fail20 bad-site "read-ticket: jira.site has unsafe characters" ;; esac
 
 # The token goes in Basic auth: refuse cleartext http:// before any request. Only
-# the exact host localhost or 127.0.0.1 (optional port, no userinfo) is allowed (tests).
+# the exact host localhost or 127.0.0.1 (optional numeric port) is allowed (tests).
+# The host part is cut at the first of / ? #; any @ (userinfo) is refused.
 case "$SITE" in
   http://*)
-    HOSTPART="${SITE#http://}"; HOSTPART="${HOSTPART%%/*}"
-    case "$HOSTPART" in
-      localhost|localhost:[0-9]*|127.0.0.1|127.0.0.1:[0-9]*) ;;
-      *) fail20 insecure-site "read-ticket: jira.site must use https (an http:// site would send the token in cleartext)" ;;
-    esac ;;
+    HOSTPART="${SITE#http://}"; HOSTPART="${HOSTPART%%[/?#]*}"
+    if [[ "$HOSTPART" == *@* ]] || ! [[ "$HOSTPART" =~ ^(localhost|127\.0\.0\.1)(:[0-9]+)?$ ]]; then
+      fail20 insecure-site "read-ticket: jira.site must use https (an http:// site would send the token in cleartext)"
+    fi ;;
 esac
 
 # Credentials. The email is always needed (it names the keychain account too).
