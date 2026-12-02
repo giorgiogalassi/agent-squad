@@ -20,6 +20,9 @@
 #                                             A "?page=<p>" query picks
 #                                             <dir>/sub-issues-<n>.page-<p>.json when it
 #                                             exists; a page past the last file is [].
+#                                             A sub-issues-<n>.page-<p>.fail file makes
+#                                             that page fail (exit 1); GH_SHIM_SUB_ENDLESS=1
+#                                             serves a non-empty page for every page.
 #   gh api graphql (no "mutation" in argv) -> <dir>/graphql-<n>.json (n from a
 #                                             `n=<n>` argument), else {}
 # Write mode (apply tests, #539): with GH_SHIM_FIXTURES and GH_SHIM_WRITES=1,
@@ -143,6 +146,8 @@ if [ -n "${GH_SHIM_FIXTURES:-}" ]; then
           fx_page=1
           case "$fx_path" in *page=*) fx_page="${fx_path##*page=}"; fx_page="${fx_page%%&*}" ;; esac
           fx_num="${fx_path%%/sub_issues*}"; fx_num="${fx_num##*/}"
+          if [ -f "$GH_SHIM_FIXTURES/sub-issues-$fx_num.page-$fx_page.fail" ]; then echo "gh-shim: page failed" >&2; exit 1; fi
+          if [ "${GH_SHIM_SUB_ENDLESS:-}" = 1 ]; then echo '[{"number":1,"title":"x","state":"open"}]'; exit 0; fi
           if [ -f "$GH_SHIM_FIXTURES/sub-issues-$fx_num.page-$fx_page.json" ]; then cat "$GH_SHIM_FIXTURES/sub-issues-$fx_num.page-$fx_page.json"
           elif [ "$fx_page" = 1 ] && [ -f "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json" ]; then cat "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json"
           else echo '[]'; fi ;;
