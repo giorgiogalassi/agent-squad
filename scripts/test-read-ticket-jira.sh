@@ -130,5 +130,43 @@ run PROJ-1; check "J-32 bare host gets https" 0 "$RC"
 check "J-32 browse url" "https://acme.atlassian.net/browse/PROJ-1" "$(jq -r .source.url "$(fileof PROJ-1)")"
 check "J-32 no custom fields without config" '{}' "$(jq -c .fields "$(fileof PROJ-1)")"
 
+# J-33 insecure site: http:// is refused before any request, except localhost / 127.0.0.1
+setsite() { printf '{"memory":"repo","tracker":"jira","jira":{"site":"%s"}}\n' "$1" > "$P/.squad/config.json"; }
+for S in http://example.atlassian.net http://localhost.evil.example http://localhost@evil.example http://evil.example/localhost http://127.0.0.1.evil.example; do
+  setsite "$S"; : > "$CURL_SHIM_LOG"; run PROJ-1
+  check "J-33 $S exits 20" 20 "$RC"; check "J-33 $S REASON" insecure-site "$(kv REASON "$OUT")"
+  check "J-33 $S no curl call" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
+done
+for S in http://localhost:8080 http://127.0.0.1:8080 http://localhost; do
+  setsite "$S"; : > "$CURL_SHIM_LOG"; run PROJ-1
+  check "J-34 $S proceeds" 0 "$RC"
+  grep -q "curl .*$S/rest/api/3/issue/PROJ-1?" "$CURL_SHIM_LOG"; check "J-34 $S requested" 0 $?
+done
+setsite "https://acme.atlassian.net"
+
+# J-35 a newline in the token or the email is refused before curl runs
+NL_TOKEN="$(printf 'tok_abc\ndef')"
+: > "$CURL_SHIM_LOG"; JIRA_API_TOKEN="$NL_TOKEN" run PROJ-1
+check "J-35 token with newline exits 20" 20 "$RC"; check "J-35 REASON" bad-credential "$(kv REASON "$OUT")"
+check "J-35 no curl call" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
+: > "$CURL_SHIM_LOG"; JIRA_EMAIL="$(printf 'rita@example.com\nuser = "x"')" run PROJ-1
+check "J-35 email with newline exits 20" 20 "$RC"; check "J-35 email REASON" bad-credential "$(kv REASON "$OUT")"
+: > "$CURL_SHIM_LOG"; JIRA_API_TOKEN="$(printf 'tok\rabc')" run PROJ-1
+check "J-35 token with carriage return exits 20" 20 "$RC"
+check "J-35 no curl call for CR" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
+if printf '%s\n%s' "$OUT" "$ERR" | grep -q 'abc'; then bad "J-35 no token text in output"; else ok "J-35 no token text in output"; fi
+
+# J-36 the contract names the Jira reasons, jq, and the once-per-request 429 retry
+JB="$(awk '/^- Jira tracker/{f=1;next} f&&/^- /{f=0} f' "$REPO_ROOT/SCRIPT_CONTRACT.md")"
+DB="$(awk '/^## The `read-ticket` verb/{f=1;next} /^- Jira tracker/{f=0} f' "$REPO_ROOT/SCRIPT_CONTRACT.md")"
+for w in insecure-site bad-credential; do
+  printf '%s' "$JB" | grep -q "\`$w\`"; check "J-36 Jira bullet lists $w" 0 $?
+done
+printf '%s' "$JB" | grep -q 'once per HTTP request'; check "J-36 Jira bullet: retry once per HTTP request" 0 $?
+printf '%s' "$JB" | grep -q '`jq`'; check "J-36 Jira bullet lists jq" 0 $?
+for w in no-credentials unauthorized rate-limited insecure-site bad-credential; do
+  printf '%s' "$DB" | grep -q "\`$w\`"; check "J-36 dispatcher exit-20 list has $w" 0 $?
+done
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
