@@ -304,6 +304,47 @@ Stdout `OUTCOME=applied`, `OPS=<n>`. Exit 0 applied; 2 usage; 10 illegal patch (
 Tests: `scripts/test-apply-readiness.sh`, `scripts/test-patch-apply.sh`. The gh shim
 accepts `issue edit` only with `GH_SHIM_WRITES=1` and a fixture dir (see its header).
 
+## The `create-ticket` verb
+
+`claude/core/hooks/create-ticket --draft <file> --batch-dir <dir> [--config <file>]` creates one
+ticket from a draft (#542; ADR-0002, ADR-0003). Chisel writes drafts and calls it per draft in
+topological order; Chisel itself runs no tracker CLI. The tracker comes from the config
+(`--config`, else `<SQUAD_DIR>/config.json`, default `github`) and selects
+`trackers/<tracker>/create-ticket.sh`.
+
+- Input: a draft (`draft` schema; a bad file exits 2) and `<batch-dir>/created.json`
+  (`{"batch_id": ..., "created": {"<draft_key>": {"key": ..., "url": ...}}}`; missing means empty,
+  `batch_id` the directory name). The readiness result is read from the file next to the draft,
+  `<draft dir>/<draft basename without .json>.readiness.json`.
+- Guards, in order, the first failing one stops the run with nothing created: the draft key is
+  already in `created.json` (`OUTCOME=exists`, exit 0, no call, nothing resolved); `apply` is on
+  (exit 10 `apply-off`, same rule as `apply-readiness`); the mode is connected (exit 10
+  `not-connected`); the tracker has a create verb (exit 10 `no-create-verb`; Jira has none in this
+  cut); `meta.parent` and each `meta.blocked_by` draft key is in `created.json` (exit 10
+  `dependency-not-created`).
+- Labels at creation: `meta.labels`, `meta.review_label` (unless empty or `none`) and, when the
+  readiness verdict is `blocked`, the blocked state label (`state_labels.blocked` of the config, else
+  of `<STATE_DIR>/chisel-config.json` `chisel.state_labels.blocked`, else `blocked`). The issue does
+  not exist yet, so `squad-labels.sh` cannot apply it. File missing or invalid: no label,
+  `READINESS=missing`.
+- GitHub: `gh issue create --title --body [--parent <n>] [--blocked-by <n>,...] [--label <l>]...`
+  (`--repo` only when the config sets `github.repo`), then `gh project item-add <number> --owner
+  <owner> --url <url>` when `meta.project` (`<owner>/<number>`) is set. Writes go through
+  `squad_gh_write_out` / `squad_gh_write`. A failed item-add prints `PROJECT_ADD=failed` and a
+  warning but exits 0: the issue exists and stays recorded.
+- `created.json` is rewritten (temp file, then rename) after each created ticket, so a partial run
+  leaves it consistent and a re-run skips the created drafts.
+- Stdout: `KEY`, `URL`, `READINESS=ready|blocked|missing`, `PROJECT_ADD=added|failed|skipped`,
+  `OUTCOME=created|exists`; `REASON=` on a refusal or failure. Exit 0, 2, 10, 20.
+- `create-ticket --preflight --batch-dir <dir> [--config <file>]` runs the same apply, mode and verb
+  guards, then `trackers/<tracker>/preflight.sh` (GitHub: gh installed and logged in, version
+  >= 2.95.0, `project` token scope and each draft's project reachable; reads only). `OUTCOME=ready`
+  exit 0; 10 refused; 20 a check failed (`REASON=`).
+
+Tests: `scripts/test-create-ticket.sh`. The gh shim accepts `issue create` and `project item-add`
+only with `GH_SHIM_CREATE=1` and `GH_SHIM_COUNTER=<file>` (see its header); otherwise it is the
+write-failing shim.
+
 ## Contract schemas v0
 
 `claude/core/schemas/` holds the JSON documents Readiness exchanges
@@ -345,6 +386,8 @@ Function return codes (the header of `squad-common.sh` is authoritative):
 |---|---|
 | `squad_resolve` | 0 / 20 |
 | `squad_gh_write` | 0 / 20 (gh stdout is redirected to stderr) |
+| `squad_gh_write_out` | 0 / 20 (gh stdout goes to the file named first) |
+| `squad_apply_on` | 0 with `true`/`false` on stdout / 1 invalid config |
 | `squad_record_local` | 0 changed / 1 unchanged / 20 I/O error |
 | `squad_emit` | 0 / 2 |
 

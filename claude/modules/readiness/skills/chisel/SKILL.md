@@ -45,18 +45,24 @@ to skip Chisel, confirm with the user before proceeding.
 required fields, read it silently and proceed; else run the
 configuration flow first.
 
-**Preflight (connected mode, before the first `gh` call).** `which gh`;
-`gh auth status`; `gh --version` ≥ 2.95.0 (required for
-`--parent`/`--blocked-by`). If `chisel.project` is configured, extend
-this same preflight before creating anything: confirm the `project`
-scope is present in the `gh auth status` token-scopes line (if missing,
-tell the user to run `gh auth refresh -s project`), then confirm the <!-- lint:gh-ok -->
-project exists and is reachable with
-`gh project view <project.number> --owner <project.owner>`. On any
-preflight failure print the error and stop before creating anything —
-never fail mid-batch leaving a partial issue graph or a project half
-populated. If creation still fails partway, list what was and wasn't
-created before stopping.
+**Preflight (connected mode, before the first ticket is created).** Runs once the drafts
+exist (see "Drafts"), as the `--preflight` form of the create verb:
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --preflight --batch-dir <STATE_DIR>/drafts/<batch-id>
+```
+
+Read `OUTCOME`, `REASON`. Act on the exit code:
+
+| Exit | Action |
+|------|--------|
+| 0 | Issue creation (apply on) below. |
+| 10 | `REASON=apply-off`, `not-connected` or `no-create-verb`: no tracker write is allowed. Write the batch file ("Issue creation (batch file)") and stop there. |
+| 20 | Print the `REASON` and the stderr line and stop before creating anything: never fail mid-batch leaving a partial issue graph or a project half populated. |
+
+The verb checks the tracker CLI, its login, its version, and, for a configured
+`chisel.project`, the token scope and that the project is reachable. If creation
+still fails partway, list what was and was not created before stopping.
 
 ## Configuration flow
 
@@ -254,8 +260,9 @@ blocked (connected: `state_labels.blocked`, row L10; detached:
 ## Readiness check
 
 Draft every issue body first (title, description, criteria, test specs, `Units:`,
-`Owner:`, `Kind:` and `Premises:` lines), keyed `D1`, `D2`, ... in creation order. Nothing is created
-and no batch file is written until this section has run, in both modes.
+`Owner:`, `Kind:` and `Premises:` lines), keyed `D1`, `D2`, ... in creation order, each saved
+as `<Dn>.md` in the batch's drafts directory (see "Drafts"). Nothing is created and no batch
+file is written until this section has run, in both modes.
 
 1. **Run.** Invoke the `reader` agent once for the whole batch with this brief:
    `Proposal:` the batch title, `Goal:` issues an implementer can build from
@@ -270,7 +277,7 @@ and no batch file is written until this section has run, in both modes.
 4. **Write the section** into each draft, mode as configured:
 
    ```bash
-   bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/squad-readiness.sh apply --body <draft-file> --reader <reader-output-file> --key <Dn> --mode <connected|detached>
+   bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/squad-readiness.sh apply --body <Dn>.md --reader <reader-output-file> --key <Dn> --mode <connected|detached>
    ```
 
    Read `OUTCOME`, `CHANGED` and `BLOCKERS`. Act on the exit code:
@@ -278,68 +285,99 @@ and no batch file is written until this section has run, in both modes.
    | Exit | Action |
    |------|--------|
    | 0 | Continue; `BLOCKERS` above zero marks the issue blocked (connected: `state_labels.blocked` at creation, LABEL_STATE_MACHINE row L10; detached: the `Blocked: readiness` line the script wrote). |
-   | 10 | Create this issue without a `## Readiness` section. |
-   | 20 | Treat the check as unavailable for this issue; create it without the section. |
+   | 10 | Keep this issue without a `## Readiness` section and without a readiness result file. |
+   | 20 | Treat the check as unavailable for this issue; keep it without the section and the result file. |
 
-   Re-running the script on the same draft replaces the section, never appends.
-5. **Reader failed or timed out** (no output at all, or exit 10/20): create
-   every issue without the section and print `readiness check unavailable` in
-   the summary. Never block creation on the reader. An unconfirmed `behaviour`
+   Re-running the script on the same draft replaces the section, never appends. Use
+   `--mode connected` when the configuration is connected (drafts written for the create verb),
+   else `--mode detached`.
+5. **Save the result** per draft, once its `<Dn>.json` exists ("Drafts"):
+
+   ```bash
+   bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/squad-readiness.sh result --reader <reader-output-file> --key <Dn> --ticket <Dn>.json --out <Dn>.readiness.json
+   ```
+
+   Read `OUTCOME`, `BLOCKERS`; exit 10 or 20 means no result file for this draft. The create
+   verb reads the verdict from that file: `blocked` adds `state_labels.blocked` at creation.
+6. **Reader failed or timed out** (no output at all, or exit 10/20): keep
+   every draft without the section and result file, and print `readiness check unavailable` in
+   the summary. Never block creation on the reader (a draft with no result file is created
+   without the label; the verb prints `READINESS=missing`). An unconfirmed `behaviour`
    issue is still marked blocked: write a reader file holding only
-   `## Issue <Dn>` and `### Blockers` with the premise line, and run step 4 on
+   `## Issue <Dn>` and `### Blockers` with the premise line, and run steps 4 and 5 on
    it, so there is one marking path.
 
-## Issue creation (connected mode)
+## Drafts
 
-`gh` via Bash. Titles: verb + noun, ≤60 chars. Bodies: markdown —
-context, acceptance criteria, test specs, notes; never a `Blocked by:` line
-(dependencies are native GitHub state, queryable via
-`gh issue view --json parent,blockedBy,blocking`).
+Chisel never talks to a tracker. It writes drafts; the create verb turns them into issues.
+`<batch-id>` is `batch-YYYYMMDD-HHMMSS` (one per run, also the name of the batch file below).
+Under `<STATE_DIR>/drafts/<batch-id>/` (`mkdir -p`; local state, never committed to the vault):
 
-1. Decompose first. Exactly one issue → create it flat, no parent.
-2. 2+ sub-issues → create the parent container first:
-   `gh issue create --title "<batch title>" --body "<summary from the input>"`,
-   capture its number from the printed URL. The parent is never executed
-   or claimed — it only groups.
-3. Create each sub-issue in topological order (blockers before
-   dependents — `--blocked-by` needs an existing number):
-   ```bash
-   gh issue create --title "<title>" --body "<description>" \
-     --parent <parent-number> \
-     --blocked-by <blocker-number>[,...]
-   ```
-   Omit `--parent` in the single-issue case; omit `--blocked-by` when
-   independent. The body is the draft file with its `## Readiness` section.
-   An issue whose `BLOCKERS` is above zero also gets `--label <state_labels.blocked>`
-   (row L10 of `LABEL_STATE_MACHINE.md`; the `Readiness: blocked (<n>)` line is
-   already in the body). Blocker-side recording (rare):
-   `gh issue edit <blocker> --add-blocking <dependent>`.
-4. Apply `review_label` to every created issue (parent included) at
-   creation (`--label`), or after the fact with `--add-label`. Skip
-   entirely when `none`. Chisel is the only place that ever adds
-   `review_label` — see `LABEL_STATE_MACHINE.md` for where and why it
-   is removed later.
-5. If `chisel.project` is configured, add every created issue (parent
-   included) to it as a separate step right after that issue is
-   created — capture the issue's URL from the `gh issue create` output
-   and run:
-   ```bash
-   gh project item-add <project.number> --owner <project.owner> --url <issue-url>
-   ```
-   Do not use `gh issue create --project`: on gh 2.95.0 that flag takes
-   a project **title**, not the stable owner+number pair Chisel already
-   verified in preflight, and folding it into issue creation would mean
-   a project-side failure surfaces as a `gh issue create` failure —
-   muddying whether the issue itself was created. Keeping it separate
-   means an `item-add` failure never loses or retries the issue: report
-   it inline (`WARNING: could not add #<n> to project: <error>`) and
-   continue creating the rest of the batch. Skip this step entirely
-   when `chisel.project` is absent.
+- `<Dn>.md`: the draft body, with its `## Readiness` section once step 4 ran.
+- `<Dn>.json`: the draft, per `claude/core/schemas/draft.schema.json`. Build it from the body:
 
-## Issue creation (detached mode)
+  ```bash
+  jq -n --rawfile body <Dn>.md --arg dk <Dn> --arg title "<title>" --arg parent "<Dm or empty>" \
+    --argjson blocked_by '["<Dm>"]' --arg review "<review_label or none>" --arg project "<owner>/<number> or empty" \
+    '{key:$dk,title:$title,description:$body,comments:[],source:{tracker:"github",url:""},
+      meta:({draft_key:$dk,blocked_by:$blocked_by,labels:[],review_label:$review}
+        + (if $parent=="" then {} else {parent:$parent} end)
+        + (if $project=="" then {} else {project:$project} end))}' > <Dn>.json
+  ```
 
-No MCP calls. Write the batch to
-`.squad/issues/batch-YYYYMMDD-HHMMSS.md`. For 2+ sub-issues, mirror the
+  `meta.parent` and `meta.blocked_by` hold draft keys, never real keys. `meta.review_label`
+  is `chisel.review_label` (`none` when not configured); `meta.project` is `chisel.project`
+  as `<owner>/<number>` (omit the key without one). The body never carries a `Blocked by:`
+  line in connected mode (dependencies are native tracker state, set at creation).
+- `<Dn>.readiness.json`: the readiness result (Readiness check, step 5).
+
+**Resume.** The input is archived only after every draft is created, so an input still in
+place with a drafts directory whose `created.json` exists means an earlier run stopped partway.
+Reuse that newest `<batch-id>` and its drafts (skip drafting and the reader), run the
+preflight, and go on to issue creation: the verb skips every draft `created.json` holds. A
+fresh batch-id here would create the same issues twice.
+
+Write the drafts in topological order of dependencies, which is also the order of creation:
+the parent first, then each sub-issue after its blockers (a blocker is created before its
+dependent). Exactly one issue: a flat draft with no `meta.parent`. 2+ sub-issues: D1 is the
+parent container (title: the batch title; body: a summary from the input; it is never executed
+or claimed, it only groups) and every other draft has `meta.parent` = `D1`.
+
+## Issue creation (apply on)
+
+Applies when the configuration is connected and the preflight above exited 0. Titles: verb +
+noun, <=60 chars. For each draft in order:
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/<batch-id>/<Dn>.json --batch-dir <STATE_DIR>/drafts/<batch-id>
+```
+
+Read `KEY`, `URL`, `OUTCOME`, `READINESS`, `PROJECT_ADD`. Act on the exit code:
+
+| Exit | Action |
+|------|--------|
+| 0 | `OUTCOME=created` or `exists` (an earlier run of this batch created it; no call was made). Continue with the next draft. `PROJECT_ADD=failed`: remember it for the summary (the issue exists). |
+| 2 | Bad draft or arguments: print the stderr line and stop; fix the draft, then re-run. |
+| 10 | Print `REASON` and the stderr line and stop (`dependency-not-created` means a blocker or parent earlier in the order was skipped). |
+| 20 | Print `REASON` and the stderr line, list what was and was not created, and stop. Re-running `/chisel` resumes: the verb skips every draft already in `created.json`. |
+
+The verb applies the labels (the draft's `labels`, `meta.review_label`, and `state_labels.blocked`
+when the readiness verdict is blocked, LABEL_STATE_MACHINE row L10), wires the parent and the
+blockers natively, and adds the issue to `chisel.project`. Chisel is the only place that ever
+adds `review_label`; `LABEL_STATE_MACHINE.md` says where and why it is removed later.
+`READINESS=missing` is not an error: that draft had no readiness result.
+
+## Issue creation (batch file)
+
+Applies when the configuration is detached, or the preflight said apply is off or the mode is
+not connected. The drafts stay in place; the batch file is written from them. Write it to
+`.squad/issues/<batch-id>.md`, one entry per draft in order, with the format below (for a body
+that carries a connected-mode marker, run `squad-readiness.sh apply --mode detached` on a copy
+of `<Dn>.md` and its reader file first, so the entry carries `Blocked: readiness`).
+
+### Batch file format
+
+No tracker calls. For 2+ sub-issues, mirror the
 parent structure: first local ID = parent entry, every sub-issue carries
 `Parent: [LOCAL-ID]`. For exactly one issue, single flat entry, no
 parent.
@@ -405,14 +443,14 @@ Rules:
   `## Readiness`, with the reader's `###` blocks under it; an entry ends at the
   next `## <ID>:` heading) and, when blockers are open, the `Blocked: readiness`
   line above it. Without a reader result neither is written.
-- Also write `batch-YYYYMMDD-HHMMSS.csv` alongside
+- Also write `<batch-id>.csv` alongside
   (`Summary,Description`, quoted multiline values, Jira-importable);
   `Blocked by:`/`Parent:` lines folded into the Description value, and the
   `Blocked: readiness` line and `## Readiness` section kept in it.
 
 Then print:
 
-  Batch written to <vault>/projects/<project>/.squad/issues/batch-<timestamp>.md  (issues/ stays in the vault: tracker handoff state, not project knowledge)
+  Batch written to <vault>/projects/<project>/.squad/issues/<batch-id>.md  (issues/ stays in the vault: tracker handoff state, not project knowledge)
   Create the issues in your tracker (CSV import available), optionally
   fill the key mapping, then invoke Ralph. If your tracker supports
   parent/sub-issue links, create the parent entry first so sub-issues can
@@ -433,24 +471,24 @@ text — dependencies are wired natively at creation, above.)
 
 After creating all issues print (and nothing else after it):
 
-Detached:
+Batch file (detached configuration, or apply off):
 
-  Created N issues:
+  Drafted N issues (drafts: <STATE_DIR>/drafts/<batch-id>/):
   - [ISSUE-ID] Title
   Review them, then create them in your tracker before invoking /ralph.
 
-Connected (parent included when created):
+Apply on (parent included when created; `exists` drafts count as created):
 
   Created N issues:
   - #<parent-number> <parent title> (parent)
   - #<issue-number> <title>
-  Review them on GitHub before invoking /ralph.
+  Review them on the tracker before invoking /ralph.
 
 When the readiness check was unavailable, add `readiness check unavailable` as a
 line before the closing "Review them" line. When some issues were marked blocked,
 add `Blocked by readiness (<n> open): <ids>` before it.
 
-If `chisel.project` is configured and any `item-add` call failed, list
+If `chisel.project` is configured and any create call printed `PROJECT_ADD=failed`, list
 those failures immediately after the created-issues list — the issues
 still exist, they just aren't on the board yet:
 

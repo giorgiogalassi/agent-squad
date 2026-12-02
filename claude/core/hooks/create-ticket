@@ -103,7 +103,15 @@ SCRIPT="$SQUAD_HOOKS_DIR/trackers/$TRACKER/create-ticket.sh"
 TCONF="${CONFIG:--}"
 
 if [ "$PRE" = 1 ]; then
-  PROJECTS="$(for f in "$BATCH"/D*.json; do [ -f "$f" ] && jq -r '.meta.project // empty' "$f" 2>/dev/null; done | sort -u)"
+  draft_projects() {  # the distinct meta.project values of the batch's drafts (not the result files)
+    local f
+    for f in "$BATCH"/D*.json; do
+      [ -f "$f" ] || continue
+      [ "${f%.readiness.json}" = "$f" ] || continue
+      jq -r '.meta.project // empty' "$f" 2>/dev/null
+    done | sort -u
+  }
+  PROJECTS="$(draft_projects)"
   # shellcheck disable=SC2086
   POUT="$(PROJECT_ROOT="$PROJECT_ROOT" bash "$SQUAD_HOOKS_DIR/trackers/$TRACKER/preflight.sh" "$TCONF" $PROJECTS)"
   PRC=$?
