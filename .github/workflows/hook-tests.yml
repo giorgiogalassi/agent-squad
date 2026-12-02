@@ -60,7 +60,7 @@ on:
       - "scripts/test-cody-checkpoint.sh"
       - "claude/hooks/cody-checkpoint.sh"
       - "scripts/test-chisel-config-validate.sh"
-      - "claude/hooks/chisel-config-validate.py"
+      - "claude/modules/readiness/hooks/chisel-config-validate.py"
       - "claude/skills/chisel/SKILL.md"
       - "scripts/gh-shim/**"
       - "claude/hooks/squad-stats.py"

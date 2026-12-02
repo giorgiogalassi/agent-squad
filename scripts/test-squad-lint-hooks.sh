@@ -54,11 +54,11 @@ c1() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/
 c1 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 1" || ok "pristine copy passes check 1"
 
 fixture "$TMP/g"
-printf '\nRun `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`; read\n`VAULT_PATH`, `PROJECT_ROOT`.\n' >> "$TMP/g/claude/skills/forge/SKILL.md"
+printf '\nRun `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`; read\n`VAULT_PATH`, `PROJECT_ROOT`.\n' >> "$TMP/g/claude/modules/readiness/skills/forge/SKILL.md"
 c1 "$TMP/g" | grep -q 'full path-resolution protocol block' && ok "full protocol block is reported" || bad "full protocol block is reported"
 
 fixture "$TMP/h"
-sed -i.bak 's/SQUAD_PROJECT_ROOT/SQUAD_GONE/g' "$TMP/h/claude/skills/forge/SKILL.md"
+sed -i.bak 's/SQUAD_PROJECT_ROOT/SQUAD_GONE/g' "$TMP/h/claude/modules/readiness/skills/forge/SKILL.md"
 c1 "$TMP/h" | grep -q 'fallback line is missing' && ok "missing env fallback is reported" || bad "missing env fallback is reported"
 
 # Check 16: module boundary (#530).

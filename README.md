@@ -241,14 +241,11 @@ agent-squad/
     mvp-flow.mmd    Mermaid diagram of the MVP flow
   claude/
     skills/
-      forge/        Interactive brainstorming -> .squad/forge/output.yaml
-      archy/        Architecture analysis -> .squad/prd/current.md
       chisel/       YAML/PRD -> GitHub issues
       seed/         Project initialization -> .squad/ context files
       ralph/        Agentic loop invoking Cody
       reven/        Slash-command wrapper delegating to the Reven agent
       lore/         Slash-command wrapper delegating to the Lore agent
-      challenge/    Slash-command wrapper delegating to the Challenge agent
       stats/        Usage, cost and outcome report (squad-stats.py)
     agents/
       cody.md       Claude agent definition for implementation
@@ -258,7 +255,11 @@ agent-squad/
       agents/       challenge.md (stateless stress-test of a proposal or draft) and
                     reader.md (stateless read-only judge of an issue as Cody receives it)
       skills/ready/ /ready: assess an existing ticket, never writes to the tracker
-      hooks/        ready.sh (init, prepare, lint, write) and squad-readiness.sh
+      skills/forge/ Interactive brainstorming -> .squad/forge/output.yaml
+      skills/archy/ Architecture analysis -> .squad/prd/current.md
+      skills/challenge/ Slash-command wrapper delegating to the Challenge agent
+      hooks/        ready.sh (init, prepare, lint, write), squad-readiness.sh and
+                    chisel-config-validate.py (Validates chisel-config.json shape)
     hooks/
       path-resolve.sh Shared vault/project-root resolution. Required —
                        every skill and agent calls it as step one.
@@ -272,8 +273,6 @@ agent-squad/
       vault-pr.sh        vault commit and session-end PR when the vault's main takes PRs only (#350)
       vault-check.sh     vault health checks (KEY=value per finding), shared by the SessionStart block and lore check [--fix] [--all]
                        SessionEnd status.md refresh
-      chisel-config-validate.py
-                       Validates chisel-config.json shape
       squad-stats.py   Transcript importer and report behind /stats
       cody-checkpoint.sh
                        SubagentStop (cody) checkpoint + progress.txt line
