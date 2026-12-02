@@ -61,7 +61,52 @@ rm -f "$R/scripts/test-new.sh" "$R/scripts/test-flaky.sh" "$R/scripts/.flaky"
 OUT="$(bash "$S" run --base main --repo "$R" --cache-dir "$TMP/cache" 2>/dev/null)"
 check "no new failures" "" "$(key NEW_FAILURES)"
 
-# 5. usage and preconditions
+# 5. hardening: timeout, base retry, git in the base export, narrowed runs
+R2="$TMP/repo2"; mkdir -p "$R2/scripts"
+g2() { git -C "$R2" -c user.email=t@t -c user.name=t "$@"; }
+git -C "$R2" init -q
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R2/scripts/test-hang.sh"
+printf '#!/usr/bin/env bash\nm="$(dirname "$0")/.m"\nif [ -f "$m" ]; then exit 0; fi\n: > "$m"; exit 1\n' > "$R2/scripts/test-basefl.sh"
+printf '#!/usr/bin/env bash\ngit -C "$(dirname "$0")/.." log -1 --format=%%H >/dev/null 2>&1\n' > "$R2/scripts/test-gitlog.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R2/scripts/test-other.sh"
+printf '#!/usr/bin/env bash\nsleep 30\n' > "$R2/scripts/test-basehang.sh"
+g2 add -A >/dev/null; g2 commit -q -m base; g2 branch -M main
+g2 checkout -q -b feat
+printf '#!/usr/bin/env bash\nsleep 30\n' > "$R2/scripts/test-hang.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$R2/scripts/test-basefl.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$R2/scripts/test-gitlog.sh"
+g2 commit -q -am change
+T0="$(date +%s)"
+OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --timeout 2 2>/dev/null)"
+check "hang finishes quickly" yes "$([ $(( $(date +%s) - T0 )) -lt 25 ] && echo yes)"
+check "timeout is reported" test-basehang.sh,test-hang.sh "$(key TIMED_OUT)"
+case ",$(key FAILED_TESTS)," in *,test-hang.sh,*) r=yes ;; *) r=no ;; esac
+check "timeout counts as a failure" yes "$r"
+check "base fail-once-then-pass is cached pass" "test-basefl.sh pass" "$(grep basefl "$TMP/cache2/$(key BASE_SHA).txt")"
+check "git test passes in the base export" "test-gitlog.sh pass" "$(grep gitlog "$TMP/cache2/$(key BASE_SHA).txt")"
+check "base timeout is not cached" "" "$(grep basehang "$TMP/cache2/$(key BASE_SHA).txt")"
+case ",$(key PRE_EXISTING)," in *,test-basehang.sh,*) r=yes ;; *) r=no ;; esac
+check "base timeout still reported as pre-existing" yes "$r"
+rm -rf "$TMP/cache2"
+OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --only test-other.sh 2>/dev/null)"
+check "--only runs the selection" 1 "$(key TESTS_RUN)"
+OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --changed-since main --timeout 2 2>/dev/null)"
+check "--changed-since runs the changed tests" 3 "$(key TESTS_RUN)"
+OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --only test-nope.sh 2>/dev/null)"; rc=$?
+check "empty narrowed selection is exit 0" 0 "$rc"
+check "empty narrowed selection reports NARROWED=yes" yes "$(key NARROWED)"
+check "empty narrowed selection runs nothing" 0 "$(key TESTS_RUN)"
+git -C "$R2" -c user.email=t@t -c user.name=t commit -q --allow-empty -m e
+printf 'x\n' > "$R2/scripts/shared-lib.sh"; git -C "$R2" add -A; git -C "$R2" -c user.email=t@t -c user.name=t commit -q -m shared
+OUT="$(bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache2" --only test-nope.sh --changed-since HEAD~1 2>/dev/null)"
+check "unmatched changed file is reported" scripts/shared-lib.sh "$(key UNMATCHED_CHANGED)"
+bash "$S" run --base main --repo "$R2" --pattern 'nomatch-*.sh' >/dev/null 2>&1; check "no tests at all is exit 10" 10 "$?"
+rm -rf "$TMP/cache3"
+OUT="$(env -i PATH="$PATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 TMPDIR="$TMP" bash "$S" run --base main --repo "$R2" --cache-dir "$TMP/cache3" --timeout 2 2>/dev/null)"; rc=$?
+check "base export works without a git identity" 0 "$rc"
+bash "$S" run --base main --repo "$R2" --timeout x >/dev/null 2>&1; check "bad timeout is exit 2" 2 "$?"
+
+# 6. usage and preconditions
 bash "$S" run --repo "$R" >/dev/null 2>&1; check "missing --base is exit 2" 2 "$?"
 bash "$S" run --base nope --repo "$R" >/dev/null 2>&1; check "bad base is exit 10" 10 "$?"
 bash "$S" run --base main --repo "$TMP" >/dev/null 2>&1; check "not a repo is exit 10" 10 "$?"

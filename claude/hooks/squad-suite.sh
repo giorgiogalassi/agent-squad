@@ -5,7 +5,8 @@
 #
 # Usage:
 #   squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel>] [--pattern <glob>]
-#                      [--cache-dir <dir>]
+#                      [--cache-dir <dir>] [--timeout <s>] [--only <a.sh,b.sh>]
+#                      [--changed-since <ref>]
 #
 # run: runs every <repo>/<suite-dir>/<pattern> (default scripts/test-*.sh) with bash,
 #   in <repo> as it is checked out (the branch under review). A test that fails is
@@ -20,10 +21,19 @@
 #   cached per base SHA and test name in <cache-dir> (default
 #   <git-common-dir>/squad-suite-cache), so a batch runs each base test once.
 #   A failing test that does not exist on the base is NEW (its own test).
+#   Each test run (branch and base) is killed after --timeout seconds (default 600;
+#   0 = no limit; portable, perl alarm, no GNU timeout); a timeout is a failure,
+#   named in TIMED_OUT. A base failure is re-run once before `fail` is cached, so a
+#   transient base failure never masks a real failure of that test later. The base
+#   export is made a git repository (one commit) so a test that reads its own repo
+#   behaves as in a checkout.
+#   Narrowing (fix rounds): --only runs just the named tests; --changed-since <ref>
+#   adds the tests whose file changed in <ref>..HEAD and the test-<name>.sh of every
+#   changed file <name>.<ext>. With either flag the tests run are that selection.
 #   Emits TESTS_RUN, TESTS_FAILED, FAILED_TESTS (comma list of names), BASE_SHA,
 #   BASE_FAILED_TESTS (the branch failures that also fail on the base),
 #   NEW_FAILURES (failing on the branch only), PRE_EXISTING (same as
-#   BASE_FAILED_TESTS), FLAKY, DURATION_S, OUTCOME=unchanged, CHANGED=no.
+#   BASE_FAILED_TESTS), FLAKY, TIMED_OUT, DURATION_S, OUTCOME=unchanged, CHANGED=no.
 #   Reaching the end is exit 0 whatever the failures are; the caller reads the keys.
 #
 # Exit: 0 done, 2 usage, 10 not a git repository, base ref unresolvable or no tests
@@ -31,12 +41,12 @@
 
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
 
-[ "${1:-}" = run ] || squad_fail 2 "usage: squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel>] [--pattern <glob>] [--cache-dir <dir>]"
+[ "${1:-}" = run ] || squad_fail 2 "usage: squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel>] [--pattern <glob>] [--cache-dir <dir>] [--timeout <s>] [--only <list>] [--changed-since <ref>]"
 shift
-BASE=""; REPO="."; SUITE="scripts"; PATTERN="test-*.sh"; CACHE=""
+BASE=""; REPO="."; SUITE="scripts"; PATTERN="test-*.sh"; CACHE=""; TMO=600; ONLY=""; SINCE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base|--repo|--suite-dir|--pattern|--cache-dir)
+    --base|--repo|--suite-dir|--pattern|--cache-dir|--timeout|--only|--changed-since)
       [ $# -ge 2 ] || squad_fail 2 "$1 needs a value" ;;
   esac
   case "$1" in
@@ -45,10 +55,14 @@ while [ $# -gt 0 ]; do
     --suite-dir) SUITE="$2"; shift 2 ;;
     --pattern) PATTERN="$2"; shift 2 ;;
     --cache-dir) CACHE="$2"; shift 2 ;;
+    --timeout) TMO="$2"; shift 2 ;;
+    --only) ONLY="$2"; shift 2 ;;
+    --changed-since) SINCE="$2"; shift 2 ;;
     *) squad_fail 2 "unknown argument: $1" ;;
   esac
 done
 [ -n "$BASE" ] || squad_fail 2 "--base is required"
+case "$TMO" in ''|*[!0-9]*) squad_fail 2 "--timeout needs whole seconds" ;; esac
 
 REPO="$(cd "$REPO" 2>/dev/null && pwd -P)" || squad_fail 10 "repo directory not found"
 git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 || squad_fail 10 "not a git repository: $REPO"
@@ -56,11 +70,29 @@ BASE_SHA="$(git -C "$REPO" rev-parse --verify --quiet "$BASE^{commit}")" || squa
 [ -n "$BASE_SHA" ] || squad_fail 10 "base ref does not resolve: $BASE"
 [ -d "$REPO/$SUITE" ] || squad_fail 10 "suite directory not found: $SUITE"
 
+NARROWED=no; UNMATCHED=""
 TESTS=""
 for f in "$REPO/$SUITE"/$PATTERN; do
   [ -f "$f" ] && TESTS="$TESTS ${f##*/}"
 done
-[ -n "$TESTS" ] || squad_fail 10 "no tests match $SUITE/$PATTERN"
+if [ -n "$ONLY" ] || [ -n "$SINCE" ]; then
+  NARROWED=yes
+  WANT=" $(printf '%s' "$ONLY" | tr ',' ' ') "
+  if [ -n "$SINCE" ]; then
+    git -C "$REPO" rev-parse --verify --quiet "$SINCE^{commit}" >/dev/null || squad_fail 10 "ref does not resolve: $SINCE"
+    for c in $(git -C "$REPO" diff --name-only "$SINCE"..HEAD 2>/dev/null); do
+      b="${c##*/}"; b="${b%.*}"
+      WANT="$WANT ${c##*/} test-$b.sh "
+      [ -f "$REPO/$SUITE/test-$b.sh" ] || case " $TESTS " in *" ${c##*/} "*) true ;; *) false ;; esac || UNMATCHED="${UNMATCHED:+$UNMATCHED,}$c"
+    done
+  fi
+  SEL=""
+  for t in $TESTS; do case "$WANT" in *" $t "*) SEL="$SEL $t" ;; esac; done
+  TESTS="$SEL"
+fi
+# a narrowed run may legitimately select nothing: report it (NARROWED=yes, TESTS_RUN=0),
+# never exit 10, so the caller cannot skip it silently
+[ -n "$TESTS" ] || [ "$NARROWED" = yes ] || squad_fail 10 "no tests match $SUITE/$PATTERN"
 
 if [ -z "$CACHE" ]; then
   GC="$(squad_git_common_dir "$REPO")"
@@ -77,12 +109,31 @@ cleanup() {
 trap cleanup EXIT
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/squad-suite.XXXXXX")" || squad_fail 20 "cannot create a temp directory"
 
+# run_test <dir> <test>: bash <suite>/<test> in <dir>, killed (whole process group)
+# after $TMO seconds; exit 124 on timeout. perl is in the base macOS/Linux install.
+run_test() {
+  if [ "$TMO" -gt 0 ]; then
+    (cd "$1" && perl -e '
+      my $t = shift; my $pid = fork();
+      if (!$pid) { setpgrp(0, 0); open(STDIN, "<", "/dev/null"); exec @ARGV; exit 127 }
+      $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); kill "KILL", -$pid; waitpid($pid, 0); exit 124 };
+      alarm $t; waitpid($pid, 0); my $s = $?; alarm 0;
+      kill "KILL", -$pid; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)
+    ' "$TMO" bash "$SUITE/$2" >"$WORK/out.log" 2>&1)
+  else
+    (cd "$1" && bash "$SUITE/$2" </dev/null >"$WORK/out.log" 2>&1)
+  fi
+}
+
 START="$(date +%s)"
-RUN=0; FAILED=""; FLAKY=""
+RUN=0; FAILED=""; FLAKY=""; TIMED=""
 for t in $TESTS; do
   RUN=$((RUN+1))
-  if ! (cd "$REPO" && bash "$SUITE/$t" </dev/null >"$WORK/out.log" 2>&1); then
-    if (cd "$REPO" && bash "$SUITE/$t" </dev/null >"$WORK/out.log" 2>&1); then
+  run_test "$REPO" "$t"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 124 ]; then
+      FAILED="$FAILED $t"; TIMED="$TIMED $t"
+    elif run_test "$REPO" "$t"; then
       FLAKY="$FLAKY $t"
     else
       FAILED="$FAILED $t"
@@ -97,17 +148,30 @@ cache_get() {  # cache_get <test> -> pass|fail|missing|"" (unknown)
 
 PRE=""; NEW=""
 for t in $FAILED; do
-  v="$(cache_get "$t")"
+  v="$(cache_get "$t")"; NOCACHE=no
   if [ -z "$v" ]; then
     if [ -z "$BASE_TMP" ]; then
       BASE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/squad-suite-base.XXXXXX")" || squad_fail 20 "cannot create a temp directory"
       (cd "$REPO" && git archive "$BASE_SHA") 2>/dev/null | tar -x -C "$BASE_TMP" 2>/dev/null \
         || squad_fail 20 "git archive of $BASE_SHA failed"
+      # a test that reads its repo (git log, rev-parse) must see one, as in a checkout
+      # (plumbing: a throwaway commit in the temp export, never the vault)
+      (cd "$BASE_TMP" && git init -q && git add -A \
+        && export GIT_AUTHOR_NAME=squad GIT_AUTHOR_EMAIL=squad@localhost GIT_COMMITTER_NAME=squad GIT_COMMITTER_EMAIL=squad@localhost \
+        && git update-ref HEAD "$(git write-tree | xargs git commit-tree -m base)") >/dev/null 2>&1 \
+        || squad_fail 20 "cannot initialise the base export as a git repository"
     fi
     if [ ! -f "$BASE_TMP/$SUITE/$t" ]; then v=missing
-    elif (cd "$BASE_TMP" && bash "$SUITE/$t" </dev/null >"$WORK/out.log" 2>&1); then v=pass
-    else v=fail; fi
-    [ -n "$CFILE" ] && printf '%s %s\n' "$t" "$v" >>"$CFILE" 2>/dev/null
+    elif run_test "$BASE_TMP" "$t"; then v=pass
+    else
+      run_test "$BASE_TMP" "$t"; brc=$?  # one retry: never cache a transient fail
+      if [ "$brc" -eq 0 ]; then v=pass
+      else
+        v=fail
+        [ "$brc" -eq 124 ] && NOCACHE=yes  # a base timeout depends on --timeout: do not cache it
+      fi
+    fi
+    [ -n "$CFILE" ] && [ "$NOCACHE" != yes ] && printf '%s %s\n' "$t" "$v" >>"$CFILE" 2>/dev/null
   fi
   if [ "$v" = fail ]; then PRE="$PRE $t"; else NEW="$NEW $t"; fi
 done
@@ -123,6 +187,9 @@ squad_emit BASE_FAILED_TESTS "$(csv "$PRE")"
 squad_emit NEW_FAILURES "$(csv "$NEW")"
 squad_emit PRE_EXISTING "$(csv "$PRE")"
 squad_emit FLAKY "$(csv "$FLAKY")"
+squad_emit NARROWED "$NARROWED"
+squad_emit UNMATCHED_CHANGED "$UNMATCHED"
+squad_emit TIMED_OUT "$(csv "$TIMED")"
 squad_emit DURATION_S "$((END-START))"
 squad_emit OUTCOME unchanged
 squad_emit CHANGED no
