@@ -69,8 +69,8 @@ ver_ge() {
 install_lore_shim() {
   local plugin_dir pj v cur shim_dir tmp
   [ -n "$LORE_BIN_PATH" ] || return 0
-  plugin_dir="$(cd "$HOOK_DIR/.." 2>/dev/null && pwd)" || return 0
-  [ -f "$HOOK_DIR/lore" ] || return 0
+  plugin_dir="$(cd "$HOOK_DIR/../.." 2>/dev/null && pwd)" || return 0
+  [ -f "$plugin_dir/hooks/lore" ] || return 0
   pj="$plugin_dir/.claude-plugin/plugin.json"
   [ -f "$pj" ] || pj="$plugin_dir/plugin.json"
   v="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pj" 2>/dev/null | head -n 1)"

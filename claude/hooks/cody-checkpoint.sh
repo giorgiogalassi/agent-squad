@@ -24,7 +24,7 @@
 [ -n "${SQUAD_LORE_HOOK:-}" ] && exit 0
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=squad-common.sh
-. "$HOOK_DIR/squad-common.sh"
+. "$HOOK_DIR/../core/hooks/squad-common.sh"
 
 INPUT="$(cat 2>/dev/null)"
 command -v jq >/dev/null 2>&1 || exit 0
@@ -41,7 +41,7 @@ while IFS='=' read -r _key _value; do
     DISPLAY_NAME) DISPLAY="$_value" ;;
     TRACKER_MODE) TMODE="$_value" ;;
   esac
-done < <("$HOOK_DIR/path-resolve.sh" 2>/dev/null)
+done < <("$HOOK_DIR/../core/hooks/path-resolve.sh" 2>/dev/null)
 [ -d "${VAULT:-}" ] && [ -n "${ROOT:-}" ] || exit 0
 [ -z "${DISPLAY:-}" ] && DISPLAY="$(basename "$ROOT")"
 # No project (#441): a hook never fails the session, so note it and stop.
@@ -123,7 +123,7 @@ fi
 # Working state: the progress.txt line is written directly through squad-progress.sh
 # (current copy, idempotent per issue and PR, off-default-branch rules); the fold commits it.
 if [ "$STATE" = pr ] && [ -d "$PROJ/$STATE_NAME" ]; then
-  bash "$HOOK_DIR/squad-progress.sh" append --issue "$ISSUE" \
+  bash "$HOOK_DIR/../core/hooks/squad-progress.sh" append --issue "$ISSUE" \
     --line "$(date +%Y-%m-%d) resolved. PR: #$PR (base: $BASE). Notes: $SUBJECT" >/dev/null 2>&1 \
     || echo "cody-checkpoint: progress line not written" >&2
 fi

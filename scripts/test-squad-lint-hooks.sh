@@ -37,7 +37,7 @@ c9() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/
 c9 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 9" || ok "pristine copy passes check 9"
 
 fixture "$TMP/d"
-printf '\nRun `bash ~/.claude/hooks/path-resolve.sh`.\n' >> "$TMP/d/claude/skills/seed/SKILL.md"
+printf '\nRun `bash ~/.claude/hooks/path-resolve.sh`.\n' >> "$TMP/d/claude/skills/seed/SKILL.md" # lint:claude-hooks-ok
 c8 "$TMP/d" | grep -q 'plugin root' && ok "copy-install path is reported" || bad "copy-install path is reported"
 
 fixture "$TMP/e"
@@ -54,7 +54,7 @@ c1() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/
 c1 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 1" || ok "pristine copy passes check 1"
 
 fixture "$TMP/g"
-printf '\nRun `bash ${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh`; read\n`VAULT_PATH`, `PROJECT_ROOT`.\n' >> "$TMP/g/claude/skills/forge/SKILL.md"
+printf '\nRun `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`; read\n`VAULT_PATH`, `PROJECT_ROOT`.\n' >> "$TMP/g/claude/skills/forge/SKILL.md"
 c1 "$TMP/g" | grep -q 'full path-resolution protocol block' && ok "full protocol block is reported" || bad "full protocol block is reported"
 
 fixture "$TMP/h"

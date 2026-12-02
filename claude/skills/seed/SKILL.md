@@ -18,7 +18,7 @@ You never write code, plan features, or make architectural decisions.
 
 ## Path resolution
 
-1. Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the root from
+1. Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the root from
    `git rev-parse --show-toplevel` (breaks in worktrees; see
    PATH_RESOLUTION.md).
 2. First contact. Lore owns it; Seed calls it. Run
@@ -56,10 +56,10 @@ You never write code, plan features, or make architectural decisions.
    when `SQUAD_DIR` or `STATE_DIR` is empty.
 
 4. Write root. Seed's vault writes never go into the vault checkout. Before
-   the first one (Phase 3) run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore root` and
+   the first one (Phase 3) run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root` and
    read `OUTCOME`, `ROOT`, `PROJECT_DIR`, `SQUAD_DIR`; for the vault-wide files
    (`INDEX.md`, `preferences/`, `docs/`) run
-   `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore root --vault-level` and read its
+   `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root --vault-level` and read its
    `ROOT` (`VROOT` below). Exit 10: print the stderr reason and stop; nothing
    is written. From here on, "the project's folder" means `PROJECT_DIR`,
    `SQUAD_DIR` is the one `lore root` printed (the session env's value is
@@ -189,8 +189,8 @@ manifests and workspaces; the Module map is only the fallback when the
 project declares none (then folders):
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/hooks/squad-graph.py extract
-python3 ${CLAUDE_PLUGIN_ROOT}/hooks/squad-graph.py render --graph <SQUAD_DIR>/graph.json --out <SQUAD_DIR>/graph.html   # SQUAD_DIR from lore root
+python3 ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-graph.py extract
+python3 ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-graph.py render --graph <SQUAD_DIR>/graph.json --out <SQUAD_DIR>/graph.html   # SQUAD_DIR from lore root
 ```
 
 Read `GRAPH`, `FILES`, `EDGES`, `MODULES`, `CYCLES`, `UNTESTED_MODULES`,
@@ -411,8 +411,8 @@ lore, paths relative to the root they were written under; list only what
 changed, `<n>` = `DISPLAY_NAME`:
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore commit --message "[seed] <n> context" --paths projects/<n>/.squad/architecture.md projects/<n>/.squad/scout-cache.md projects/<n>/.squad/graph.json projects/<n>/.squad/graph.html projects/<n>/status.md projects/<n>/decisions.md projects/<n>/golden.md
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore commit --vault-level --message "[seed] vault scaffolding" --paths INDEX.md preferences/development.md docs
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core commit --message "[seed] <n> context" --paths projects/<n>/.squad/architecture.md projects/<n>/.squad/scout-cache.md projects/<n>/.squad/graph.json projects/<n>/.squad/graph.html projects/<n>/status.md projects/<n>/decisions.md projects/<n>/golden.md
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core commit --vault-level --message "[seed] vault scaffolding" --paths INDEX.md preferences/development.md docs
 ```
 
 Leave out the paths Seed did not write (a `context: repo` project has no
@@ -456,7 +456,7 @@ reflecting only what actually changed):
 ## Session log
 
 Write the session log through the progress script, never by editing the
-file (`bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh log --source seed --line "<text>"`;
+file (`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source seed --line "<text>"`;
 the script adds the timestamp and `[seed]`): a start line before phase 1
 and an end line when all phases complete; the lines read:
 

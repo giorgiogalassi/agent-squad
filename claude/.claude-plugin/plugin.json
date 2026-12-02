@@ -4,5 +4,13 @@
   "description": "Agent Squad: Forge, Archy, Chisel, Ralph, Cody, Reven, Lore, Seed and Challenge as a Claude Code plugin, with SessionStart orientation and SessionEnd checkpoint hooks.",
   "author": { "name": "giorgiogalassi" },
   "repository": "https://github.com/giorgiogalassi/agent-squad",
-  "license": "MIT"
+  "license": "MIT",
+  "skills": ["./modules/readiness/skills"],
+  "agents": [
+    "./agents/challenge.md",
+    "./agents/cody.md",
+    "./agents/lore.md",
+    "./agents/reader.md",
+    "./agents/reven.md"
+  ]
 }

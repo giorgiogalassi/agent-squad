@@ -22,7 +22,7 @@
 #   Keys are emitted before exit 10 so the round report can still state heads.
 # Never merges, resets, stashes or checks out: only `merge --ff-only`.
 
-. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
 [ "${1:-}" = check ] || squad_fail 2 "usage: worktree-divergence.sh check [--base <base>] [--no-ff]"
 shift

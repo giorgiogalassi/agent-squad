@@ -19,7 +19,7 @@ run() { OUT="$(python3 "$SUT" "$@" 2>"$TMPROOT/err")"; RC=$?; }
 # The script must sit next to path-resolve.sh, as it does in the plugin hooks/ dir.
 HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS"
 cp "$SUT" "$HOOKS/squad-stats.py"
-cp "$REPO_ROOT/claude/hooks/path-resolve.sh" "$REPO_ROOT/claude/hooks/squad_pylib.py" "$HOOKS/"
+cp "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad_pylib.py" "$HOOKS/"
 SUT="$HOOKS/squad-stats.py"
 
 export SECOND_BRAIN_PATH="$TMPROOT/vault"; mkdir -p "$SECOND_BRAIN_PATH"
@@ -88,7 +88,7 @@ TR='{"type":"user","timestamp":"%s","sessionId":"s4","message":{"role":"user","c
   printf "$TR" 2026-10-14T13:00:01.000Z u1 false "ok"
   printf "$TR" 2026-10-14T13:00:01.000Z u2 true "PreToolUse:Grep hook error: blocked, use demo lookup"
   printf "$TU" 2026-10-14T13:01:00.000Z msg_x2 100000 u3 Bash
-  printf "$TR" 2026-10-14T13:01:01.000Z u3 true "Exit code 1: ~/.claude/hooks/path-resolve.sh not found"
+  printf "$TR" 2026-10-14T13:01:01.000Z u3 true "Exit code 1: ~/.claude/hooks/path-resolve.sh not found" # lint:claude-hooks-ok
   printf "$TU" 2026-10-14T13:02:00.000Z msg_x3 100000 u4 Edit
   printf "$TR" 2026-10-14T13:02:01.000Z u4 true "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [x]"
 } > "$P4/s4.jsonl"

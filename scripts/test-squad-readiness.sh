@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests for claude/hooks/squad-readiness.sh (the `## Readiness` section of an issue
+# Tests for claude/modules/readiness/hooks/squad-readiness.sh (the `## Readiness` section of an issue
 # body) and for LABEL_STATE_MACHINE.md row L10 (Chisel adds `blocked` at creation
 # for an unresolved readiness blocker; BLOCKERS > 0 is the signal Chisel acts on).
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-S="$REPO_ROOT/claude/hooks/squad-readiness.sh"
+S="$REPO_ROOT/claude/modules/readiness/hooks/squad-readiness.sh"
 . "$REPO_ROOT/scripts/lib/test-tmp.sh"
 test_tmp_init test-squad-readiness TMP
 PASS=0; FAIL=0

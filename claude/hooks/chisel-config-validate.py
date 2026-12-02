@@ -64,7 +64,7 @@ SKILL_MD_RELATIVE = "claude/skills/chisel/SKILL.md"
 
 def resolve_paths():
     """Run path-resolve.sh and return (vault_path, project_root, state_dir_name)."""
-    script = Path.home() / ".claude" / "hooks" / "path-resolve.sh"
+    script = Path(__file__).resolve().parent.parent / "core" / "hooks" / "path-resolve.sh"
     if not script.exists():
         fail(f"path-resolve.sh not found at {script}; cannot resolve vault path.")
     try:

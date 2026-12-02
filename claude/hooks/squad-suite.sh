@@ -39,7 +39,7 @@
 # Exit: 0 done, 2 usage, 10 not a git repository, base ref unresolvable or no tests
 #   found, 20 archive or temp directory failure.
 
-. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
 [ "${1:-}" = run ] || squad_fail 2 "usage: squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel>] [--pattern <glob>] [--cache-dir <dir>] [--timeout <s>] [--only <list>] [--changed-since <ref>]"
 shift

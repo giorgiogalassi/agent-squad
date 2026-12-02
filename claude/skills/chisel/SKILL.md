@@ -16,7 +16,7 @@ about the feature: read, decompose, create.
 
 ## On start
 
-**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
+**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
 All `.squad/` paths below mean `$SQUAD_STATE_DIR` (`<SQUAD_VAULT_PATH>/projects/<display-name>/<state_dir>/`; `STATE_DIR` from path-resolve.sh),
 except `architecture.md`, `scout-cache.md`, `forge/` and `prd/`, which live
 under `SQUAD_DIR` (vault by default, `<SQUAD_PROJECT_ROOT>/.squad` when the
@@ -28,12 +28,12 @@ PATH_RESOLUTION.md). Source files and git use CWD.
 
 **Write root.** The session's `SQUAD_DIR` predates any session worktree made since
 (by Seed or an earlier skill), so take `SQUAD_DIR` for the existence check and every
-read from `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore root --read` (never creates anything).
+read from `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root --read` (never creates anything).
 Files this skill writes under `SQUAD_DIR` go through the write root, never into the
-vault checkout: before the first one run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore root`
+vault checkout: before the first one run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root`
 and read `OUTCOME`, `ROOT`, `SQUAD_DIR`; write under that `SQUAD_DIR`. When `ROOT` is
 not `SQUAD_VAULT_PATH` (a PR-mode vault) commit what you wrote, once the step that
-wrote it is done, with `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore commit --message "[chisel] <what>" --paths <path relative to ROOT>...`
+wrote it is done, with `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core commit --message "[chisel] <what>" --paths <path relative to ROOT>...`
 (`projects/<display-name>/.squad/...`; read `OUTCOME`). Exit 10: print the stderr
 reason and stop; nothing is written. A `context: repo` project keeps its `SQUAD_DIR`.
 
@@ -127,7 +127,7 @@ hand-editable, never prompted for, 60 and 30 when absent.
 On every connected run:
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh ensure
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh ensure
 ```
 
 Read `OUTCOME`, `CHANGED` and `LABELS_CREATED` (say which labels were
@@ -151,7 +151,7 @@ pending PRD — Chisel archives after consumption). Otherwise read
 exists → say "No PRD or Forge output to consume" and stop.
 
 **Complexity gate.** Before reading the input, run
-`bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-route.sh gate` (add `--override`
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-route.sh gate` (add `--override`
 only when the user passes it explicitly). Exit 0 → continue. Exit 10 →
 print the stderr line verbatim and stop; create nothing.
 
@@ -270,7 +270,7 @@ and no batch file is written until this section has run, in both modes.
 4. **Write the section** into each draft, mode as configured:
 
    ```bash
-   bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-readiness.sh apply --body <draft-file> --reader <reader-output-file> --key <Dn> --mode <connected|detached>
+   bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/squad-readiness.sh apply --body <draft-file> --reader <reader-output-file> --key <Dn> --mode <connected|detached>
    ```
 
    Read `OUTCOME`, `CHANGED` and `BLOCKERS`. Act on the exit code:
@@ -478,7 +478,7 @@ still exist, they just aren't on the board yet:
 ## Session log
 
 Write the session log through the progress script, never by editing the
-file (`bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh log --source chisel --line "<text>"`;
+file (`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source chisel --line "<text>"`;
 the script adds the timestamp and `[chisel]`); the lines read:
 
   [YYYY-MM-DD HH:MM] [chisel] start — branch: <branch>

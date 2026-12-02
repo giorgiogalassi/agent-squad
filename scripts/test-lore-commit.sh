@@ -222,7 +222,7 @@ check "on main direct vault: commit on main" "[lore] on main direct" "$(git -C "
 V="$TMP/o6"; mkvault_pr "$V" lore/other-2026-11-03
 echo "other wip" >> "$V/projects/p/progress.txt"        # other session's uncommitted edit
 mkdir -p "$V/.claude/worktrees"
-wt="$(. "$REPO_ROOT/claude/hooks/squad-common.sh"; squad_vault_wroot "$V" p)"
+wt="$(. "$REPO_ROOT/claude/core/hooks/squad-common.sh"; squad_vault_wroot "$V" p)"
 echo "ours" >> "$wt/projects/p/progress.txt"
 bash "$LORE" commit --vault "$V" --project p --message "[lore] dirty" --paths projects/p/progress.txt >/dev/null 2>&1
 check "dirty off-main: other session's edit survives" "other wip" "$(tail -1 "$V/projects/p/progress.txt")"

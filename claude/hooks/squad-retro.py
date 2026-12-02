@@ -58,7 +58,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
+CORE_HOOKS = os.path.normpath(os.path.join(HERE, "..", "core", "hooks"))
 sys.path.insert(0, HERE)
+sys.path.insert(0, CORE_HOOKS)
 import squad_pylib as lib  # noqa: E402  (shared progress.txt parser)
 
 SUMMARY_RE = re.compile(r"^\[#?([A-Za-z]+-\d+|\d+)\]\s+(?:(\d{4}-\d{2}-\d{2})\s+)?review:\s+(\d+)\s+rounds?,\s+last verdict\s+([A-Z_]+)")
@@ -102,7 +104,7 @@ def resolve_paths():
     if env["VAULT_PATH"] and env["PROJECT_ROOT"]:
         return env
     try:
-        out = subprocess.run(["bash", os.path.join(HERE, "path-resolve.sh")],
+        out = subprocess.run(["bash", os.path.join(CORE_HOOKS, "path-resolve.sh")],
                              capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return env

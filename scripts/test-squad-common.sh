@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/squad-common.sh. Plain bash 3.2; no bats, no jq.
+# Tests claude/core/hooks/squad-common.sh. Plain bash 3.2; no bats, no jq.
 set -u
 # Never write the real vault incident store.
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
-COMMON="$REPO_ROOT/claude/hooks/squad-common.sh"
+COMMON="$REPO_ROOT/claude/core/hooks/squad-common.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-common
 FIXROOTS=""
@@ -15,7 +15,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 
 # Hooks dir copy: library and path-resolve.sh side by side, as installed.
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/realbin" "$TMPROOT/shimbin"
-cp "$REPO_ROOT"/claude/hooks/path-resolve.sh "$COMMON" "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/path-resolve.sh "$COMMON" "$TMPROOT/hooks/"
 # Recording gh stub: one argv element per line, so exact argv is checkable.
 cat > "$TMPROOT/realbin/gh" <<'EOP'
 #!/usr/bin/env bash

@@ -36,7 +36,7 @@ fi
 # state_name <vault>: the vault's state directory name (path-resolve.sh decides).
 state_name() {
   local n
-  n="$(SECOND_BRAIN_PATH="$1" bash "$(dirname "${BASH_SOURCE[0]:-$0}")/path-resolve.sh" --state-name 2>/dev/null)"
+  n="$(SECOND_BRAIN_PATH="$1" bash "$(dirname "${BASH_SOURCE[0]:-$0}")/../core/hooks/path-resolve.sh" --state-name 2>/dev/null)"
   printf '%s' "${n:-.lore}"
 }
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -44,7 +44,7 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # used it a dozen times), before the resume path, which needs it too. Every use
 # checks SQUAD_COMMON_OK: without the file the hook still orients, with less.
 SQUAD_COMMON_OK=""
-[ -f "$HOOK_DIR/squad-common.sh" ] && . "$HOOK_DIR/squad-common.sh" >/dev/null 2>&1 && SQUAD_COMMON_OK=1
+[ -f "$HOOK_DIR/../core/hooks/squad-common.sh" ] && . "$HOOK_DIR/../core/hooks/squad-common.sh" >/dev/null 2>&1 && SQUAD_COMMON_OK=1
 
 # record_start_head <proj-dir>: first write wins, so a compact or clear in the
 # same session (same session_id) never moves the starting HEAD that SessionEnd
@@ -89,10 +89,10 @@ if [ "$HOOK_SOURCE" = "resume" ]; then
   # still needs a starting HEAD: SessionEnd deletes the previous record.
   _rv="$HOME/second-brain"; [ -n "${SECOND_BRAIN_PATH:-}" ] && _rv="$SECOND_BRAIN_PATH"
   _rd=""; _rr=""
-  if [ -x "$(dirname "${BASH_SOURCE[0]:-$0}")/path-resolve.sh" ]; then
+  if [ -x "$(dirname "${BASH_SOURCE[0]:-$0}")/../core/hooks/path-resolve.sh" ]; then
     while IFS='=' read -r _k _v; do
       case "$_k" in VAULT_PATH) _rv="$_v" ;; PROJECT_ROOT) _rr="$_v" ;; DISPLAY_NAME) _rd="$_v" ;; esac
-    done < <("$(dirname "${BASH_SOURCE[0]:-$0}")/path-resolve.sh" 2>/dev/null)
+    done < <("$(dirname "${BASH_SOURCE[0]:-$0}")/../core/hooks/path-resolve.sh" 2>/dev/null)
   fi
   [ -z "$_rd" ] && [ -n "$_rr" ] && [ -d "$_rv/projects/${_rr##*/}" ] && _rd="${_rr##*/}"
   _rt="$(git rev-parse --show-toplevel 2>/dev/null)"
@@ -123,7 +123,7 @@ if [ -n "${SQUAD_PROJECT_ROOT:-}" ] && [ -n "${SQUAD_VAULT_PATH:-}" ]; then
   # compact): reuse them instead of resolving a second time.
   VAULT="$SQUAD_VAULT_PATH"; ROOT="$SQUAD_PROJECT_ROOT"; DISPLAY="${SQUAD_DISPLAY_NAME:-}"
   SQUAD_DIR="${SQUAD_DIR:-}"; TRACKER_MODE="${SQUAD_TRACKER_MODE:-}"; STATE_DIR="${SQUAD_STATE_DIR:-}"
-elif [ -x "$HOOK_DIR/path-resolve.sh" ]; then
+elif [ -x "$HOOK_DIR/../core/hooks/path-resolve.sh" ]; then
   while IFS='=' read -r _key _value; do
     case "$_key" in
       VAULT_PATH) VAULT="$_value" ;;
@@ -133,7 +133,7 @@ elif [ -x "$HOOK_DIR/path-resolve.sh" ]; then
       TRACKER_MODE) TRACKER_MODE="$_value" ;;
       STATE_DIR) STATE_DIR="$_value" ;;
     esac
-  done < <("$HOOK_DIR/path-resolve.sh")
+  done < <("$HOOK_DIR/../core/hooks/path-resolve.sh")
 else
   # path-resolve.sh not installed alongside this hook — degrade to
   # resolving inline rather than failing the whole orientation.

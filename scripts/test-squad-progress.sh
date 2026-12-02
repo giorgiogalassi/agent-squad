@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/squad-progress.sh (#370): Ralph's idempotent progress.txt,
+# Tests claude/core/hooks/squad-progress.sh (#370): Ralph's idempotent progress.txt,
 # session.log and ralph-run.md writes, direct and PR-mode vaults. Working state is
 # written directly and never committed by the writer (#424): the fold snapshots it;
 # session.log lines are events.

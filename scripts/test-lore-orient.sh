@@ -18,7 +18,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 
 # Hooks dir copy with path-resolve.sh alongside, as installed.
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq"
-cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/path-resolve.sh" "$REPO_ROOT/claude/hooks/worktree.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks/"
+cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/hooks/worktree.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/skills/seed"   # the squad skills ship beside the hooks, as installed
 export SQUAD_SESSION_DIR="$TMPROOT/session-state"
 # PATH without jq: symlink the tools the hook needs, minus jq.
@@ -37,7 +37,7 @@ printf '# Status\nquote " backslash \\ tab\tend\n' > "$F_VAULT/projects/fixture/
 # Without jq the real path-resolve.sh cannot read the mapping, so the full
 # output is only reachable via a stub that supplies it; this exercises the printf branch.
 mkdir -p "$TMPROOT/hooks-nojq"
-cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks-nojq/"
+cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/hooks-nojq/"
 cat > "$TMPROOT/hooks-nojq/path-resolve.sh" <<EOP
 #!/usr/bin/env bash
 echo "VAULT_PATH=$F_VAULT"; echo "PROJECT_ROOT=$F_PROJECT"; echo "DISPLAY_NAME=fixture"; echo "SQUAD_DIR=$F_VAULT/projects/fixture/.squad"
@@ -68,7 +68,7 @@ for mode in jq nojq; do
 done
 
 # Incidents line (#244). Repo copies of squad-incidents.sh sit next to the hook.
-cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks/"
+cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/hooks/"
 INC="$TMPROOT/hooks/squad-incidents.sh"
 run_orient() {  # run_orient <store> [hooks-dir]
   (cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$1" SECOND_BRAIN_PATH="$F_VAULT" bash "${2:-$TMPROOT/hooks}/lore-orient.sh" 2>/dev/null)
@@ -279,7 +279,7 @@ case "$(ctx "$o")" in *OTHERMARK*) bad "fallback borrowed a local-mapped project
 rm -f "$LV/lore-config.local.json"
 
 # Inline fallback (no path-resolve.sh alongside) reads the local config first.
-mkdir -p "$TMPROOT/hooks-inline"; cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks-inline/"
+mkdir -p "$TMPROOT/hooks-inline"; cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/hooks-inline/"
 printf '{"projects":{"%s":"app"}}\n' "$LP" > "$LV/lore-config.json"
 printf '{"projects":{"%s":"clientx"}}\n' "$LP" > "$LV/lore-config.local.json"
 o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks-inline/lore-orient.sh" 2>/dev/null)"

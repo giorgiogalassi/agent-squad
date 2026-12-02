@@ -28,7 +28,7 @@
 # Exit: 0 ok, 2 usage, 10 precondition failed (no free port / lock held),
 #   20 I/O error.
 
-. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
 USAGE="usage: squad-session.sh port|release|profile|browser-lock ..."
 VERB="${1:-}"

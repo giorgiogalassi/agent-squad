@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/squad-env.sh: the SessionStart export of the resolved
+# Tests claude/core/hooks/squad-env.sh: the SessionStart export of the resolved
 # squad paths to $CLAUDE_ENV_FILE. Plain bash 3.2 + git; fixtures under one
 # mktemp root, explicit git identity (CI has none).
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$REPO_ROOT/claude/hooks/squad-env.sh"
+HOOK="$REPO_ROOT/claude/core/hooks/squad-env.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-env
 
@@ -16,7 +16,7 @@ G() { git -c user.name=T -c user.email=t@example.com "$@"; }
 
 # Plugin-like hooks dir copy: the hook finds path-resolve.sh next to itself.
 mkdir -p "$TMPROOT/hooks"
-cp "$REPO_ROOT/claude/hooks/squad-env.sh" "$REPO_ROOT/claude/hooks/path-resolve.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"
+cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/.claude-plugin"
 cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
 PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/.claude-plugin/plugin.json" | head -n 1)"

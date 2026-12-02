@@ -28,7 +28,7 @@ files attached as evidence. The brief is the product; the HTML is a render.
 
 **Path resolution.** Use `$SQUAD_VAULT_PATH` and `$SQUAD_PROJECT_ROOT`
 (exported by the SessionStart hook; read them with Bash). If either is
-unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh`
+unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`
 and use its `VAULT_PATH`, `PROJECT_ROOT`, `DISPLAY_NAME` and
 `TRACKER_MODE` lines. Never derive the project root from
 `git rev-parse --show-toplevel` (breaks in worktrees; see
@@ -193,7 +193,7 @@ else: the author opens the page.
 ## Session log
 
 Append to `.squad/session.log` through the progress script
-(`bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh log --source atlas --line "<text>"`):
+(`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source atlas --line "<text>"`):
 
   start — target: <target>
   end — <ID>: <FILES> files, brief <words> words

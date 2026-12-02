@@ -7,7 +7,7 @@ export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SHIM_DIR="$REPO_ROOT/scripts/gh-shim"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
-PR="$REPO_ROOT/claude/hooks/path-resolve.sh"
+PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-gh-shim
 FIXROOTS=""

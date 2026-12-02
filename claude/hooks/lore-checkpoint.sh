@@ -71,7 +71,7 @@ case "${1:-}" in
 esac
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=squad-common.sh
-. "$HOOK_DIR/squad-common.sh"
+. "$HOOK_DIR/../core/hooks/squad-common.sh"
 SELF="$HOOK_DIR/$(basename "${BASH_SOURCE[0]:-$0}")"
 
 # --- Denial pass (detached) ------------------------------------------------
@@ -133,7 +133,7 @@ fi
 [ -z "$CWD" ] && CWD="$PWD"
 cd "$CWD" 2>/dev/null || bail "cannot enter $CWD, skipped"
 
-[ -x "$HOOK_DIR/path-resolve.sh" ] || bail "path-resolve.sh missing, skipped"
+[ -x "$HOOK_DIR/../core/hooks/path-resolve.sh" ] || bail "path-resolve.sh missing, skipped"
 while IFS='=' read -r _key _value; do
   case "$_key" in
     VAULT_PATH) VAULT="$_value" ;;
@@ -141,7 +141,7 @@ while IFS='=' read -r _key _value; do
     DISPLAY_NAME) DISPLAY="$_value" ;;
     TRACKER_MODE) TRACKER_MODE="$_value" ;;
   esac
-done < <("$HOOK_DIR/path-resolve.sh")
+done < <("$HOOK_DIR/../core/hooks/path-resolve.sh")
 
 [ -d "${VAULT:-}" ] || bail "no vault, skipped"
 STATE_NAME="$(squad_state_name "$VAULT")"
@@ -442,7 +442,7 @@ if [ "$TOP" != "$ROOT" ]; then
     NCOMMITS="$(git rev-list --count "$START_HEAD..HEAD" 2>/dev/null)"
     if [ "${NCOMMITS:-0}" -gt 0 ] 2>/dev/null && [ "$BRANCH" != HEAD ]; then
       SUBJECTS="$(git log --reverse --format=%s "$START_HEAD..HEAD" 2>/dev/null | head -n 3 | paste -sd';' - | cut -c1-200)"
-      bash "$HOOK_DIR/squad-progress.sh" append --issue "$BRANCH" \
+      bash "$HOOK_DIR/../core/hooks/squad-progress.sh" append --issue "$BRANCH" \
         --line "[$(date +%Y-%m-%d)] worktree session: $NCOMMITS commits. Notes: ${SUBJECTS:-none}" >/dev/null 2>&1
     fi
   fi

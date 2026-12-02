@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Tier-1 tests for claude/hooks/squad-graph.py: extract (relative import,
+# Tier-1 tests for claude/core/hooks/squad-graph.py: extract (relative import,
 # barrel index.ts, import cycle, Python relative import) and render
 # --overlay. Plain bash 3.2 + python3; no network.
 # Usage: scripts/test-squad-graph.sh
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-GRAPH="$REPO_ROOT/claude/hooks/squad-graph.py"
+GRAPH="$REPO_ROOT/claude/core/hooks/squad-graph.py"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-graph
 PASS=0; FAIL=0

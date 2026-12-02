@@ -20,7 +20,7 @@
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=squad-common.sh
-. "$HOOK_DIR/squad-common.sh"
+. "$HOOK_DIR/../core/hooks/squad-common.sh"
 LINT="$HOOK_DIR/decisions-lint.sh"
 
 TEXT=""; SUPER=""; RULE=0; PROJECT=""
