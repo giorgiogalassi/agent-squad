@@ -137,10 +137,11 @@ only: Forge's choices reach the ADRs through the PRD.
 1. Run `bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/adr-stub.sh --prd <SQUAD_DIR>/prd/current.md --out-dir <SQUAD_DIR>/adr`
    (write root as above). Read `STUBS` and one `STUB=<path>` per file. Exit 2 or 20: print the
    stderr reason, keep the PRD, and skip the rest of this section. `STUBS=0`: stop here.
-2. Run `bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/ready.sh lint <stub>` on each stub. It
-   passes the project glossary when one exists. Exit 10 lists `FINDING=` lines.
+2. Run `bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/ready.sh lint --file <stub>` on each stub. It
+   passes the project glossary when one exists. Exit 10 lists `FINDING=` lines. Exit 2 or 20: print the
+   stderr reason, skip the rewrite for that stub, and never count the stub as clean.
 3. Rewrite only the failing sentences in that stub, once. Keep the meaning and the labelled text.
-4. Run the lint again on each stub. Count the `FINDINGS` left over all stubs.
+4. Run the lint again on each stub. Count the `FINDINGS` left over all stubs; a stub whose lint failed with exit 2 or 20 counts as 1.
 5. Print `STE_FINDINGS=<n>` on its own line. Never loop a second rewrite.
 
 Stubs are not PRD content: Chisel never reads them.

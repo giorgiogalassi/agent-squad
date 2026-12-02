@@ -111,5 +111,18 @@ run --prd "$TMP/missing.md" --out-dir "$TMP/x"; check "6 unreadable prd exits 20
 : > "$TMP/file"; run --prd "$TMP/prd.md" --out-dir "$TMP/file/sub"; check "6 unwritable out dir exits 20" 20 "$RC"
 run --bogus; check "6 unknown flag exits 2" 2 "$RC"
 
+# 7 the lint command line Archy's SKILL.md documents works on a real stub
+for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
+export SQUAD_INCIDENTS=off HOME="$TMP/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null SECOND_BRAIN_PATH="$TMP/novault"
+mkdir -p "$HOME" "$TMP/proj"; git -C "$TMP/proj" init -q -b main
+R="$REPO_ROOT/claude/modules/readiness/hooks/ready.sh"
+(cd "$TMP/proj" && bash "$R" init >/dev/null 2>&1)
+CMD="$(grep -o 'bash \${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/ready.sh lint [^`]*' "$REPO_ROOT/claude/modules/readiness/skills/archy/SKILL.md" | head -n 1)"
+[ -n "$CMD" ] && ok "7 SKILL.md documents a lint command" || bad "7 SKILL.md documents a lint command"
+CMD="${CMD//\$\{CLAUDE_PLUGIN_ROOT\}/$REPO_ROOT/claude}"; CMD="${CMD//<stub>/$A}"
+OUT="$(cd "$TMP/proj" && eval "$CMD" 2>"$TMP/err")"; RC=$?
+case "$RC" in 0|10) ok "7 documented lint exits $RC" ;; *) bad "7 documented lint exits $RC: $(cat "$TMP/err")" ;; esac
+check "7 lint reports an outcome" 1 "$(printf '%s\n' "$OUT" | grep -c '^OUTCOME=')"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
