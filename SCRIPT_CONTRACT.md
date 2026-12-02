@@ -146,6 +146,20 @@ written without its GitHub section, `QUALITY=gh-error` is emitted and the
 exit code is 0. The report is still useful without that section. `collect`
 and every other failure follow the contract above.
 
+## Exception: `ste-lint.py`
+
+`claude/core/hooks/ste-lint.py --file <path> [--glossary <file>] [--banned <file>]
+[--procedure-headings <a,b>]` (standard library only) lints a Markdown document
+against the ASD-STE100 rules code can check: `procedure-length`,
+`description-length`, `passive-procedure`, `banned-word`, `glossary-synonym`.
+It emits `FINDING=<rule>|<line>|<sentence>|<suggestion>` per finding, then
+`FINDINGS=<n>`, `GLOSSARY=<path|none>` and `OUTCOME=clean|findings`. It does not
+emit `CHANGED`: it writes nothing. Exit 0 clean, 10 findings, 2 usage, 20
+unreadable input. It never resolves paths: callers pass `--glossary`; without
+it, or when the file is missing, `GLOSSARY=none` and only `glossary-synonym` is
+off. The default banned list is `claude/core/hooks/ste-banned.txt`. The STE
+dictionary is not shipped.
+
 ## Contract schemas v0
 
 `claude/core/schemas/` holds the JSON documents Readiness exchanges
