@@ -36,8 +36,8 @@ fresh() {
 # mkresult <verdict> <patch-json> [key]: result.json for the ticket as it is now.
 mkresult() {
   local key="${3:-12}" tf sha
-  (cd "$P" && bash "$H/read-ticket" "$key" >/dev/null) || return 1
-  tf="$P/.squad/readiness/tickets/$key.json"
+  tf="$(cd "$P" && bash "$H/read-ticket" "$key" | sed -n 's/^TICKET_FILE=//p')"
+  [ -f "$tf" ] || return 1
   sha="$(python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import squad_pylib; print(squad_pylib.snapshot_sha256(sys.argv[2]))' "$H" "$tf")"
   jq -n --arg k "$key" --arg s "$sha" --arg v "$1" --argjson p "$2" '{schema_version:0,ticket_key:$k,snapshot_sha256:$s,verdict:$v,
     counts:{blockers:0,guesses:0,inferred:0},blockers:[],guesses:[],inferred:[],patch:$p,ste_findings:[],rendered_markdown:""}' > "$TMP/result.json"
@@ -186,6 +186,35 @@ jq -n '{title:"T",description:"D",fields:{}}' > "$TMP/pf.json"
 UOUT="$(cd "$P" && TRACKER_MODE=detached SQUAD_TRACKER_CONFIG="$P/.squad/config.json" bash "$UT" 12 "$TMP/pf.json" 2>/dev/null)"; RC=$?
 check "AR-16 detached mode refuses the write" "20 gh-failed" "$RC $(kv REASON "$UOUT")"
 check "AR-16 detached made no gh call" 0 "$(wc -l < "$GH_SHIM_LOG" | tr -d ' ')"
+
+# AR-15 vault mode (mapped project, chisel mode connected): apply defaults on
+V="$TMP/vault"; rm -rf "$V"; mkdir -p "$V/projects/vp/.squad" "$V/projects/vp/.lore"
+VP="$TMP/vproj"; rm -rf "$VP"; mkdir -p "$VP"; git -C "$VP" init -q -b main; VP="$(cd "$VP" && pwd -P)"
+git -C "$VP" remote add origin https://github.com/acme/widgets.git
+printf '{"vault_main":"direct","projects":{"%s":"vp"}}\n' "$VP" > "$V/lore-config.json"
+echo '{"chisel":{"mode":"connected"},"state_labels":{"in_progress":"in-progress","in_review":"in-review","blocked":"blocked"}}' > "$V/projects/vp/.squad/chisel-config.json"
+cp "$V/projects/vp/.squad/chisel-config.json" "$V/projects/vp/.lore/chisel-config.json"
+vfresh() {  # vfresh [config-json]: vault project, no config unless given
+  rm -rf "$TMP/fx"; cp -R "$REPO_ROOT/scripts/fixtures/read-ticket" "$TMP/fx"
+  export GH_SHIM_FIXTURES="$TMP/fx" GH_SHIM_WRITES=1; unset GH_SHIM_EDIT_FAIL GH_SHIM_EDIT_NOOP
+  rm -f "$V/projects/vp/.squad/config.json"
+  [ -n "${1:-}" ] && printf '%s\n' "$1" > "$V/projects/vp/.squad/config.json"
+  P="$VP"; export SECOND_BRAIN_PATH="$V"
+}
+vfresh; mkresult blocked "$(section S1)"
+run --result "$TMP/result.json"
+check "AR-15 vault, no config: on" "0 ok" "$RC $(kv READBACK "$OUT")"
+vfresh '{"tracker":"github"}'; mkresult blocked "$(section S1)"
+run --result "$TMP/result.json"
+check "AR-15 vault, config without apply: on" "0 ok" "$RC $(kv READBACK "$OUT")"
+vfresh '{"apply":false}'; mkresult blocked "$(section S1)"
+run --result "$TMP/result.json"
+check "AR-15 vault, apply false: off" "10 apply-off" "$RC $(kv REASON "$OUT")"
+check "AR-15 vault, apply false: no write" 0 "$(writes)"
+vfresh '{"apply":true}'; mkresult blocked "$(section S1)"
+run --result "$TMP/result.json"
+check "AR-15 vault, apply true: on" "0 ok" "$RC $(kv READBACK "$OUT")"
+export SECOND_BRAIN_PATH="$TMP/novault"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

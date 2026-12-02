@@ -252,9 +252,9 @@ guards on facts, then writes, then reads back (ADR-0002). The first failing guar
 stops the run with nothing written. The key is `ticket_key` from the result.
 
 - Guards, in order: the result passes the `readiness-result` schema (exit 10
-  `invalid-result`; unreadable exit 20); `apply` is on (exit 10 `apply-off`: the
-  config's `apply` must be `true`; no config file counts as on; the config is
-  `--config`, else `<SQUAD_DIR>/config.json`); the mode is connected (exit 10
+  `invalid-result`; unreadable exit 20); `apply` is on (exit 10 `apply-off`: the config's `apply` key when
+  present, else false in repo mode and true in vault mode, with or without a config
+  file; the config is `--config`, else `<SQUAD_DIR>/config.json`); the mode is connected (exit 10
   `not-connected`); `trackers/<tracker>/update-ticket.sh` exists (exit 10
   `no-write-verb`; Jira has none in this cut); `read-ticket` re-reads the ticket
   (its exit 10 and 20 pass through with their `REASON=`); the ticket hash equals

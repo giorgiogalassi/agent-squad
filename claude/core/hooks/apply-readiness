@@ -8,7 +8,8 @@
 #
 # Steps, in order; the first failing guard stops the run with nothing written:
 #   1. the result passes the readiness-result schema; the key is its ticket_key
-#   2. `apply` is on: the config's `apply` is true (no config file = on); else 10 apply-off
+#   2. `apply` is on: the config's `apply` key when present, else false in repo mode and
+#      true in vault mode (with or without a config file); else 10 apply-off
 #   3. the mode is connected (else 10 not-connected) and trackers/<tracker>/update-ticket.sh
 #      exists (else 10 no-write-verb)
 #   4. read-ticket re-reads the ticket (its exit 10/20 pass through); a hash that differs
@@ -66,13 +67,15 @@ squad_emit KEY "$KEY"
 squad_resolve || fail20 not-configured "path resolution failed; run /ready --init"
 [ -n "${STATE_DIR:-}" ] || fail20 not-configured "no project resolved; run /ready --init"
 
-# Guard 1: apply is on. No config file means on (vault mode keeps working); a file
-# without `apply: true` means off.
+# Guard 1: apply is on. The `apply` key in the config wins when present. Absent: the
+# default is false in repo mode (CONTEXT=repo from path-resolve.sh) and true in vault
+# mode, with or without a config file (#532).
 if [ "$HAVE_CONFIG" = 0 ] && [ -f "$SQUAD_DIR/config.json" ]; then CONFIG="$SQUAD_DIR/config.json"; fi
-APPLY=true; TRACKER=github
+if [ "${CONTEXT:-}" = repo ]; then APPLY=false; else APPLY=true; fi
+TRACKER=github
 if [ -n "$CONFIG" ]; then
   jq -e . "$CONFIG" >/dev/null 2>&1 || fail20 bad-config "invalid JSON in $CONFIG"
-  APPLY="$(jq -r 'if .apply == true then "true" else "false" end' "$CONFIG")"
+  APPLY="$(jq -r --arg d "$APPLY" 'if (.apply | type) == "boolean" then (.apply | tostring) else $d end' "$CONFIG")"
   TRACKER="$(jq -r '(.tracker // "github") | strings' "$CONFIG" 2>/dev/null)"
   [ -n "$TRACKER" ] || TRACKER=github
 fi
