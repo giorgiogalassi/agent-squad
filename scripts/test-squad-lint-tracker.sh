@@ -54,7 +54,8 @@ run "$TMP/h" | c18 | grep -q '\[FAIL\]' && bad "module hooks are not scanned by 
 
 # path-qualified tracker CLIs are reported too
 n=0
-for L in '/usr/bin/gh issue view 1' '/opt/homebrew/bin/gh issue view 1' 'X=$(which gh)' './curl -s http://x.test' 'run ~/bin/wget http://x.test'; do
+for L in '/usr/bin/gh issue view 1' '/opt/homebrew/bin/gh issue view 1' 'X=$(which gh)' './curl -s http://x.test' 'run ~/bin/wget http://x.test' \
+  '"/usr/bin/gh" issue view 1' '"$HOME/bin/gh" issue view 1' '$HOME/bin/gh issue view 1' '${HOME}/bin/curl -s http://x.test' "'/usr/bin/gh' issue view 1"; do
   n=$((n+1)); fixture "$TMP/p$n"; printf '\n%s\n' "$L" >> "$TMP/p$n/$SK"
   run "$TMP/p$n" | c18 | grep -q 'SKILL.md:.*names a tracker CLI' && ok "path-qualified '$L' is reported" || bad "path-qualified '$L' is reported"
 done
@@ -74,6 +75,18 @@ fixture "$TMP/w3"; sed -i.bak 's/^tools: .*/tools: Read, WebFetch/' "$TMP/w3/$AG
 run "$TMP/w3" | c19 | grep -q '\[FAIL\]' && bad "marker with a reason passes" || ok "marker with a reason passes"
 fixture "$TMP/w4"; sed -i.bak 's/^tools: .*/tools: Read, WebFetch/' "$TMP/w4/$AG"; printf '\n<!-- lint:web-ok -->\n' >> "$TMP/w4/$AG"
 run "$TMP/w4" | c19 | grep -q 'reader.md:.*WebFetch' && ok "marker without a reason is reported" || bad "marker without a reason is reported"
+fixture "$TMP/w4b"; sed -i.bak 's/^tools: .*/tools: Read, WebFetch/' "$TMP/w4b/$AG"; printf '\n<!-- lint:web-ok --->\n' >> "$TMP/w4b/$AG"
+run "$TMP/w4b" | c19 | grep -q 'reader.md:.*WebFetch' && ok "marker whose reason has no letter or digit is reported" || bad "marker whose reason has no letter or digit is reported"
+fixture "$TMP/w4c"; sed -i.bak 's/^tools: .*/tools: Read, WebFetch/' "$TMP/w4c/$AG"; printf '\n<!-- lint:web-ok - -->\n' >> "$TMP/w4c/$AG"
+run "$TMP/w4c" | c19 | grep -q 'reader.md:.*WebFetch' && ok "marker with a punctuation-only reason is reported" || bad "marker with a punctuation-only reason is reported"
+# list-form tools: frontmatter
+LISTF='tools:\n  - Read\n  - WebFetch'
+fixture "$TMP/l1"; sed -i.bak "s/^tools: .*/$LISTF/" "$TMP/l1/$AG"
+run "$TMP/l1" | c19 | grep -q 'reader.md:.*WebFetch' && ok "list-form WebFetch without marker is reported" || bad "list-form WebFetch without marker is reported"
+fixture "$TMP/l2"; sed -i.bak "s/^tools: .*/$LISTF/" "$TMP/l2/$AG"; printf '\n<!-- lint:web-ok fetches the vendor docs -->\n' >> "$TMP/l2/$AG"
+run "$TMP/l2" | c19 | grep -q '\[FAIL\]' && bad "list-form WebFetch with a marker passes" || ok "list-form WebFetch with a marker passes"
+fixture "$TMP/l3"; sed -i.bak 's/^tools: .*/tools:\n  - Read\n  - Grep/' "$TMP/l3/$AG"
+run "$TMP/l3" | c19 | grep -q '\[FAIL\]' && bad "list-form without web tools passes" || ok "list-form without web tools passes"
 fixture "$TMP/w5"; printf '\nThe agent never uses WebFetch.\n' >> "$TMP/w5/$AG"
 run "$TMP/w5" | c19 | grep -q '\[FAIL\]' && bad "prose mention outside tools: passes" || ok "prose mention outside tools: passes"
 grep -q 'lint:web-ok' "$REPO_ROOT/claude/modules/readiness/agents/challenge.md" && ok "challenge carries the web-ok marker" || bad "challenge carries the web-ok marker"
