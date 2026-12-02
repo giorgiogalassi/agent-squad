@@ -12,7 +12,7 @@ doc: the SessionStart hook `hooks/squad-env.sh` runs the plugin's
 which every later Bash call in the session, subagents included, sees.
 Each skill and agent carries one fallback line instead of a protocol block:
 use those variables, and if `SQUAD_PROJECT_ROOT` is unset (headless
-`claude -p`, the evals) run `${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh`
+`claude -p`, the evals) run `${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`
 via Bash — an ordinary, unambiguous shell call, not a new category of soft
 dependency. Hooks that run outside the session env (`worktree.sh`,
 `lore-checkpoint.sh`, `squad-stats.py`) still call `path-resolve.sh`

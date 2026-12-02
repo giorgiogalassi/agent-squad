@@ -24,7 +24,7 @@ config shape):
 > **This document is not read by any skill or agent at runtime.** Like
 > `PATH_RESOLUTION.md`, it exists so a human changing the lifecycle has
 > the full picture and the rationale in one place. The table below is
-> *performed* by `claude/hooks/squad-labels.sh` (verbs `ensure`, `claim`,
+> *performed* by `claude/core/hooks/squad-labels.sh` (verbs `ensure`, `claim`,
 > `review`, `escalate`, `needs-review`; contract in `SCRIPT_CONTRACT.md`), and each
 > script-performed row is asserted by a named test in
 > `scripts/test-squad-labels.sh`: test names start with the row id
@@ -62,7 +62,7 @@ count (`BLOCKERS`), and the label goes on exactly when it is above zero; the
 fails if the row names a test file that has no `L10` test.
 
 L10 in detached mode: Chisel writes the line `Blocked: readiness` instead of a label,
-and Ralph's detached discovery excludes such entries (`squad-readiness.sh gate`),
+and Ralph's detached discovery excludes such entries (`readiness-gate.sh gate`),
 reporting `Skipped N issue(s) blocked by readiness`, unless the ID is named
 explicitly. The `L10 detached gate` tests in `scripts/test-squad-readiness.sh` pin it.
 
@@ -140,8 +140,8 @@ deliberately avoided:
 
 ## Files carrying this state machine
 
-- `claude/hooks/squad-labels.sh` — performs rows L1-L4, L9 and D.
-- `claude/hooks/squad-readiness.sh` — computes the blocker count behind row L10 and writes the `## Readiness` section.
+- `claude/core/hooks/squad-labels.sh` — performs rows L1-L4, L9 and D.
+- `claude/modules/readiness/hooks/squad-readiness.sh` — computes the blocker count behind row L10 and writes the `## Readiness` section.
 - `scripts/test-squad-labels.sh` — one named test group per script-performed row.
 - `claude/skills/chisel/SKILL.md`, `claude/agents/cody.md`,
   `claude/skills/ralph/SKILL.md` — invoke the script for their steps.

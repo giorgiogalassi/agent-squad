@@ -2,7 +2,7 @@
 
 Every scripted squad verb (the label and branch scripts shipped next to
 `path-resolve.sh` in the plugin's `hooks/` directory) follows this contract. Shared
-code lives in `claude/hooks/squad-common.sh`, which scripts source.
+code lives in `claude/core/hooks/squad-common.sh`, which scripts source.
 
 ## Stdout
 
@@ -115,7 +115,7 @@ verbs (`summary`, `resolve`) follow the contract above.
 
 ### The shim and the client calling convention
 
-`claude/hooks/squad-env.sh` (SessionStart) installs a shim at
+`claude/core/hooks/squad-env.sh` (SessionStart) installs a shim at
 `${XDG_DATA_HOME:-$HOME/.local/share}/lore/bin/lore`: a few lines carrying
 `LORE_PLUGIN_DIR=` and `LORE_VERSION=` before an `exec` of the plugin's
 `claude/hooks/lore`. It is replaced with a temp file and `mv`, only when the
