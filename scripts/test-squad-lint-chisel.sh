@@ -18,7 +18,7 @@ fixture() {
   cp "$REPO_ROOT"/*.md "$1/" 2>/dev/null
   return 0
 }
-sec() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n "/== $2/,/== summary\|^$/p"; }
+sec() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n -E "/== $2/,/== summary|^$/p"; }
 
 fixture "$TMP/a"
 sec "$TMP/a" 15 | grep -q '\[FAIL\]' && bad "pristine chisel passes check 15" || ok "pristine chisel passes check 15"
