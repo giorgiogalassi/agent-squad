@@ -252,7 +252,10 @@ found, project not configured or invalid result, 20 tool failure; failures print
   then of the Reader text; `line` counts in the linted text), the
   `readiness-result` validation, and only then `<OUT_DIR>/result.json` and `patch.md`
   (`# Patch for <key>`, verdict, `op:` and `path:` lines, the section; `--challenge` adds
-  `## Challenge`). Exit 10 with nothing written: no ticket file, no `## Issue <key>`
+  `## Challenge`, Challenge's own headings demoted one level, fenced code untouched).
+  `--work-dir` (only a directory named `ready-work.*`) is removed after a good run and
+  after a final failure: exit 20, or the second exit 10 for the same dir (the first exit
+  10 leaves a `.retry` mark in it and keeps it for the skill's one retry). Exit 10 with nothing written: no ticket file, no `## Issue <key>`
   block, clarifications without `## Proposed clarifications` or a `- ` statement, invalid
   result. Emits `VERDICT`, `BLOCKERS`, `GUESSES`, `INFERRED`, `STE_FINDINGS`,
   `RESULT_FILE`, `PATCH_FILE`, `OUTCOME=written`, `CHANGED=yes`.
@@ -270,8 +273,13 @@ found, project not configured or invalid result, 20 tool failure; failures print
   `PATCHED_MEDIAN_TOTAL`, `MEASURE_FILE`, `OUTCOME=written`, `CHANGED=yes`. Exit 10: no
   `result.json`, no ticket file, or a reply without `## Issue <key>` (nothing written);
   20 unreadable file; 2 usage (not 3 + 3 files, bad key or date).
+  `--work-dir` (`ready-work.*` only) is removed after a good run and after a final failure
+  (exit 20, or the second exit 10), as in `write`. A result with `patch: []` is valid input:
+  the patched ticket equals the raw one and the record is written.
 - Tests: `scripts/test-ready.sh` (gh shim, repo mode), `scripts/test-ready-measure.sh`. Lint check 18 keeps module skills
-  and agents off tracker CLIs and MCP tools: `scripts/test-squad-lint-tracker.sh`.
+  and agents off tracker CLIs and MCP tools, including quoted and variable-prefixed paths
+  (`"$HOME/bin/gh" issue`); check 19 needs a `lint:web-ok` reason with a letter or digit:
+  `scripts/test-squad-lint-tracker.sh`.
 
 ## The `apply-readiness` verb
 

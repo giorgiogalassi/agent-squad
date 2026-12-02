@@ -39,8 +39,10 @@
 #   markers; no op when there is no blocker and no guess), lints the clarifications
 #   and the Reader text and stores the remaining findings in `ste_findings`, validates
 #   the result (readiness-result schema) and only then writes both files. With
-#   --challenge the file's text goes into patch.md under `## Challenge`. --work-dir
-#   is removed afterwards (only a directory named ready-work.*).
+#   --challenge the file's text goes into patch.md under `## Challenge`, its own headings demoted one level. --work-dir
+#   is removed afterwards (only a directory named ready-work.*), also when the run ends
+#   in a final failure: exit 20, or the second exit 10 (the first exit 10 leaves a
+#   `.retry` mark and keeps the dir for the skill's one retry).
 #   Emits VERDICT, BLOCKERS, GUESSES, INFERRED, STE_FINDINGS, RESULT_FILE,
 #   PATCH_FILE, OUTCOME=written, CHANGED=yes.
 #   Exit 10: no ticket file or Reader block for <key>, bad clarifications, or an
@@ -60,7 +62,8 @@
 #   PATCHED_MEDIAN_TOTAL, MEASURE_FILE, OUTCOME=written, CHANGED=yes; removes --work-dir
 #   (only a directory named ready-work.*). Exit 10: no result.json, no ticket file, or a
 #   Reader reply without `## Issue <key>` (nothing written); 20 unreadable file or tool
-#   failure; 2 usage. Never writes to a tracker.
+#   failure; 2 usage. --work-dir is also removed on exit 20 and on the second exit 10, as in
+#   `write`. Never writes to a tracker.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../../../core/hooks/squad-common.sh"
 HOOKS_CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../core/hooks" && pwd)"
@@ -95,6 +98,25 @@ resolve_paths() {
     squad_emit REASON not-configured
     squad_fail 10 "no project directory resolved; run /ready --init"
   fi
+}
+
+# work_trap: EXIT trap of `write` and `measure-write` (#563). Removes the temp dir TMPD, and
+# the skill's work dir WORK (only a directory named ready-work.*) when the run ends in a final
+# failure: exit 20, or the second exit 10 (the first one leaves a `.retry` mark and keeps the
+# dir for the skill's one retry). Exit 0 removes WORK in the verb itself; exit 2 keeps it.
+work_trap() {
+  local rc=$?
+  [ -n "${TMPD:-}" ] && [ -d "$TMPD" ] && rm -rf "$TMPD"   # lint:tmp-ok
+  case "${WORK:-}" in
+    */ready-work.*)
+      if [ -d "$WORK" ]; then
+        case "$rc" in
+          20) rm -rf "$WORK" ;;   # lint:tmp-ok
+          10) if [ -e "$WORK/.retry" ]; then rm -rf "$WORK"; else : > "$WORK/.retry"; fi ;;   # lint:tmp-ok
+        esac
+      fi ;;
+  esac
+  return "$rc"
 }
 
 # kv_of <KEY> <text>: the value of a KEY=value line.
@@ -190,6 +212,7 @@ write)
       *) squad_fail 2 "unknown argument: $1" ;;
     esac
   done
+  TMPD=""; trap work_trap EXIT
   [ -n "$KEY" ] && [ -n "$READER" ] && [ -n "$CLAR" ] || squad_fail 2 "usage: ready.sh write <key> --reader <f> --clarifications <f> [--challenge <f>] [--work-dir <d>]"
   case "$KEY" in *[!A-Za-z0-9._-]*|.|..|.*) squad_fail 2 "invalid ticket key '$KEY'" ;; esac
   [ -r "$READER" ] && [ -r "$CLAR" ] || fail20 unreadable "cannot read $READER or $CLAR"
@@ -201,7 +224,6 @@ write)
 
   TMPD="$(mktemp -d "${TMPDIR:-/tmp}/ready-write.XXXXXX")" || fail20 tmp-failed "cannot create a temp dir"
   [ -n "$TMPD" ] && [ -d "$TMPD" ] || fail20 tmp-failed "cannot create a temp dir"
-  trap 'rm -rf "$TMPD"' EXIT   # lint:tmp-ok
 
   bash "$HERE/squad-readiness.sh" result --reader "$READER" --key "$KEY" --ticket "$TICKET" --out "$TMPD/result.json" >/dev/null 2>"$TMPD/err"; RC=$?
   [ "$RC" -eq 0 ] || squad_fail "$RC" "$(tr '\n' ' ' < "$TMPD/err")"
@@ -282,6 +304,7 @@ measure-write)
       *) squad_fail 2 "unknown argument: $1" ;;
     esac
   done
+  TMPD=""; trap work_trap EXIT
   [ -n "$KEY" ] || squad_fail 2 "usage: ready.sh measure-write <key> --raw <f> x3 --patched <f> x3 [--date <d>] [--work-dir <d>]"
   case "$KEY" in *[!A-Za-z0-9._-]*|.|..|.*) squad_fail 2 "invalid ticket key '$KEY'" ;; esac
   [ "$NRAW" -eq 3 ] && [ "$NPAT" -eq 3 ] || squad_fail 2 "need exactly 3 --raw and 3 --patched files"
@@ -297,7 +320,6 @@ measure-write)
   done
 
   TMPD="$(mktemp -d "${TMPDIR:-/tmp}/ready-measure.XXXXXX")" || fail20 tmp-failed "cannot create a temp dir"
-  trap 'rm -rf "$TMPD"' EXIT   # lint:tmp-ok
   : > "$TMPD/counts"
   # Counting hashes the raw ticket into a throw-away result; only the counts are kept.
   for VARIANT in raw patched; do
