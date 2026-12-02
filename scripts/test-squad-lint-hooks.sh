@@ -61,5 +61,29 @@ fixture "$TMP/h"
 sed -i.bak 's/SQUAD_PROJECT_ROOT/SQUAD_GONE/g' "$TMP/h/claude/skills/forge/SKILL.md"
 c1 "$TMP/h" | grep -q 'fallback line is missing' && ok "missing env fallback is reported" || bad "missing env fallback is reported"
 
+# Check 16: module boundary (#530).
+c16() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 16/,/== 17/p'; }
+c16 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 16" || ok "pristine copy passes check 16"
+fixture "$TMP/i"
+printf '#!/usr/bin/env bash\nbash "${CLAUDE_PLUGIN_ROOT}/hooks/worktree.sh"\n' > "$TMP/i/claude/modules/readiness/hooks/bad.sh"
+c16 "$TMP/i" | grep -q 'modules/readiness/hooks/bad.sh' && ok "module ref outside core is reported with the file" || bad "module ref outside core is reported with the file"
+bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/i" >/dev/null 2>&1 && bad "boundary violation exits non-zero" || ok "boundary violation exits non-zero"
+fixture "$TMP/j"
+printf '. "$(dirname "$0")/../../../hooks/squad-branch.sh"\n' > "$TMP/j/claude/modules/readiness/hooks/bad.sh"
+c16 "$TMP/j" | grep -q 'bad.sh' && ok "module ../ ref outside core is reported" || bad "module ../ ref outside core is reported"
+fixture "$TMP/k"
+printf 'See claude/skills/forge/SKILL.md\n' > "$TMP/k/claude/modules/readiness/note.md"
+c16 "$TMP/k" | grep -q 'note.md' && ok "module .md ref to claude/ outside core is reported" || bad "module .md ref to claude/ outside core is reported"
+
+# Check 17: no ~/.claude/hooks outside *.md (#530). # lint:claude-hooks-ok
+c17() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 17/,/== summary/p'; }
+c17 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 17" || ok "pristine copy passes check 17"
+fixture "$TMP/l"
+printf 'bash ~/.claude/hooks/x.sh\n' > "$TMP/l/claude/hooks/seeded.sh" # lint:claude-hooks-ok
+c17 "$TMP/l" | grep -q 'claude/hooks/seeded.sh' && ok "~/.claude/hooks in a script is reported" || bad "~/.claude/hooks in a script is reported" # lint:claude-hooks-ok
+fixture "$TMP/m"
+printf 'bash $HOME/.claude/hooks/x.sh\n' > "$TMP/m/scripts/seeded.sh" # lint:claude-hooks-ok
+c17 "$TMP/m" | grep -q 'scripts/seeded.sh' && ok "\$HOME/.claude/hooks in scripts/ is reported" || bad "HOME hooks ref in scripts/ is reported" # lint:claude-hooks-ok
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

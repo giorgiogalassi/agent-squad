@@ -20,7 +20,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 
 # Hooks copy whose `lore` records `push` and delegates everything else to the real one.
 H="$TMP/hooks"; mkdir -p "$H" "$TMP/fakebin"
-cp "$REPO_ROOT"/claude/hooks/* "$H/" 2>/dev/null
+cp "$REPO_ROOT"/claude/hooks/* "$H/" 2>/dev/null; mkdir -p "$H/../core/hooks"; cp "$REPO_ROOT"/claude/core/hooks/* "$H/../core/hooks/" 2>/dev/null
 mv "$H/lore" "$H/lore-real"
 CALLS="$TMP/lore-calls"
 cat > "$H/lore" <<STUB

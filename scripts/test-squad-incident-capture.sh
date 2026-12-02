@@ -16,6 +16,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 # Repo hooks copied side by side (incidents store resolved via own dir).
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/stubbin" "$TMPROOT/shimbin"
 cp "$REPO_ROOT"/claude/hooks/*.sh "$REPO_ROOT"/claude/hooks/*.py "$TMPROOT/hooks/" 2>/dev/null
+mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT"/claude/core/hooks/* "$TMPROOT/core/hooks/" 2>/dev/null
 ln -s "$REPO_ROOT/scripts/gh-shim/gh" "$TMPROOT/shimbin/gh"
 cat > "$TMPROOT/stubbin/gh" <<'EOP'
 #!/usr/bin/env bash
@@ -42,7 +43,7 @@ fixture() {
 lab() {  # lab <bindir> <args...>: sets RC, OUT
   local bindir="$1"; shift
   OUT="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" PATH="$bindir:$PATH" \
-    bash "$TMPROOT/hooks/squad-labels.sh" "$@" 2>/dev/null)"; RC=$?
+    bash "$TMPROOT/core/hooks/squad-labels.sh" "$@" 2>/dev/null)"; RC=$?
 }
 col() { awk -F'\t' -v c="$1" 'END{print $c}' "$SQUAD_INCIDENTS_FILE"; }
 
@@ -55,7 +56,7 @@ check "review never-claimed: source/kind/component" "script/failure/squad-labels
 
 # 2. detached refused write (exit 20 from squad_gh_write) -> store unchanged
 fixture detached; newstore
-( . "$TMPROOT/hooks/squad-common.sh"; TRACKER_MODE=detached; squad_gh_write issue edit 1 ) >/dev/null 2>&1
+( . "$TMPROOT/core/hooks/squad-common.sh"; TRACKER_MODE=detached; squad_gh_write issue edit 1 ) >/dev/null 2>&1
 check "detached refusal: rc path ran, store unchanged" 0 "$(rows)"
 lab "$TMPROOT/shimbin" claim --issue 7 --handoff "$TMPROOT/h.md"
 check "detached claim: store unchanged" 0 "$(rows)"
@@ -104,11 +105,11 @@ check "unwritable store: escalate same stdout and rc" "$B" "$A"
 
 # 6. helper works with VAULT_PATH unset (falls back via SECOND_BRAIN_PATH)
 newstore
-( unset VAULT_PATH; . "$TMPROOT/hooks/squad-common.sh"; set -e
+( unset VAULT_PATH; . "$TMPROOT/core/hooks/squad-common.sh"; set -e
   squad_incident squad-test 20 "early failure" ) >"$TMPROOT/o" 2>&1
 check "helper: silent, safe under set -e" "" "$(cat "$TMPROOT/o")"
 check "helper: row written with VAULT_PATH unset" "1/squad-test" "$(rows)/$(col 6)"
-( unset VAULT_PATH; . "$TMPROOT/hooks/squad-common.sh"; squad_incident c 1 r; echo "rc=$?" ) | grep -q '^rc=0$' \
+( unset VAULT_PATH; . "$TMPROOT/core/hooks/squad-common.sh"; squad_incident c 1 r; echo "rc=$?" ) | grep -q '^rc=0$' \
   && ok "helper: returns 0" || bad "helper: returns 0"
 
 # 7. squad-branch: git fetch failure recorded; usage error not

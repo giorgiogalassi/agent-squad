@@ -17,7 +17,9 @@ export SQUAD_INCIDENTS=off GIT_TERMINAL_PROMPT=0
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset SECOND_BRAIN_PATH SQUAD_VAULT_PATH SQUAD_PROJECT_ROOT
 mkdir -p "$TMPROOT/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,vault-check.sh,decisions-lint.sh,lore-orient.sh,path-resolve.sh,squad-incidents.sh,squad-common.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{lore,vault-check.sh,decisions-lint.sh,lore-orient.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 H="$TMPROOT/hooks"
 
 # mkfix <name> <mode>: bare origin + vault checkout (clean, on main, initial commit)

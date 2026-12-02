@@ -116,7 +116,7 @@ check "no project: no worktree" "no" "$([ -d "$V/.claude/worktrees" ] && echo ye
 V="$TMP/vpy"; mkvault "$V" pr; P="$TMP/pyproj"; mkproj "$P"
 export SECOND_BRAIN_PATH="$V"
 ( cd "$P" && bash "$LORE" map --name pyproj ) >/dev/null 2>&1
-HK="$REPO_ROOT/claude/hooks"
+HK="$REPO_ROOT/claude/core/hooks"
 out="$(cd "$P" && python3 -I - "$HK" "$V" "$P" <<'PYEOF'
 import sys, os
 sys.path.insert(0, sys.argv[1])

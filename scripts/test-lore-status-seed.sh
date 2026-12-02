@@ -14,7 +14,9 @@ lacks() { case "$3" in *"$2"*) bad "$1 (unexpected [$2] in [$3])" ;; *) ok "$1" 
 
 export SQUAD_INCIDENTS=off
 mkdir -p "$TMPROOT/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-status-seed.sh,vault-check.sh,decisions-lint.sh,path-resolve.sh,squad-incidents.sh,squad-common.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{lore,lore-status-seed.sh,vault-check.sh,decisions-lint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 SS="$TMPROOT/hooks/lore-status-seed.sh"
 VC="$TMPROOT/hooks/vault-check.sh"
 V="$TMPROOT/v"; mkdir -p "$V"

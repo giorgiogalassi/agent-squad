@@ -95,7 +95,9 @@ fi
 # --- #440: PR-mode mapping lives only on the open session branch ---------------
 if command -v jq >/dev/null 2>&1; then
   H="$TMPROOT/hooks440"; mkdir -p "$H"
-  cp "$REPO_ROOT"/claude/hooks/{lore,lore-map.sh,path-resolve.sh,squad-env.sh,squad-incidents.sh,squad-common.sh} "$H/"
+  mkdir -p "$H/" "$H/../core/hooks"
+  cp "$REPO_ROOT"/claude/hooks/{lore,lore-map.sh,squad-incidents.sh} "$H/"
+  cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-env.sh,squad-common.sh,lore-core} "$H/../core/hooks"
   V4="$TMPROOT/v440"; R4="$TMPROOT/r440"; git init -q "$R4"
   mkdir -p "$V4"
   printf '{"projects":{},"vault_main":"pr"}\n' > "$V4/lore-config.json"
@@ -103,7 +105,7 @@ if command -v jq >/dev/null 2>&1; then
   git -C "$V4" add -A && git -C "$V4" -c user.email=t@t -c user.name=t commit -qm init
   CK="$(cat "$V4/lore-config.json")"
   bash "$H/lore-map.sh" set --vault "$V4" --root "$R4" --name pr-named >/dev/null 2>&1
-  r440() { (cd "$R4" && SECOND_BRAIN_PATH="$V4" bash "$H/path-resolve.sh" 2>"$TMPROOT/err440"); }
+  r440() { (cd "$R4" && SECOND_BRAIN_PATH="$V4" bash "$H/../core/hooks/path-resolve.sh" 2>"$TMPROOT/err440"); }
   O="$(r440)"
   case "$O" in *"PROJECT_ROOT=$R4"*) ok "#440: PROJECT_ROOT kept" ;; *) bad "#440 root: $O" ;; esac
   case "$O" in *"DISPLAY_NAME=pr-named"*) ok "#440: mapping resolved from session worktree" ;; *) bad "#440 name: $O" ;; esac
@@ -111,7 +113,7 @@ if command -v jq >/dev/null 2>&1; then
   [ "$(cat "$V4/lore-config.json")" = "$CK" ] && [ -z "$(git -C "$V4" status --porcelain -- lore-config.json)" ] \
     && ok "#440: checkout lore-config.json unchanged" || bad "#440: checkout config changed"
   ENVF="$TMPROOT/env440"; : > "$ENVF"
-  (cd "$R4" && HOME="$TMPROOT/home440" SECOND_BRAIN_PATH="$V4" CLAUDE_ENV_FILE="$ENVF" bash "$H/squad-env.sh" </dev/null)
+  (cd "$R4" && HOME="$TMPROOT/home440" SECOND_BRAIN_PATH="$V4" CLAUDE_ENV_FILE="$ENVF" bash "$H/../core/hooks/squad-env.sh" </dev/null)
   grep -q "^export SQUAD_PROJECT_ROOT='$R4'" "$ENVF" && grep -q "^export SQUAD_DISPLAY_NAME='pr-named'" "$ENVF" \
     && ok "#440: fresh squad-env exports the mapping" || bad "#440 env: $(cat "$ENVF")"
   # Two session branches, different names: newest wins, stderr names the conflict.
@@ -136,7 +138,7 @@ if command -v jq >/dev/null 2>&1; then
   printf '{"projects":{},"vault_main":"pr"}\n' > "$V5/lore-config.json"
   git -C "$V5" init -q -b main
   git -C "$V5" add -A && git -C "$V5" -c user.email=t@t -c user.name=t commit -qm init
-  r5() { (cd "$1" && SECOND_BRAIN_PATH="$V5" bash "$H/path-resolve.sh" 2>/dev/null); }
+  r5() { (cd "$1" && SECOND_BRAIN_PATH="$V5" bash "$H/../core/hooks/path-resolve.sh" 2>/dev/null); }
   P5="$(cd "$N5" && pwd -P)"
   bash "$H/lore-map.sh" set --vault "$V5" --root "$N5" --name nongit-name >/dev/null 2>&1
   O="$(r5 "$N5")"
@@ -165,7 +167,7 @@ fi
 if command -v jq >/dev/null 2>&1; then
   V7="$TMPROOT/v441"; U7="$TMPROOT/unmapped441"; mkdir -p "$V7" "$U7"
   printf '{"projects":{}}\n' > "$V7/lore-config.json"
-  O="$(cd "$U7" && SECOND_BRAIN_PATH="$V7" bash "$H/path-resolve.sh" 2>"$TMPROOT/err441")"
+  O="$(cd "$U7" && SECOND_BRAIN_PATH="$V7" bash "$H/../core/hooks/path-resolve.sh" 2>"$TMPROOT/err441")"
   case "$O" in *"projects//"*) bad "#441: output has projects//: $O" ;; *) ok "#441: no output line contains projects//" ;; esac
   case "$O" in *"SQUAD_DIR="$'\n'*"STATE_DIR=") ok "#441: SQUAD_DIR and STATE_DIR empty with no project" ;; *) bad "#441 empty dirs: $O" ;; esac
   case "$O" in *"TRACKER_MODE=detached"*) ok "#441: TRACKER_MODE detached" ;; *) bad "#441 mode: $O" ;; esac

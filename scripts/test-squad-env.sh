@@ -16,7 +16,9 @@ G() { git -c user.name=T -c user.email=t@example.com "$@"; }
 
 # Plugin-like hooks dir copy: the hook finds path-resolve.sh next to itself.
 mkdir -p "$TMPROOT/hooks"
-cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/core/hooks"
+cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/core/hooks/lore-core" "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/.claude-plugin"
 cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
 PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/.claude-plugin/plugin.json" | head -n 1)"
@@ -24,7 +26,7 @@ PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1
 export HOME="$TMPROOT/home"; mkdir -p "$HOME"
 export XDG_DATA_HOME="$TMPROOT/xdg"
 SHIM="$XDG_DATA_HOME/lore/bin/lore"
-H="$TMPROOT/hooks/squad-env.sh"
+H="$TMPROOT/core/hooks/squad-env.sh"
 
 VAULT="$TMPROOT/vault"
 PROJ="$TMPROOT/my proj"          # space on purpose

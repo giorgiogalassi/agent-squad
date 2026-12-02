@@ -15,8 +15,10 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 
 export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$TMPROOT/hooks"
-cp "$REPO_ROOT"/claude/hooks/{squad-progress.sh,squad-incidents.sh,squad-common.sh,lore} "$TMPROOT/hooks/"
-cat > "$TMPROOT/hooks/path-resolve.sh" <<'EOP'
+mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cat > "$TMPROOT/core/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
@@ -36,7 +38,7 @@ mkvault() {  # mkvault <name> [config-json]
 }
 sp() {  # sp <vault> <args...>
   local v="$1"; shift
-  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$v" bash "$TMPROOT/hooks/squad-progress.sh" "$@" >"$TMPROOT/out" 2>"$TMPROOT/err")
+  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$v" bash "$TMPROOT/core/hooks/squad-progress.sh" "$@" >"$TMPROOT/out" 2>"$TMPROOT/err")
   RC=$?; OUT="$(cat "$TMPROOT/out")"
   if [ -n "$OUT" ] && printf '%s\n' "$OUT" | grep -Eqv '^[A-Z_]+='; then bad "stdout has non-KEY=value line"; fi
 }
@@ -104,7 +106,7 @@ fold "$V"
 check "log: non-git root, detached becomes none" 1 "$(cnt "$V/projects/proj/.squad/session.log" '\[seed\] start — branch: none$')"
 # a real git root keeps "detached"
 (cd "$TMPROOT" && git init -q gitroot) ; mkdir -p "$TMPROOT/gitroot"
-(cd "$TMPROOT/gitroot" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/squad-progress.sh" log --source ralph --line 'start — branch: detached' >/dev/null 2>&1)
+(cd "$TMPROOT/gitroot" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/core/hooks/squad-progress.sh" log --source ralph --line 'start — branch: detached' >/dev/null 2>&1)
 fold "$V"
 check "log: git root keeps detached" 1 "$(cnt "$V/projects/proj/.squad/session.log" '\[ralph\] start — branch: detached$')"
 # the ID prefix is never doubled, whether or not the caller passes it
@@ -255,7 +257,7 @@ check "off main: our line on the session branch" 1 "$(git -C "$V" show "lore/pro
 check "off main: our line not in the checkout" 0 "$(grep -c '^\[#30\]' "$V/projects/proj/.squad/progress.txt")"
 check "off main: other branch has no new commit" "run" "$(git -C "$V" log -1 --format=%s lore/other-2026-11-03)"
 # finish pushes the session branch although the checkout is off main
-(PATH="$TMPROOT/bin:$PATH"; . "$TMPROOT/hooks/squad-common.sh"; squad_vault_finish "$V" >/dev/null 2>&1)
+(PATH="$TMPROOT/bin:$PATH"; . "$TMPROOT/core/hooks/squad-common.sh"; squad_vault_finish "$V" >/dev/null 2>&1)
 check "off main: finish pushed the session branch" 1 "$(git -C "$TMPROOT/o-origin.git" branch --list "lore/proj-$D" | wc -l | tr -d ' ')"
 # direct mode off main: exit 10, never "applied"
 mkvault od '{"vault_main": "direct"}'; V="$TMPROOT/od"; git -C "$V" switch -qc feature/x
@@ -270,7 +272,7 @@ check "off main direct: nothing written" "" "$(git -C "$V" status --porcelain)"
 # Local-only vaults (no origin) are out of scope here by design (#427).
 # The fixture must reach the writers: every sourced helper copied, path-resolve.sh executable.
 cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,vault-check.sh,decisions-lint.sh} "$TMPROOT/hooks/"
-chmod +x "$TMPROOT/hooks/path-resolve.sh"
+chmod +x "$TMPROOT/core/hooks/path-resolve.sh"
 mkdir -p "$TMPROOT/cpbin"; printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$TMPROOT/cpbin/claude"; chmod +x "$TMPROOT/cpbin/claude"
 for MODE502 in pr direct; do
   mkvault c-$MODE502 "{\"vault_main\": \"$MODE502\"}"; V="$TMPROOT/c-$MODE502"
@@ -324,7 +326,7 @@ check "run-rename: missing --branch exits 2" 2 "$RC"
 
 # no project (#441): exit 10 with the reason, never a usage error
 mkdir -p "$TMPROOT/hooks-np"
-cp "$TMPROOT"/hooks/{squad-progress.sh,squad-incidents.sh,squad-common.sh,lore} "$TMPROOT/hooks-np/"
+cp "$TMPROOT"/core/hooks/{squad-progress.sh,squad-common.sh} "$TMPROOT/hooks-np/"
 cat > "$TMPROOT/hooks-np/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
