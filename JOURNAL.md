@@ -1654,6 +1654,61 @@ cost a wasted fix round or an unrecorded refusal, and nothing bounded disputes.
 
 ---
 
+### Iteration 46: agent-squad becomes a modular kit, Readiness first (#529)
+
+**Problem:** the squad only worked as one person's setup (vault memory, GitHub,
+Claude Code). Nothing in it could be brought into a company piece by piece, and
+three separate ideas (concurrent vault sessions, standard tooling, a remote
+state machine) were each pulling the design a different way.
+
+**Direction (ADR-0001 to ADR-0005, vault decisions of 2026-12-02):**
+
+- *Modular kit, Giorgio as client zero.* Six modules: Guardrails, Readiness,
+  Review, Execution on an adoption ladder, Team memory and Measurement alongside.
+  A team enters at any rung: what it already has stands in for the earlier
+  modules if it produces the same output contract.
+- *Code owns state.* Every transition is a script with a guard on facts and a
+  read-back. LLM output enters only as a validated typed value. Malformed output
+  fails the step and is never guessed.
+- *No tracker adapters.* Per client: issue shape and state map (config), tested
+  verb scripts, one trigger.
+- *ASD-STE100 for cross-module documents.* A linter checks first; the LLM
+  rewrites only the failing sentences.
+- *Decisions are ADRs,* written through `lore decide`.
+- The SQLite hybrid for concurrent vault sessions was dropped: concurrency
+  belongs to the Team memory module, between developers.
+
+**Packaging (ADR-0006):** the first Readiness PRD split the kit into three
+plugins (`squad-core`, `squad-readiness`, `agent-squad`). The Reader check found
+blockers on 13 of 15 drafts, and the Claude Code docs settled why: a plugin can
+find only its own root (`CLAUDE_PLUGIN_ROOT`), `CLAUDE_ENV_FILE` values are
+guaranteed only for Bash tool calls, SessionStart order across plugins is
+undefined, and `installed_plugins.json` is not a stable interface. Dependencies
+make sure another plugin is installed; they give no way to call it. So the kit
+stays one plugin: shared code in `claude/core/`, each module in
+`claude/modules/<name>/`, a lint check that a module references only `core/` and
+itself. For a client, a module's code is reused inside their workflow with the
+contracts before and after it adapted; nothing is installed per module.
+
+**Change (batch #529, issues #530 to #543):**
+
+- *Slice 1.* `core/` and `modules/readiness/` with the boundary lint; repo-mode
+  memory from `.squad/config.json` (no vault, no fallback to `~/second-brain`);
+  contract v0 schemas and a stdlib validator; typed Reader counts and result;
+  the STE linter; `read-ticket` for GitHub and Jira; the opt-in
+  `apply-readiness` with a stale check; `/ready <key>` and `/ready --measure`.
+- *Slice 2.* Forge, Archy, Challenge and Chisel move into the module; issue
+  creation becomes the `create-ticket` verb; Archy writes Proposed ADR stubs.
+- Shared gates and state verbs (route, readiness gate, labels, session log,
+  `lore-core`) live in core, so Execution and Readiness never call each other.
+- Readiness writes nothing to a tracker unless `apply` is on. A re-apply needs a
+  new `/ready`; labels change only through `squad-labels.sh`.
+
+> **Key decision:** one plugin, modules as directories joined only by contracts.
+> Check platform facts before Archy fixes the packaging, not after Chisel.
+
+---
+
 ## 3. Final Architecture
 
 This section describes the repository as it stands after Iteration 34.
