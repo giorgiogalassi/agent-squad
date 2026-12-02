@@ -12,6 +12,8 @@
 #   L3  PR opens (Cody, connected)    -> verb `review`
 #   L4  Escalate (Ralph, connected)   -> verb `escalate`
 #   L9  Out of review rounds (Ralph, connected) -> verb `needs-review`
+#   L10 Block (readiness, connected)  -> verb `blocked`
+#   L11 Unblock (readiness, connected) -> verb `unblocked`
 # Test names are prefixed with the id: "L2 claim: exact argv", "L3 illegal:
 # ...", "L4 idempotent: ...". Detached cases are prefixed "D-".
 #
@@ -241,6 +243,36 @@ fixture connected --labels-custom
 GH_STUB_LABELS="in-review" lab "$TMPROOT/$C" needs-review --issue 7
 check "L9 custom: review_label none is illegal" "10/" "$RC/$(writes)"
 
+# ---- L10 blocked / L11 unblocked
+fixture connected
+GH_STUB_LABELS="needs-review" lab "$TMPROOT/$C" blocked --issue 7
+check "L10 blocked: rc/outcome" "0/applied/yes" "$RC/$(key OUTCOME)/$(key CHANGED)"
+check "L10 blocked: exact argv (one add-label call)" "gh issue edit 7 $R --add-label blocked" "$(writes)"
+check "L10 blocked: label sets" "needs-review|needs-review,blocked" "$(key FROM_LABELS)|$(key TO_LABELS)"
+: > "$GH_SHIM_LOG"
+GH_STUB_LABELS="in-progress" lab "$TMPROOT/$C" blocked --issue 7
+check "L10 blocked: leaves in-progress alone" "gh issue edit 7 $R --add-label blocked" "$(writes)"
+: > "$GH_SHIM_LOG"
+GH_STUB_LABELS="blocked" lab "$TMPROOT/$C" blocked --issue 7
+check "L10 idempotent: blocked" "0/unchanged/no/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(writes)"
+GH_STUB_RC=4 GH_STUB_LABELS="" lab "$TMPROOT/$C" blocked --issue 7
+check "L10 gh write failure maps to 20" 20 "$RC"
+lab "$TMPROOT/$C" blocked; check "L10 blocked without --issue is usage error" 2 "$RC"
+fixture connected --labels-custom
+GH_STUB_LABELS="" lab "$TMPROOT/$C" blocked --issue 7
+check "L10 custom: label name from config" "gh issue edit 7 $R --add-label blocked" "$(writes)"
+fixture connected
+GH_STUB_LABELS="blocked,needs-review" lab "$TMPROOT/$C" unblocked --issue 7
+check "L11 unblocked: rc/outcome" "0/applied/yes" "$RC/$(key OUTCOME)/$(key CHANGED)"
+check "L11 unblocked: exact argv" "gh issue edit 7 $R --remove-label blocked" "$(writes)"
+check "L11 unblocked: label sets" "needs-review,blocked|needs-review" "$(key FROM_LABELS)|$(key TO_LABELS)"
+: > "$GH_SHIM_LOG"
+GH_STUB_LABELS="needs-review" lab "$TMPROOT/$C" unblocked --issue 7
+check "L11 idempotent: unblocked" "0/unchanged/no/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(writes)"
+GH_STUB_RC=4 GH_STUB_LABELS="blocked" lab "$TMPROOT/$C" unblocked --issue 7
+check "L11 gh write failure maps to 20" 20 "$RC"
+lab "$TMPROOT/$C" unblocked; check "L11 unblocked without --issue is usage error" 2 "$RC"
+
 # ---- detached: zero gh calls, one handoff line per verb
 fixture detached
 H="$TMPROOT/handoff.md"; : > "$H"
@@ -257,10 +289,12 @@ dcase "- [ ] Move PROJ-7 to In Progress" claim --issue PROJ-7
 dcase "- [ ] Move 7 to In Review" review --issue 7
 dcase "- [ ] Move 7 to Blocked, comment: stuck after 3" escalate --issue 7 --reason "stuck after 3"
 dcase "- [ ] Mark 7 as Needs Review (review loop ended without approval)" needs-review --issue 7
-check "D- handoff has exactly four lines" 4 "$(wc -l < "$H" | tr -d ' ')"
+dcase "- [ ] Move 7 to Blocked" blocked --issue 7
+dcase "- [ ] Move 7 out of Blocked" unblocked --issue 7
+check "D- handoff has exactly six lines" 6 "$(wc -l < "$H" | tr -d ' ')"
 lab "$TMPROOT/shimbin" ensure
 check "D-ensure no-op" "0/unchanged/no" "$RC/$(key OUTCOME)/$(key CHANGED)"
-for v in "claim --issue 7" "review --issue 7" "needs-review --issue 7" "escalate --issue 7 --reason r"; do
+for v in "claim --issue 7" "review --issue 7" "needs-review --issue 7" "escalate --issue 7 --reason r" "blocked --issue 7" "unblocked --issue 7"; do
   # shellcheck disable=SC2086
   lab "$TMPROOT/shimbin" $v
   check "D-$v without --handoff is usage error" 2 "$RC"
