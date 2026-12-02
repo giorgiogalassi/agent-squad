@@ -40,7 +40,7 @@
 #   and the Reader text and stores the remaining findings in `ste_findings`, validates
 #   the result (readiness-result schema) and only then writes both files. With
 #   --challenge the file's text goes into patch.md under `## Challenge`, its own headings demoted one level. --work-dir
-#   is removed afterwards (only a directory named ready-work.*), also when the run ends
+#   is removed afterwards (only a ready-work.* directory itself, see work_dir_ok; else exit 2), also when the run ends
 #   in a final failure: exit 20, or the second exit 10 (the first exit 10 leaves a
 #   `.retry` mark and keeps the dir for the skill's one retry).
 #   Emits VERDICT, BLOCKERS, GUESSES, INFERRED, STE_FINDINGS, RESULT_FILE,
@@ -100,6 +100,21 @@ resolve_paths() {
   fi
 }
 
+# work_dir_ok <path>: success only when <path> is itself a ready-work.* directory: its last
+# component matches ready-work.*, no component is `.` or `..`, it is not a symlink and it is a
+# directory. A bare glob on the whole path would also match `ready-work.a/..` or `ready-work.a/sub`.
+work_dir_ok() {
+  local p="$1"
+  while [ "${p%/}" != "$p" ] && [ -n "${p%/}" ]; do p="${p%/}"; done
+  [ -n "$p" ] || return 1
+  case "/$p/" in */../*|*/./*) return 1 ;; esac
+  case "${p##*/}" in ready-work.?*) ;; *) return 1 ;; esac
+  [ -L "$p" ] && return 1
+  [ -d "$p" ]
+}
+# rm_work_dir <path>: removes the work dir only when work_dir_ok accepts it.
+rm_work_dir() { if work_dir_ok "$1"; then rm -rf "${1%/}"; fi; }   # lint:tmp-ok
+
 # work_trap: EXIT trap of `write` and `measure-write` (#563). Removes the temp dir TMPD, and
 # the skill's work dir WORK (only a directory named ready-work.*) when the run ends in a final
 # failure: exit 20, or the second exit 10 (the first one leaves a `.retry` mark and keeps the
@@ -107,15 +122,12 @@ resolve_paths() {
 work_trap() {
   local rc=$?
   [ -n "${TMPD:-}" ] && [ -d "$TMPD" ] && rm -rf "$TMPD"   # lint:tmp-ok
-  case "${WORK:-}" in
-    */ready-work.*)
-      if [ -d "$WORK" ]; then
-        case "$rc" in
-          20) rm -rf "$WORK" ;;   # lint:tmp-ok
-          10) if [ -e "$WORK/.retry" ]; then rm -rf "$WORK"; else : > "$WORK/.retry"; fi ;;   # lint:tmp-ok
-        esac
-      fi ;;
-  esac
+  if [ -n "${WORK:-}" ] && work_dir_ok "$WORK"; then
+    case "$rc" in
+      20) rm_work_dir "$WORK" ;;
+      10) if [ -e "$WORK/.retry" ]; then rm_work_dir "$WORK"; else : > "$WORK/.retry"; fi ;;
+    esac
+  fi
   return "$rc"
 }
 
@@ -212,6 +224,7 @@ write)
       *) squad_fail 2 "unknown argument: $1" ;;
     esac
   done
+  [ -z "$WORK" ] || work_dir_ok "$WORK" || squad_fail 2 "--work-dir must be a ready-work.* directory (no .., no sub-path, no symlink): $WORK"
   TMPD=""; trap work_trap EXIT
   [ -n "$KEY" ] && [ -n "$READER" ] && [ -n "$CLAR" ] || squad_fail 2 "usage: ready.sh write <key> --reader <f> --clarifications <f> [--challenge <f>] [--work-dir <d>]"
   case "$KEY" in *[!A-Za-z0-9._-]*|.|..|.*) squad_fail 2 "invalid ticket key '$KEY'" ;; esac
@@ -254,7 +267,7 @@ write)
 
   mkdir -p "$OUT_DIR" || fail20 write-failed "cannot create $OUT_DIR"
   cp "$TMPD/result.json" "$OUT_DIR/result.json" && cp "$TMPD/patch.md" "$OUT_DIR/patch.md" || fail20 write-failed "cannot write under $OUT_DIR"
-  case "$WORK" in */ready-work.*) [ -d "$WORK" ] && rm -rf "$WORK" ;; esac   # lint:tmp-ok
+  [ -z "$WORK" ] || rm_work_dir "$WORK"
 
   squad_emit VERDICT "$(jq -r .verdict "$OUT_DIR/result.json")"
   squad_emit BLOCKERS "$(jq -r .counts.blockers "$OUT_DIR/result.json")"
@@ -304,6 +317,7 @@ measure-write)
       *) squad_fail 2 "unknown argument: $1" ;;
     esac
   done
+  [ -z "$WORK" ] || work_dir_ok "$WORK" || squad_fail 2 "--work-dir must be a ready-work.* directory (no .., no sub-path, no symlink): $WORK"
   TMPD=""; trap work_trap EXIT
   [ -n "$KEY" ] || squad_fail 2 "usage: ready.sh measure-write <key> --raw <f> x3 --patched <f> x3 [--date <d>] [--work-dir <d>]"
   case "$KEY" in *[!A-Za-z0-9._-]*|.|..|.*) squad_fail 2 "invalid ticket key '$KEY'" ;; esac
@@ -335,7 +349,7 @@ measure-write)
   MEDS="$(python3 "$HERE/measure-build.py" --key "$KEY" --date "$DATE" --counts "$TMPD/counts" --out "$TMPD/measure.json" 2>"$TMPD/err")"; RC=$?
   [ "$RC" -eq 0 ] || squad_fail "$RC" "$(tr '\n' ' ' < "$TMPD/err")"
   cp "$TMPD/measure.json" "$MFILE.tmp.$$" && mv "$MFILE.tmp.$$" "$MFILE" || { rm -f "$MFILE.tmp.$$"; fail20 write-failed "cannot write $MFILE"; }
-  case "$WORK" in */ready-work.*) [ -d "$WORK" ] && rm -rf "$WORK" ;; esac   # lint:tmp-ok
+  [ -z "$WORK" ] || rm_work_dir "$WORK"
   set -- $MEDS
   squad_emit RAW_MEDIAN_TOTAL "$1"; squad_emit PATCHED_MEDIAN_TOTAL "$2"
   squad_emit MEASURE_FILE "$MFILE"; squad_emit OUTCOME written; squad_emit CHANGED yes

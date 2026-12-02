@@ -248,10 +248,16 @@ TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$TMP/bad.
 TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$CLAR" --work-dir "$W6"
 check "R-14 retry exits 0" 0 "$RC"
 check "R-14 no ready-work.* left after a good retry" 0 "$(leftover)"
-# a work dir that is not named ready-work.* is never removed
-mkdir -p "$TMP/keepme"
-TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$CLAR" --challenge "$TMP/nope.md" --work-dir "$TMP/keepme"
-[ -d "$TMP/keepme" ]; check "R-14 foreign work dir kept" 0 $?
+# a work dir that is not a ready-work.* directory itself is a usage error and is never removed
+mkdir -p "$TMP/keepme" "$TMP/ready-work.x/sub" "$TMP/victim" "$TMP/target"; : > "$TMP/target/f"
+ln -s "$TMP/target" "$TMP/ready-work.link"
+for WD in "$TMP/keepme" "$TMP/ready-work.x/.." "$TMP/ready-work.x/../victim" "$TMP/ready-work.x/sub" "$TMP/ready-work.link" "$TMP/ready-work.none"; do
+  for V in "write 12 --reader $READER_BLOCKED --clarifications $CLAR --challenge $TMP/nope.md" "write 12 --reader $READER_BLOCKED --clarifications $TMP/bad.md"; do
+    TMPDIR="$PT" run $V --work-dir "$WD"
+    check "R-14 bad --work-dir '${WD#$TMP/}' exits 2" 2 "$RC"
+  done
+done
+[ -d "$TMP/keepme" ] && [ -d "$TMP/ready-work.x/sub" ] && [ -d "$TMP/victim" ] && [ -f "$TMP/target/f" ] && [ -L "$TMP/ready-work.link" ] && [ -d "$TMP" ]; check "R-14 bad work dirs and their parents survive" 0 $?
 # exit 20 from prepare leaves no work dir
 TMPDIR="$PT" GH_SHIM_AUTH=none run prepare 12
 check "R-14 prepare exit 20" 20 "$RC"

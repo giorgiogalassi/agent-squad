@@ -106,7 +106,7 @@ check "M-5 overwrite exits 0" 0 "$RC"
 check "M-5 record replaced" 1 "$(jq -r .median.raw.total "$REC")"
 check "M-5 one record" 1 "$(ls "$P/.squad/readiness"/measure-12-* | wc -l | tr -d ' ')"
 run measure-write 12 --raw "$TMP/w1/r1.md" --raw "$TMP/w1/r2.md" --raw "$TMP/w1/r3.md" \
-  --patched "$TMP/w1/r1.md" --patched "$TMP/w1/r2.md" --patched "$TMP/w1/r3.md" --work-dir "$TMP/w1"
+  --patched "$TMP/w1/r1.md" --patched "$TMP/w1/r2.md" --patched "$TMP/w1/r3.md"
 check "M-5 default date is today" 0 "$([ -f "$P/.squad/readiness/measure-12-$(date +%Y%m%d).json" ] && echo 0 || echo 1)"
 
 # M-6 usage and bad input
@@ -149,6 +149,16 @@ check "M-8 record holds the raw variant" 3 "$(jq '.runs.raw | length' "$REC8")"
 check "M-8 record holds the patched variant" 3 "$(jq '.runs.patched | length' "$REC8")"
 check "M-8 medians equal" "$(jq -c .median.raw "$REC8")" "$(jq -c .median.patched "$REC8")"
 [ ! -e "$MW8" ]; check "M-8 work dir removed" 0 $?
+
+# M-8b a bad --work-dir is a usage error; nothing is removed
+mkdir -p "$TMP/ready-work.x/sub" "$TMP/victim" "$TMP/target" "$TMP/plain"; : > "$TMP/target/f"
+ln -s "$TMP/target" "$TMP/ready-work.link"
+for WD in "$TMP/plain" "$TMP/ready-work.x/.." "$TMP/ready-work.x/../victim" "$TMP/ready-work.x/sub" "$TMP/ready-work.link"; do
+  run measure-write 12 --raw "$TMP/w1/r1.md" --raw "$TMP/w1/r2.md" --raw "$TMP/w1/r3.md" \
+    --patched "$TMP/w1/r1.md" --patched "$TMP/w1/r2.md" --patched "$TMP/w1/r3.md" --work-dir "$WD"
+  check "M-8b bad --work-dir '${WD#$TMP/}' exits 2" 2 "$RC"
+done
+[ -d "$TMP/plain" ] && [ -d "$TMP/ready-work.x/sub" ] && [ -d "$TMP/victim" ] && [ -f "$TMP/target/f" ] && [ -d "$TMP" ]; check "M-8b nothing removed" 0 $?
 
 # M-9 a final failure removes the work dir; the first measure-write exit 10 keeps it (#563)
 PT="$TMP/pt"; mkdir -p "$PT"
