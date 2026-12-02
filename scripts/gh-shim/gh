@@ -17,6 +17,9 @@
 #   gh api [-X GET] repos/R/issues/<n>     -> <dir>/api-issue-<n>.json, else {}
 #   gh api [-X GET] repos/R/issues/<n>/sub_issues
 #                                          -> <dir>/sub-issues-<n>.json, else []
+#                                             A "?page=<p>" query picks
+#                                             <dir>/sub-issues-<n>.page-<p>.json when it
+#                                             exists; a page past the last file is [].
 #   gh api graphql (no "mutation" in argv) -> <dir>/graphql-<n>.json (n from a
 #                                             `n=<n>` argument), else {}
 # Write mode (apply tests, #539): with GH_SHIM_FIXTURES and GH_SHIM_WRITES=1,
@@ -136,9 +139,13 @@ if [ -n "${GH_SHIM_FIXTURES:-}" ]; then
         echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
       fi
       case "$fx_path" in
-        */issues/*/sub_issues)
-          fx_num="${fx_path%/sub_issues}"; fx_num="${fx_num##*/}"
-          if [ -f "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json" ]; then cat "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json"; else echo '[]'; fi ;;
+        */issues/*/sub_issues|*/issues/*/sub_issues\?*)
+          fx_page=1
+          case "$fx_path" in *page=*) fx_page="${fx_path##*page=}"; fx_page="${fx_page%%&*}" ;; esac
+          fx_num="${fx_path%%/sub_issues*}"; fx_num="${fx_num##*/}"
+          if [ -f "$GH_SHIM_FIXTURES/sub-issues-$fx_num.page-$fx_page.json" ]; then cat "$GH_SHIM_FIXTURES/sub-issues-$fx_num.page-$fx_page.json"
+          elif [ "$fx_page" = 1 ] && [ -f "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json" ]; then cat "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json"
+          else echo '[]'; fi ;;
         */issues/*)
           fx_num="${fx_path##*/}"
           if [ -f "$GH_SHIM_FIXTURES/api-issue-$fx_num.json" ]; then cat "$GH_SHIM_FIXTURES/api-issue-$fx_num.json"; else echo '{}'; fi ;;

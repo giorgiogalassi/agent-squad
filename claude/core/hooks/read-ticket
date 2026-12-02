@@ -75,6 +75,13 @@ if [ "$CONFIG" != "-" ]; then
   TRACKER="$(jq -r '(.tracker // "github") | strings' "$CONFIG" 2>/dev/null)"
   [ -n "$TRACKER" ] || TRACKER=github
 fi
+# GitHub: 012 is issue 12, and the ticket file is named by the number.
+if [ "$TRACKER" = github ]; then
+  case "$KEY" in
+    *[!0-9]*) ;;
+    *) KEY="$(printf '%s' "$KEY" | sed 's/^0*//')"; [ -n "$KEY" ] || KEY=0 ;;
+  esac
+fi
 case "$TRACKER" in
   *[!a-z0-9_-]*) squad_fail 2 "unknown tracker '$TRACKER'" ;;
 esac

@@ -99,5 +99,25 @@ if printf '%s\n%s' "$OUT" "$ERR" | grep -q "$SECRET"; then bad "RT-13 no credent
 # RT-14 no write call reached gh
 if grep -q '^REJECTED' "$GH_SHIM_LOG"; then bad "RT-14 no rejected gh call"; else ok "RT-14 no rejected gh call"; fi
 
+# RT-15 sub-issues are paginated: 35 over two pages all listed
+run 40
+check "RT-15 exit 0" 0 "$RC"
+check "RT-15 35 subtasks" 35 "$(jq '.subtasks | length' "$P/.squad/readiness/tickets/40.json")"
+check "RT-15 last subtask" '"134"' "$(jq -c '.subtasks[-1].key' "$P/.squad/readiness/tickets/40.json")"
+
+# RT-16 leading zeros: 012 reads issue 12 and writes 12.json
+rm -f "$F"; : > "$GH_SHIM_LOG"
+run 012
+check "RT-16 exit 0" 0 "$RC"
+check "RT-16 TICKET_FILE normalized" "$F" "$(kv TICKET_FILE "$OUT")"
+[ -f "$F" ] && [ ! -f "$P/.squad/readiness/tickets/012.json" ]; check "RT-16 12.json only" 0 $?
+grep -q 'issue view 12 ' "$GH_SHIM_LOG"; check "RT-16 gh read issue 12" 0 $?
+
+# RT-17 every REASON= literal of the GitHub tracker is listed in SCRIPT_CONTRACT.md
+CONTRACT_GH="$(sed -n '/^- Exit 0 read; 2 usage/,/^- Jira tracker/p' "$REPO_ROOT/SCRIPT_CONTRACT.md")"
+for r in $(grep -o 'REASON=[a-z-]*\|fail20 [a-z-]*\|emit REASON [a-z-]*' "$H/trackers/github/read-ticket.sh" | sed -E 's/^(REASON=|fail20 |emit REASON )//' | sort -u); do
+  printf '%s\n' "$CONTRACT_GH" | grep -q "\`$r\`"; check "RT-17 contract lists $r" 0 $?
+done
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

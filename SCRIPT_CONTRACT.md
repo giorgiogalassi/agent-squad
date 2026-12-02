@@ -181,7 +181,11 @@ code through. The tracker writes a temp file; the dispatcher validates it with
 - GitHub tracker: `gh issue view <n> --repo <github.repo or origin> --json ...`
   with gh's own login; not found = gh stderr contains `Could not resolve`. Links
   (`parent`, `blocked_by`, `blocking`) and sub-issues come from `gh api`; a failed
-  lookup gives `[]` and no error. The key must be an issue number (else exit 2).
+  lookup gives `[]` and no error; sub-issues are read page by page (100 per page)
+  until an empty page. The key must be an issue number (else exit 2); leading zeros
+  are dropped (`012` reads issue 12 and writes `12.json`). Reasons on exit 20:
+  `gh-missing`, `jq-missing`, `no-repo`, `write-failed`, `gh-failed`, `map-failed`;
+  exit 10 gives `not-found`.
 - Jira tracker (`trackers/jira/read-ticket.sh`, `adf.py`): curl against REST API v3,
   GET only, site from `jira.site` (a bare host gets `https://`), custom fields from
   `jira.custom_fields` (field id to name). The key must look like `PROJ-12` (else

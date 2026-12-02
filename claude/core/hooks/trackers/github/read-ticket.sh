@@ -6,7 +6,7 @@
 # "Could not resolve"), 20 gh missing, credential, network or repo failure.
 # Repo: github.repo from the config file, else the origin remote of $PROJECT_ROOT
 # (set by the dispatcher). Links come from the REST parent_issue_url and the
-# GraphQL blockedBy/blocking fields; sub-issues from REST. A failed link or
+# GraphQL blockedBy/blocking fields; sub-issues from REST (all pages). A failed link or
 # sub-issue lookup gives [] and no error. Never writes a credential anywhere.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../../squad-common.sh"
@@ -16,6 +16,8 @@ KEY="${1:-}"; CONFIG="${2:--}"; OUT="${3:-}"
 case "$KEY" in
   ''|*[!0-9]*) squad_fail 2 "github ticket key must be an issue number, got '$KEY'" ;;
 esac
+# 012 is issue 12: strip leading zeros (sed, not arithmetic: no octal, no overflow).
+KEY="$(printf '%s' "$KEY" | sed 's/^0*//')"; [ -n "$KEY" ] || KEY=0
 
 fail20() { squad_emit REASON "$1"; squad_fail 20 "$2"; }
 command -v gh >/dev/null 2>&1 || fail20 gh-missing "read-ticket: gh not found"
@@ -45,7 +47,17 @@ jq -e 'type == "object"' "$W/issue.json" >/dev/null 2>&1 || fail20 gh-failed "gh
 # Optional lookups: any failure leaves the default.
 echo '{}' > "$W/rest.json"; echo '[]' > "$W/sub.json"; echo '{}' > "$W/gql.json"
 gh api -X GET "repos/$REPO/issues/$KEY" >"$W/rest.json.n" 2>/dev/null && mv "$W/rest.json.n" "$W/rest.json"
-gh api -X GET "repos/$REPO/issues/$KEY/sub_issues" >"$W/sub.json.n" 2>/dev/null && mv "$W/sub.json.n" "$W/sub.json"
+# Sub-issues: page through until an empty page (default page size is 30). Any failed
+# page, or a page that is not an array, leaves [] (no partial list).
+SUB_PAGE=1; SUB_OK=1; echo '[]' > "$W/sub.acc"
+while [ "$SUB_PAGE" -le 50 ]; do
+  if ! gh api -X GET "repos/$REPO/issues/$KEY/sub_issues?per_page=100&page=$SUB_PAGE" >"$W/sub.page" 2>/dev/null \
+     || ! jq -e 'type == "array"' "$W/sub.page" >/dev/null 2>&1; then SUB_OK=0; break; fi
+  [ "$(jq 'length' "$W/sub.page")" -gt 0 ] || break
+  jq -s '.[0] + .[1]' "$W/sub.acc" "$W/sub.page" >"$W/sub.acc.n" && mv "$W/sub.acc.n" "$W/sub.acc" || { SUB_OK=0; break; }
+  SUB_PAGE=$((SUB_PAGE + 1))
+done
+[ "$SUB_OK" = 1 ] && mv "$W/sub.acc" "$W/sub.json"
 OWNER="${REPO%%/*}"; NAME="${REPO#*/}"
 gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){blockedBy(first:50){nodes{number}} blocking(first:50){nodes{number}}}}}' \
   -f o="$OWNER" -f r="$NAME" -F n="$KEY" >"$W/gql.json.n" 2>/dev/null && mv "$W/gql.json.n" "$W/gql.json"
