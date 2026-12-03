@@ -24,7 +24,7 @@
 # Emits: OUTCOME, CHANGED, REPLACED, ADDED, MISSED (connected) or ITEMS
 # (detached). Exit: 0 ok, 2 usage, 10 block missing/invalid, 20 gh/io failure.
 
-. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
 VERB="${1:-}"
 [ "$VERB" = apply ] || squad_fail 2 "usage: squad-pr-desc.sh apply --block <file> --pr <n> | --issue <id> --handoff <p>"

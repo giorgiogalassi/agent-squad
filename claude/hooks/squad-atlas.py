@@ -84,7 +84,9 @@ from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
+CORE_HOOKS = os.path.normpath(os.path.join(HERE, "..", "core", "hooks"))
 sys.path.insert(0, HERE)
+sys.path.insert(0, CORE_HOOKS)
 import squad_pylib as lib  # noqa: E402  (shared progress.txt parser)
 
 BRANCH_KEY_RE = re.compile(r"^(?:[A-Za-z0-9_.-]+/)?(\d{1,6}|[A-Z][A-Z0-9]+-\d+)(?=[-_/]|$)")
@@ -149,7 +151,7 @@ def resolve_paths():
     if env["VAULT_PATH"] and env["PROJECT_ROOT"] and not sessions:
         return env
     try:
-        out = subprocess.run(["bash", os.path.join(HERE, "path-resolve.sh")],
+        out = subprocess.run(["bash", os.path.join(CORE_HOOKS, "path-resolve.sh")],
                              capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return env
@@ -227,7 +229,7 @@ _GRAPH = []
 
 def _graph_module():
     if not _GRAPH:
-        spec = importlib.util.spec_from_file_location("squad_graph", os.path.join(HERE, "squad-graph.py"))
+        spec = importlib.util.spec_from_file_location("squad_graph", os.path.join(CORE_HOOKS, "squad-graph.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         _GRAPH.append(mod)

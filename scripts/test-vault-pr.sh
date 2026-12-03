@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests vault writes on a branch + PR when the vault's main takes PRs only (#350):
-# claude/hooks/squad-common.sh (squad_vault_*), vault-pr.sh, lore-decide.sh.
+# claude/core/hooks/squad-common.sh (squad_vault_*), vault-pr.sh, lore-decide.sh.
 # Plain bash 3.2; fixture vaults with a bare origin and a fake gh; never touches
 # ~/second-brain.
 set -u
@@ -15,8 +15,10 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@t
 TODAY="$(date +%Y-%m-%d)"
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/bin"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-decide.sh,vault-pr.sh,decisions-lint.sh,squad-incidents.sh,squad-common.sh} "$TMPROOT/hooks/"
-cat > "$TMPROOT/hooks/path-resolve.sh" <<'EOP'
+mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{lore,lore-decide.sh,vault-pr.sh,decisions-lint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cat > "$TMPROOT/core/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"

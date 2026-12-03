@@ -50,7 +50,7 @@ LORE_CLIENT_CWD="$P" bash "$CLIENT/scripts/lore-event.sh" note k "x" >/dev/null 
 
 # --- install the shim the way a session would (SessionStart of the plugin) ---
 ENVF="$TMP/envfile"; : > "$ENVF"
-printf '{"cwd":"%s","source":"startup"}' "$P" | CLAUDE_ENV_FILE="$ENVF" bash "$REPO_ROOT/claude/hooks/squad-env.sh" >/dev/null 2>&1
+printf '{"cwd":"%s","source":"startup"}' "$P" | CLAUDE_ENV_FILE="$ENVF" bash "$REPO_ROOT/claude/core/hooks/squad-env.sh" >/dev/null 2>&1
 [ -x "$SHIM" ] && ok "shim installed by SessionStart" || bad "shim installed by SessionStart"
 
 # --- unmapped project: hook and skill step leave the vault untouched (no first contact) ---
@@ -88,7 +88,7 @@ bash "$SHIM" fold --project clientproj >/dev/null 2>&1; check "fold exits 0" 0 "
 ST="$V/projects/clientproj/status.md"
 has "note in status.md Other sources" "hello from the client" "$(awk '/^## Other sources/{s=1;next} /^## /{s=0} s' "$ST")"
 has "checkpoint line in status.md" "[lore-client] lore-client-worker finished" "$(cat "$ST")"
-. "$REPO_ROOT/claude/hooks/squad-common.sh"
+. "$REPO_ROOT/claude/core/hooks/squad-common.sh"
 R="$(squad_fence_render status "$ST")"
 has "render: fenced block header" "### Other sources (third-party text" "$R"
 has "render: note inside fence" "hello from the client" "$(printf '%s\n' "$R" | awk '/^```text/{s=1;next} /^```/{s=0} s')"

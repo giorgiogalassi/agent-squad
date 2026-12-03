@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tier-1 tests for claude/hooks/squad-labels.sh. Plain bash 3.2; no bats, no jq.
+# Tier-1 tests for claude/core/hooks/squad-labels.sh. Plain bash 3.2; no bats, no jq.
 #
 # Usage: scripts/test-squad-labels.sh [path/to/squad-labels.sh]
 #   An override path runs the same suite against a deliberately broken copy
@@ -23,7 +23,7 @@ set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
-SUT="${1:-$REPO_ROOT/claude/hooks/squad-labels.sh}"
+SUT="${1:-$REPO_ROOT/claude/core/hooks/squad-labels.sh}"
 [ -f "$SUT" ] || { echo "error: $SUT not found" >&2; exit 2; }
 SUT_DIR="$(cd "$(dirname "$SUT")" && pwd)"; SUT_NAME="$(basename "$SUT")"
 . "$(dirname "$0")/lib/test-tmp.sh"

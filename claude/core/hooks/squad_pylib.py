@@ -117,7 +117,7 @@ def lore_root(paths, read=False):
     vault, name = paths.get("VAULT_PATH") or "", _project(paths)
     if not vault or not name:
         return 10, {}
-    argv = ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lore"),
+    argv = ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lore-core"),
             "root", "--vault", vault, "--project", name] + (["--read"] if read else [])
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=180)
@@ -175,7 +175,7 @@ def commit_paths(paths, targets, message):
     if not root or not name or os.path.realpath(root) == os.path.realpath(vault):
         return 0
     rels = [os.path.relpath(os.path.realpath(t), os.path.realpath(root)) for t in targets]
-    argv = ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lore"), "commit",
+    argv = ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lore-core"), "commit",
             "--vault", vault, "--project", name, "--message", message, "--paths"] + rels
     try:
         return subprocess.run(argv, capture_output=True, text=True, timeout=180).returncode

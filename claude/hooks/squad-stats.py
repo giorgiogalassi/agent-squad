@@ -61,7 +61,9 @@ import statistics
 import subprocess
 import sys
 
+CORE_HOOKS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "hooks"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, CORE_HOOKS)
 import squad_pylib as lib  # noqa: E402  (state directory name)
 
 SQUAD_SKILLS = {
@@ -975,7 +977,7 @@ def gh_json(args):
 def resolve_paths():
     here = os.path.dirname(os.path.abspath(__file__))
     try:
-        out = subprocess.run(["bash", os.path.join(here, "path-resolve.sh")],
+        out = subprocess.run(["bash", os.path.join(CORE_HOOKS, "path-resolve.sh")],
                              capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return {}

@@ -17,7 +17,7 @@ for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"
 export SQUAD_INCIDENTS=off HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 LORE="$REPO_ROOT/claude/hooks/lore"
-PR="$REPO_ROOT/claude/hooks/path-resolve.sh"
+PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
 D="$(date +%Y-%m-%d)"
 kv() { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 
@@ -116,7 +116,7 @@ check "no project: no worktree" "no" "$([ -d "$V/.claude/worktrees" ] && echo ye
 V="$TMP/vpy"; mkvault "$V" pr; P="$TMP/pyproj"; mkproj "$P"
 export SECOND_BRAIN_PATH="$V"
 ( cd "$P" && bash "$LORE" map --name pyproj ) >/dev/null 2>&1
-HK="$REPO_ROOT/claude/hooks"
+HK="$REPO_ROOT/claude/core/hooks"
 out="$(cd "$P" && python3 -I - "$HK" "$V" "$P" <<'PYEOF'
 import sys, os
 sys.path.insert(0, sys.argv[1])
@@ -178,7 +178,7 @@ check "landed: new dated worktree" "$V/.claude/worktrees/lore-dayproj-$D" "$(kv 
 check "landed: new branch exists" 1 "$(git -C "$V" branch --list "lore/dayproj-$D" | wc -l | tr -d ' ')"
 
 # --- worktree SQUAD_DIR is not context: repo ------------------------------------------
-. "$REPO_ROOT/claude/hooks/squad-common.sh"
+. "$REPO_ROOT/claude/core/hooks/squad-common.sh"
 squad_dir_is_repo /v n /v/projects/n/.squad && bad "vault dir is not repo" || ok "vault SQUAD_DIR is not repo"
 squad_dir_is_repo /v n /v/.claude/worktrees/lore-n-2026-11-04/projects/n/.squad && bad "worktree dir is not repo" || ok "worktree SQUAD_DIR is not repo"
 squad_dir_is_repo /v n /code/n/.squad && ok "repo SQUAD_DIR is repo" || bad "repo dir is repo"

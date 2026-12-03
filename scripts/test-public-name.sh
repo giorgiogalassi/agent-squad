@@ -17,8 +17,10 @@ unset SQUAD_STATS_DIR CLAUDE_CONFIG_DIR SQUAD_VAULT_PATH SQUAD_PROJECT_ROOT SQUA
 export SQUAD_INCIDENTS=off
 
 HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS"
-cp "$REPO_ROOT"/claude/hooks/{squad-common.sh,vault-check.sh,decisions-lint.sh,path-resolve.sh,squad-stats.py,squad_pylib.py,lore} "$HOOKS/"
-. "$HOOKS/squad-common.sh"
+mkdir -p "$HOOKS/" "$HOOKS/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{vault-check.sh,decisions-lint.sh,squad-stats.py,lore} "$HOOKS/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,path-resolve.sh,squad_pylib.py,lore-core} "$HOOKS/../core/hooks"
+. "$HOOKS/../core/hooks/squad-common.sh"
 
 V="$TMPROOT/vault"; mkdir -p "$V/projects/zzcorp" "$V/projects/open-app" "$V/squad-stats"
 ROOT="$TMPROOT/work/zzcorp-checkout"; mkdir -p "$ROOT"

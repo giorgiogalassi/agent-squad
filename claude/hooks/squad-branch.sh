@@ -43,7 +43,7 @@
 # fetch problems). Git exit codes are
 # never passed through.
 
-. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
 VERB="${1:-}"
 [ -n "$VERB" ] || squad_fail 2 "usage: squad-branch.sh create|continue <branch> --base <base>"

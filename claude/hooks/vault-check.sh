@@ -54,7 +54,7 @@
 set -u
 # shellcheck source=squad-common.sh
 VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-. "$VC_HOOK_DIR/squad-common.sh"
+. "$VC_HOOK_DIR/../core/hooks/squad-common.sh"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 KNOWN_ROOT_FILES=" CLAUDE.md INDEX.md lore-config.json lore-config.local.json squad-incidents.tsv "
@@ -583,7 +583,7 @@ main() {
     local k v sq=""
     while IFS='=' read -r k v; do
       case "$k" in VAULT_PATH) vault="$v" ;; DISPLAY_NAME) [ -z "$name" ] && name="$v" ;; SQUAD_DIR) sq="$v" ;; esac
-    done < <("$HERE/path-resolve.sh" 2>/dev/null)
+    done < <("$HERE/../core/hooks/path-resolve.sh" 2>/dev/null)
     squad_dir_is_repo "$vault" "$name" "$sq" && ctx=repo
   fi
   [ -d "$vault" ] || die "vault-check.sh: no vault at $vault" 2

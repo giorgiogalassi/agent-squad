@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# lore-core -- the vault root and the single vault committer (ADR-0006, #530).
+# Contract: SCRIPT_CONTRACT.md.
+#
+#   lore-core commit [--vault <dir>] [--project <name>|--vault-level] [--message <msg>] --paths <p>...
+#   lore-core root [--vault <dir>] [--project <name>|--vault-level] [--read]
+#
+# These two verbs are shared by every module, so they live in core/hooks/. The
+# `lore` dispatcher (hooks/lore) runs this script for `root` and `commit`, and
+# sources it for the lock and committer helpers its `fold` and `map` verbs use.
+# The CLI, stdout keys (OUTCOME, CHANGED, ROOT, PROJECT_DIR, SQUAD_DIR, STATE_DIR)
+# and exit codes (0 ok, 2 usage, 10 no project / direct-mode vault off its default
+# branch, 20 failure) are the ones `lore root` and `lore commit` had before the split;
+# the long description of both verbs is kept in hooks/lore.
+# Env: LORE_LOCK_WAIT seconds to wait for a live lock (default 60).
+set -u
+CORE_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+# shellcheck source=squad-common.sh
+. "$CORE_HOOK_DIR/squad-common.sh"
+
+LOCK_MAX_AGE=600
+LOCK_GRACE=10   # seconds an ownerless lock directory is left alone
+MY_OWNER=""
+LOCK=""  # global: the EXIT trap runs after cmd_commit returns
+
+lock_owner_field() {  # lock_owner_field <file> <KEY>
+  sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
+}
+
+# lock_owner_text <lockdir>: the owner file verbatim on one line ("" when absent).
+lock_owner_text() {
+  tr '\n' ' ' < "$1/owner" 2>/dev/null
+}
+
+# lock_mtime <path>: modification time in epoch seconds (BSD or GNU stat).
+lock_mtime() {
+  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null
+}
+
+# lock_is_stale <lockdir>: 0 when the owner is gone, malformed or too old. A lock
+# without an owner file is a holder between mkdir and writing `owner`: stale only
+# once the directory itself is older than the grace period.
+lock_is_stale() {
+  local f="$1/owner" pid at now m
+  now="$(date +%s)"
+  if [ ! -f "$f" ]; then
+    m="$(lock_mtime "$1")"
+    case "$m" in ''|*[!0-9]*) return 1 ;; esac
+    [ $((now - m)) -gt "$LOCK_GRACE" ] && return 0
+    return 1
+  fi
+  pid="$(lock_owner_field "$f" PID)"; at="$(lock_owner_field "$f" AT)"
+  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+  case "$at" in ''|*[!0-9]*) return 0 ;; esac
+  kill -0 "$pid" 2>/dev/null || return 0
+  [ $((now - at)) -gt "$LOCK_MAX_AGE" ] && return 0
+  return 1
+}
+
+# lock_acquire <lockdir> <wait-seconds>: 0 held, 1 timed out.
+lock_acquire() {
+  local lock="$1" wait="$2" waited=0 gone seen
+  while :; do
+    if mkdir "$lock" 2>/dev/null; then
+      # owner appears whole (rename), never as an empty file a waiter could misread.
+      printf 'PID=%s\nAT=%s\n' "$$" "$(date +%s)" > "$lock/owner.$$" && mv "$lock/owner.$$" "$lock/owner"
+      MY_OWNER="$(lock_owner_text "$lock")"
+      return 0
+    fi
+    if lock_is_stale "$lock"; then
+      seen="$(lock_owner_text "$lock")"
+      [ -n "${LORE_TEST_BREAK_DELAY:-}" ] && sleep "$LORE_TEST_BREAK_DELAY"
+      # rename is atomic: of several breakers only one moves the directory. What
+      # it moved must still be the owner it judged stale; else it took a lock
+      # acquired in between, which goes back untouched.
+      gone="$lock.stale.$$"
+      if mv "$lock" "$gone" 2>/dev/null; then
+        if [ "$(lock_owner_text "$gone")" = "$seen" ]; then
+          echo "lore: broke stale vault lock (${seen:-no owner})" >&2
+          rm -rf "$gone"
+        else
+          [ -e "$lock" ] || mv "$gone" "$lock" 2>/dev/null
+          [ -e "$gone" ] && rm -rf "$gone"
+        fi
+      fi
+      continue
+    fi
+    [ "$waited" -ge "$wait" ] && return 1
+    sleep 1; waited=$((waited + 1))
+  done
+}
+
+# lock_release: remove the lock only while it is still ours.
+lock_release() {
+  [ -n "$LOCK" ] && [ -n "$MY_OWNER" ] || return 0
+  if [ -n "${LORE_TEST_RELEASE_SWAP:-}" ]; then
+    printf 'PID=424242\nAT=%s\n' "$(date +%s)" > "$LOCK/owner"
+  fi
+  [ "$(lock_owner_text "$LOCK")" = "$MY_OWNER" ] && rm -rf "$LOCK"
+  return 0
+}
+
+cmd_commit() {
+  local vault="" proj="" msg="" p gitdir vlevel=0
+  local paths=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --vault)   vault="${2:-}"; shift 2 || break ;;
+      --project) proj="${2:-}"; shift 2 || break ;;
+      --message) msg="${2:-}"; shift 2 || break ;;
+      --vault-level) vlevel=1; shift ;;
+      --paths)   shift; while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do paths+=("$1"); shift; done ;;
+      *) squad_fail 2 "usage: lore commit [--vault <dir>] [--project <name>|--vault-level] [--message <msg>] --paths <p>..." ;;
+    esac
+  done
+  [ "${#paths[@]}" -gt 0 ] || squad_fail 2 "usage: lore commit [--vault <dir>] [--project <name>|--vault-level] [--message <msg>] --paths <p>..."
+  if [ -z "$vault" ]; then
+    squad_resolve || exit 20
+    vault="$VAULT_PATH"
+    [ -n "$proj" ] || proj="${DISPLAY_NAME:-}"
+  fi
+  # No default project (#444): an empty one would name a lore/vault-* branch. Files that
+  # belong to no project are committed with --vault-level, on lore/_vault-<date>.
+  [ "$vlevel" = 1 ] && proj="$SQUAD_VAULT_LEVEL"
+  [ -n "$proj" ] || squad_fail 10 "no project for this commit; pass --project <name> or --vault-level for vault-level files"
+  [ -n "$msg" ] || msg="[lore] $(squad_public_name "$vault" "$proj") update $(date '+%Y-%m-%d %H:%M')"
+  # The common git dir, so every linked worktree of the vault shares one lock.
+  gitdir="$(squad_git_common_dir "$vault")" || gitdir=""
+  [ -n "$gitdir" ] || squad_fail 20 "$vault is not a git repository"
+  LOCK="$gitdir/lore.lock"
+  lock_acquire "$LOCK" "${LORE_LOCK_WAIT:-60}" || squad_fail 20 "vault lock busy: $LOCK"
+  trap lock_release EXIT
+  commit_locked "$vault" "$proj" "$msg" "${paths[@]}" || {
+    [ "$?" = 10 ] && squad_fail 10 "vault checkout is not on its default branch and the vault is in direct mode; nothing committed (see stderr above)"
+    squad_fail 20 "vault commit failed; change left uncommitted"
+  }
+  squad_emit OUTCOME "$COMMIT_OUTCOME"; squad_emit CHANGED "$([ "$COMMIT_OUTCOME" = applied ] && echo yes || echo no)"
+}
+
+# root_repo_sq <vault> <project>: the repo SQUAD_DIR of a `context: repo` project
+# (empty for a vault project), judged from the cwd when it resolves to that same
+# vault and project. Runs in a subshell so squad_resolve's exports do not leak.
+root_repo_sq() {
+  squad_resolve >/dev/null 2>&1 || return 0
+  [ "${VAULT_PATH:-}" = "$1" ] && [ "${DISPLAY_NAME:-}" = "$2" ] || return 0
+  case "${SQUAD_DIR:-}" in
+    "$1"/*|"") ;;
+    *) printf '%s' "$SQUAD_DIR" ;;
+  esac
+}
+
+# cmd_root: see the header. Takes the vault lock around worktree creation.
+cmd_root() {
+  local vault="" proj="" vlevel=0 root rc existed=0 sq="" gitdir name rd=0 wt
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --vault)   vault="${2:-}"; shift 2 || break ;;
+      --project) proj="${2:-}"; shift 2 || break ;;
+      --vault-level) vlevel=1; shift ;;
+      --read) rd=1; shift ;;
+      *) squad_fail 2 "usage: lore root [--vault <dir>] [--project <name>|--vault-level] [--read]" ;;
+    esac
+  done
+  if [ -z "$vault" ]; then
+    squad_resolve || exit 20
+    vault="$VAULT_PATH"
+    [ -n "$proj" ] || proj="${DISPLAY_NAME:-}"
+    # `context: repo`: SQUAD_DIR stays in the repo, whatever the root.
+    case "${SQUAD_DIR:-}" in "$vault"/*|"") ;; *) sq="$SQUAD_DIR" ;; esac
+  elif [ -n "$proj" ] && [ "$vlevel" = 0 ]; then
+    # An explicit --vault/--project (squad_pylib.lore_root) must not lose
+    # `context: repo` either: when the cwd resolves to this same vault and project
+    # and its SQUAD_DIR is outside the vault, that repo SQUAD_DIR is kept.
+    sq="$(root_repo_sq "$vault" "$proj")"
+  fi
+  [ "$vlevel" = 1 ] && { proj="$SQUAD_VAULT_LEVEL"; sq=""; }
+  [ -n "$proj" ] || squad_fail 10 "no project for this root; pass --project <name> or --vault-level"
+  if [ "$rd" = 1 ]; then
+    root="$(squad_vault_rroot "$vault" "$proj")"
+    name="projects/$proj"; [ -n "$sq" ] || sq="$root/$name/.squad"
+    squad_emit OUTCOME unchanged; squad_emit CHANGED no; squad_emit ROOT "$root"
+    squad_emit PROJECT_DIR "$root/$name"; squad_emit SQUAD_DIR "$sq"
+    squad_emit STATE_DIR "$root/$name/$(squad_state_name "$vault")"
+    return 0
+  fi
+  gitdir="$(squad_git_common_dir "$vault")" || gitdir=""
+  if [ -n "$gitdir" ]; then
+    squad_vault_wt_existing "$vault" "$proj" >/dev/null 2>&1 && existed=1
+    LOCK="$gitdir/lore.lock"
+    lock_acquire "$LOCK" "${LORE_LOCK_WAIT:-60}" || squad_fail 20 "vault lock busy: $LOCK"
+    trap lock_release EXIT
+  fi
+  root="$(squad_vault_wroot "$vault" "$proj")"; rc=$?
+  [ "$rc" = 10 ] && squad_fail 10 "no write root: vault checkout is not on its default branch and the vault is in direct mode, or no project"
+  [ "$rc" = 0 ] && [ -n "$root" ] || squad_fail 20 "vault worktree failed"
+  name="projects/$proj"
+  [ -n "$sq" ] || sq="$root/$name/.squad"
+  squad_emit OUTCOME "$([ "$existed" = 0 ] && [ "$root" != "$vault" ] && echo applied || echo unchanged)"
+  squad_emit CHANGED "$([ "$existed" = 0 ] && [ "$root" != "$vault" ] && echo yes || echo no)"
+  squad_emit ROOT "$root"
+  squad_emit PROJECT_DIR "$root/$name"
+  squad_emit SQUAD_DIR "$sq"
+  squad_emit STATE_DIR "$root/$name/$(squad_state_name "$vault")"
+}
+
+# commit_locked <vault> <project> <msg> <path>...: the committer internal; the
+# caller holds the lock. Sets COMMIT_OUTCOME=applied|unchanged. 0 ok, 1 failed, 10 refused (direct-mode vault off its default branch).
+COMMIT_OUTCOME=unchanged
+commit_locked() {
+  local vault="$1" proj="$2" msg="$3" pending wt rc=0
+  shift 3
+  COMMIT_OUTCOME=unchanged
+  pending="$(git -C "$vault" status --porcelain -- "$@" 2>/dev/null)"
+  if [ -z "$pending" ]; then
+    # A writer edits its session worktree (squad_vault_wroot, `lore root`), on or off
+    # the default branch: look there when the checkout has nothing pending.
+    while IFS= read -r wt; do
+      [ -n "$wt" ] && pending="$pending$(git -C "$wt" status --porcelain -- "$@" 2>/dev/null)"
+    done < <(squad_vault_wt_existing "$vault" "$proj" 2>/dev/null)
+  fi
+  [ -n "$pending" ] || return 0
+  squad_vault_commit "$vault" "$proj" "$msg" "$@" || { rc=$?; [ "$rc" = 10 ] || rc=1; }
+  [ "$rc" = 0 ] && COMMIT_OUTCOME=applied
+  return "$rc"
+}
+
+# Run as a script; sourced by hooks/lore only for the helpers above.
+if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
+  VERB="${1:-}"; [ $# -gt 0 ] && shift
+  case "$VERB" in
+    commit) cmd_commit "$@" ;;
+    root)   cmd_root "$@" ;;
+    *) squad_fail 2 "usage: lore-core <commit|root> ..." ;;
+  esac
+fi

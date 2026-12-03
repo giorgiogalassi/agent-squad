@@ -14,14 +14,14 @@
 #   squad_emit 0/2. The 1 is library-only, never a script exit code; callers
 #   under `set -e` must guard it (`squad_record_local ... || rc=$?`).
 #
-# path-resolve.sh is located in the same directory as the file that
-# sources this one, so it works from the repo and from the plugin root.
+# path-resolve.sh lives beside this file in core/hooks/, so it works from the
+# repo and from the plugin root, whichever script sources this one.
 
-# Directory of the sourcing script (BASH_SOURCE[1] when sourced).
-SQUAD_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}")" && pwd)"
-
-# Directory of this file (squad-incidents.sh lives beside it).
+# Directory of this file (core/hooks/).
 SQUAD_COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SQUAD_HOOKS_DIR="$SQUAD_COMMON_DIR"
+# Directory of the non-core scripts (squad-incidents.sh, lore): the sibling hooks/.
+SQUAD_PLUGIN_HOOKS_DIR="$(cd "$SQUAD_COMMON_DIR/../../hooks" 2>/dev/null && pwd)"
 
 # squad_fail <code> <reason>: one stderr line, then exit <code>.
 squad_fail() {
@@ -36,7 +36,7 @@ squad_fail() {
 # squad-incidents.sh (same dir as this file). Opt-in; silent, never fails,
 # safe under set -e and before squad_resolve (store path has its own fallback).
 squad_incident() {
-  bash "$SQUAD_COMMON_DIR/squad-incidents.sh" record --source script \
+  bash "$SQUAD_PLUGIN_HOOKS_DIR/squad-incidents.sh" record --source script \
     --kind "${4:-failure}" --component "${1:-}" --exit "${2:-}" --reason "${3:-}" \
     --project "${DISPLAY_NAME:-}" --session "${CLAUDE_SESSION_ID:-}" \
     >/dev/null 2>&1 || true
@@ -789,7 +789,7 @@ squad_vault_ff() {
 # squad_vault_push_pending at the next start.
 squad_vault_push_detached() {
   local v="$1" self
-  self="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/lore"
+  self="$SQUAD_PLUGIN_HOOKS_DIR/lore"
   [ -f "$self" ] || return 0
   if command -v setsid >/dev/null 2>&1; then
     nohup setsid bash "$self" push --vault "$v" </dev/null >/dev/null 2>&1 &

@@ -16,7 +16,9 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi; }
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq" "$TMPROOT/fakebin"
-cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,path-resolve.sh,squad-incidents.sh,squad-common.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh} "$TMPROOT/hooks/../core/hooks"
 SUT="$TMPROOT/hooks/lore-checkpoint.sh"
 # Fake claude: any model call would be a test bug.
 printf '#!/bin/sh\necho "fake claude called" >> "%s/claude-called"\nexit 1\n' "$TMPROOT" > "$TMPROOT/fakebin/claude"

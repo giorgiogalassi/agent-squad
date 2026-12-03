@@ -16,7 +16,7 @@ YAML at the end.
 
 ## On start
 
-**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
+**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
 All `.squad/` paths below mean `$SQUAD_STATE_DIR` (`<SQUAD_VAULT_PATH>/projects/<display-name>/<state_dir>/`; `STATE_DIR` from path-resolve.sh),
 except `architecture.md`, `scout-cache.md`, `forge/` and `prd/`, which live
 under `SQUAD_DIR` (vault by default, `<SQUAD_PROJECT_ROOT>/.squad` when the
@@ -28,12 +28,12 @@ PATH_RESOLUTION.md). Source files use CWD.
 
 **Write root.** The session's `SQUAD_DIR` predates any session worktree made since
 (by Seed or an earlier skill), so take `SQUAD_DIR` for the existence check and every
-read from `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore root --read` (never creates anything).
+read from `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root --read` (never creates anything).
 Files this skill writes under `SQUAD_DIR` go through the write root, never into the
-vault checkout: before the first one run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore root`
+vault checkout: before the first one run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root`
 and read `OUTCOME`, `ROOT`, `SQUAD_DIR`; write under that `SQUAD_DIR`. When `ROOT` is
 not `SQUAD_VAULT_PATH` (a PR-mode vault) commit what you wrote, once the step that
-wrote it is done, with `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore commit --message "[forge] <what>" --paths <path relative to ROOT>...`
+wrote it is done, with `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core commit --message "[forge] <what>" --paths <path relative to ROOT>...`
 (`projects/<display-name>/.squad/...`; read `OUTCOME`). Exit 10: print the stderr
 reason and stop; nothing is written. A `context: repo` project keeps its `SQUAD_DIR`.
 
@@ -276,7 +276,7 @@ explicitly empty with a note under `notes` — never guess a value. (Four
 is provisional; revisit if sessions routinely need more.)
 
 When closing (Tier 1, default-and-announce), first run
-`bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-route.sh recommend --complexity <low|medium|high> --change-type <code|docs|mixed>`
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-route.sh recommend --complexity <low|medium|high> --change-type <code|docs|mixed>`
 with the values you classified. Read `ROUTE`. Exit 0 → use it verbatim,
 never reword or substitute. Exit 10 or 2 → fix the values and re-run.
 Then state:
@@ -374,7 +374,7 @@ from it and Reven compares the finished change with it. Skip for
 no units.
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/hooks/squad-graph.py extract --level unit --out <SQUAD_DIR>/forge/current-graph.json
+python3 ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-graph.py extract --level unit --out <SQUAD_DIR>/forge/current-graph.json
 ```
 
 Read `OUTCOME`, `CHANGED`, `GRAPH`, `UNIT_SOURCE`. Act on the exit code:
@@ -402,7 +402,7 @@ dependencies that must not exist, from the constraints and the project's
 rules. Then validate it:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/hooks/squad-graph.py check --plan <SQUAD_DIR>/forge/planned-graph.json --validate
+python3 ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-graph.py check --plan <SQUAD_DIR>/forge/planned-graph.json --validate
 ```
 
 Read `PLANNED_UNITS`, `PLANNED_EDGES`, `PLANNED_BOUNDARIES`. Exit 0: set
@@ -412,7 +412,7 @@ delete it and omit `planned_graph`.
 ## Session log
 
 Write the session log through the progress script, never by editing the
-file (`bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh log --source forge --line "<text>"`;
+file (`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source forge --line "<text>"`;
 the script adds the timestamp and `[forge]`); the lines read:
 
   [YYYY-MM-DD HH:MM] [forge] start — branch: <branch>

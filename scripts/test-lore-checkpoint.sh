@@ -16,7 +16,9 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi; }
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
-cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,squad-progress.sh,path-resolve.sh,squad-incidents.sh,squad-common.sh,lore} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,squad-incidents.sh,lore} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 SUT="$TMPROOT/hooks/lore-checkpoint.sh"
 EVIDENCE="$TMPROOT/evidence"
 printf '#!/bin/sh\ncat > "%s"\nexit 1\n' "$EVIDENCE" > "$TMPROOT/fakebin/claude"

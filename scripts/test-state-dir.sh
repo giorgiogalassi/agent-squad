@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests STATE_DIR resolution (claude/hooks/path-resolve.sh), its SessionStart
+# Tests STATE_DIR resolution (claude/core/hooks/path-resolve.sh), its SessionStart
 # export (squad-env.sh) and lint check 12 (no literal state dir in hooks).
 # Plain bash + git + coreutils; fixtures under one mktemp root, synthetic names.
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PR="$REPO_ROOT/claude/hooks/path-resolve.sh"
+PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-state-dir TMP
 # squad-env.sh installs the lore shim under HOME/XDG_DATA_HOME: keep it in the temp dir.
@@ -61,7 +61,7 @@ case "$(val "$(resolve "$V5")" STATE_DIR)" in */projects/demo/.lore) ok "multi-s
 
 # 7. squad-env exports both names
 EF="$TMP/envfile"; : > "$EF"
-(cd "$TMP/p/demo" && SECOND_BRAIN_PATH="$V2" CLAUDE_ENV_FILE="$EF" bash "$REPO_ROOT/claude/hooks/squad-env.sh" </dev/null)
+(cd "$TMP/p/demo" && SECOND_BRAIN_PATH="$V2" CLAUDE_ENV_FILE="$EF" bash "$REPO_ROOT/claude/core/hooks/squad-env.sh" </dev/null)
 grep -q "^export SQUAD_STATE_DIR='$V2/projects/demo/.lore'" "$EF" && grep -q "^export LORE_STATE_DIR='$V2/projects/demo/.lore'" "$EF" \
   && ok "squad-env exports SQUAD_STATE_DIR and LORE_STATE_DIR" || bad "env export: $(cat "$EF")"
 
@@ -71,10 +71,10 @@ c12() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '
 fixture "$TMP/a"
 c12 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine tree passes check 12" || ok "pristine tree passes check 12"
 fixture "$TMP/b"
-printf 'X="$VAULT/projects/$NAME/.squad/progress.txt"\n' >> "$TMP/b/claude/hooks/squad-route.sh"
+printf 'X="$VAULT/projects/$NAME/.squad/progress.txt"\n' >> "$TMP/b/claude/core/hooks/squad-route.sh"
 c12 "$TMP/b" | grep -q 'squad-route.sh:[0-9]*: literal' && ok "literal state dir line is reported" || bad "literal not reported"
 fixture "$TMP/c"
-printf '# see .squad/ docs\n' >> "$TMP/c/claude/hooks/squad-route.sh"
+printf '# see .squad/ docs\n' >> "$TMP/c/claude/core/hooks/squad-route.sh"
 c12 "$TMP/c" | grep -q '\[FAIL\]' && bad "comment line is not a violation" || ok "comment line is not a violation"
 
 # #442: Seed writing SQUAD_DIR content must not flip STATE_DIR.

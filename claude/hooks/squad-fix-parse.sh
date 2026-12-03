@@ -27,7 +27,7 @@
 #       line inside the section, or CONTEST on an upheld ID.
 # Stderr: one reason line per problem.
 
-. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
 INPUT=""; OPEN=""; UPHELD=""; HAVE_OPEN=0
 while [ $# -gt 0 ]; do

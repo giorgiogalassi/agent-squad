@@ -22,9 +22,10 @@
 #      such test id has a script-performed row; a row that is not script-performed
 #      may name its test file with `tested in scripts/<file>` and then needs a
 #      `check "<id> ..."` line there (L10)
-#   8. hook refs exist: every ${CLAUDE_PLUGIN_ROOT}/hooks/<x>.sh referenced in
-#      claude/skills/** or claude/agents/*.md must exist as claude/hooks/<x>.sh,
-#      and no copy-install ~/.claude/hooks/ reference may remain
+#   8. hook refs exist: every ${CLAUDE_PLUGIN_ROOT}/{hooks,core/hooks}/<x> referenced
+#      in claude/skills/**, claude/agents/*.md or claude/modules/** must exist as
+#      claude/{hooks,core/hooks}/<x> (a module may name its own hooks/ too), and no
+#      copy-install ~/.claude/hooks/ reference may remain
 #   9. plugin layout: plugin.json has name/version/description, every script
 #      claude/hooks/hooks.json registers exists, and no agent sets a
 #      frontmatter key plugin subagents ignore (hooks, mcpServers,
@@ -54,6 +55,15 @@
 #      claude/agents/reader.md; claude/skills/chisel/SKILL.md refers to it and
 #      must not name two or more of their distinctive labels (`public API shape`,
 #      `new dependency`, `behaviour between units`).
+#
+#  16. module boundary (ADR-0006, #530): a file under claude/modules/readiness/
+#      (every extension, *.md included) references only claude/core/ and its own
+#      directory. Counted: ${CLAUDE_PLUGIN_ROOT}/... , claude/... and ../ paths
+#      (resolved from the file's directory). claude/evals/ is not a caller.
+#  17. no ~/.claude/hooks (#530): no file under claude/, scripts/ or
+#      .github/workflows/ spells ~/.claude/hooks or $HOME/.claude/hooks; the
+#      plugin root is the only install. *.md files are exempt. Escape:
+#      `lint:claude-hooks-ok` on the same line.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -486,17 +496,18 @@ check_label_doc_tests() {
 # agent ships as claude/hooks/<x>.sh; the copy-install path is gone.
 # ---------------------------------------------------------------------
 check_hook_refs_exist() {
-  local before="$VIOLATIONS" f ref
+  local before="$VIOLATIONS" f ref rel
   section "8. referenced hooks exist"
   while IFS= read -r f; do
-    for ref in $(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/hooks/[A-Za-z0-9_.-]+\.(sh|py)' "$f" | sort -u); do
-      [ -f "claude/hooks/${ref##*/}" ] || fail "$f references $ref but claude/hooks/${ref##*/} does not exist"
+    for ref in $(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/(core/|modules/[a-z]+/)?hooks/[A-Za-z0-9_.-]+\.(sh|py)' "$f" | sort -u); do
+      rel="${ref#\$\{CLAUDE_PLUGIN_ROOT\}/}"
+      [ -f "claude/$rel" ] || fail "$f references $ref but claude/$rel does not exist"
     done
     if grep -qE '~/\.claude/hooks/' "$f"; then
       fail "$f references ~/.claude/hooks/; use \${CLAUDE_PLUGIN_ROOT}/hooks/ (the plugin root)"
     fi
-  done < <(find claude/skills -type f -name '*.md' 2>/dev/null; find claude/agents -maxdepth 1 -type f -name '*.md' 2>/dev/null)
-  [ "$VIOLATIONS" -eq "$before" ] && ok "every referenced hook script ships in claude/hooks/"
+  done < <(find claude/skills claude/modules -type f -name '*.md' 2>/dev/null; find claude/agents -maxdepth 1 -type f -name '*.md' 2>/dev/null)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "every referenced hook script ships under claude/"
 }
 
 # ---------------------------------------------------------------------
@@ -518,8 +529,8 @@ check_plugin_layout() {
   if [ ! -f claude/hooks/hooks.json ]; then
     fail "claude/hooks/hooks.json is missing"
   else
-    for script in $(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/hooks/[A-Za-z0-9_.-]+' claude/hooks/hooks.json | sort -u); do
-      [ -f "claude/hooks/${script##*/}" ] || fail "claude/hooks/hooks.json registers $script but claude/hooks/${script##*/} does not exist"
+    for script in $(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/(core/)?hooks/[A-Za-z0-9_.-]+' claude/hooks/hooks.json | sort -u); do
+      [ -f "claude/${script#\$\{CLAUDE_PLUGIN_ROOT\}/}" ] || fail "claude/hooks/hooks.json registers $script but claude/${script#\$\{CLAUDE_PLUGIN_ROOT\}/} does not exist"
     done
     grep -q 'lore-orient.sh' claude/hooks/hooks.json || fail "claude/hooks/hooks.json does not register lore-orient.sh"
     grep -q 'lore-checkpoint.sh' claude/hooks/hooks.json || fail "claude/hooks/hooks.json does not register lore-checkpoint.sh"
@@ -595,7 +606,7 @@ check_state_dir_literal() {
     done <<EOF2
 $hit
 EOF2
-  done < <(find claude/hooks -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' \) 2>/dev/null | sort)
+  done < <(find claude/hooks claude/core/hooks -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' \) 2>/dev/null | sort)
   [ "$VIOLATIONS" -eq "$before" ] && ok "no vault-side script spells the state directory"
 }
 
@@ -608,7 +619,7 @@ check_single_committer() {
   allow="$(printf '%s\n' $COMMITTER_ALLOWLIST)"
   while IFS= read -r f; do
     base="${f##*/}"
-    case "$base" in lore|squad-common.sh) continue ;; esac
+    case "$base" in lore|lore-core|squad-common.sh) continue ;; esac
     printf '%s\n' "$allow" | grep -qxF "$base" && continue
     hit="$(grep -nE 'squad_vault_commit|(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]-][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -vF 'lint:committer-ok')"
     [ -n "$hit" ] && while IFS= read -r line; do
@@ -616,8 +627,8 @@ check_single_committer() {
     done <<EOF2
 $hit
 EOF2
-  done < <(find claude/hooks -maxdepth 1 -type f 2>/dev/null | sort)
-  [ "$VIOLATIONS" -eq "$before" ] && ok "only claude/hooks/lore commits to the vault"
+  done < <(find claude/hooks claude/core/hooks claude/modules -type f 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "only claude/hooks/lore and claude/core/hooks/lore-core commit to the vault"
 }
 
 check_seed_uses_lore_map() {
@@ -641,6 +652,71 @@ check_chisel_categories() {
   [ "$VIOLATIONS" -eq "$before" ] && ok "chisel refers to reader.md for the categories"
 }
 
+# ---------------------------------------------------------------------
+# Check 16: module boundary (ADR-0006). Files under claude/modules/readiness/
+# reference only claude/core/ and the module's own directory.
+# ---------------------------------------------------------------------
+MODULE_DIRS="claude/modules/readiness"
+
+# normpath <path>: collapse . and .. segments (the path is relative to the repo root).
+normpath() {
+  printf '%s\n' "$1" | awk -F/ '{
+    n = 0
+    for (i = 1; i <= NF; i++) {
+      if ($i == "" || $i == ".") continue
+      if ($i == "..") { if (n > 0) n--; else out[++n] = ".."; continue }
+      out[++n] = $i
+    }
+    r = ""; for (i = 1; i <= n; i++) r = r (i > 1 ? "/" : "") out[i]
+    print r }'
+}
+
+check_module_boundary() {
+  local before="$VIOLATIONS" mod f dir ref rel target
+  section "16. module boundary"
+  for mod in $MODULE_DIRS; do
+    [ -d "$mod" ] || continue
+    while IFS= read -r f; do
+      grep -qI . "$f" 2>/dev/null || continue
+      dir="${f%/*}"
+      # ${CLAUDE_PLUGIN_ROOT}/<path>: relative to claude/.
+      for ref in $(grep -oE '\$\{?CLAUDE_PLUGIN_ROOT\}?/[A-Za-z0-9_][A-Za-z0-9_./-]*' "$f" | sort -u); do
+        target="claude/${ref#*CLAUDE_PLUGIN_ROOT*/}"
+        case "$target/" in claude/core/*|"$mod"/*) ;; *) fail "$f references $ref, outside claude/core/ and $mod/" ;; esac
+      done
+      # claude/<path> (repo path), not part of a longer path or a dot-directory.
+      for ref in $(grep -oE '(^|[^A-Za-z0-9_.~/$-])claude/[A-Za-z0-9_][A-Za-z0-9_./-]*' "$f" | sed -E 's/^[^c]*//' | sort -u); do
+        target="${ref%/}"
+        case "$target/" in claude/core/*|"$mod"/*) ;; *) fail "$f references $ref, outside claude/core/ and $mod/" ;; esac
+      done
+      # ../ references, resolved from the file's directory.
+      for ref in $(grep -oE '(\.\./)+[A-Za-z0-9_][A-Za-z0-9_./-]*' "$f" | sort -u); do
+        target="$(normpath "$dir/$ref")"
+        case "$target/" in claude/core/*|"$mod"/*) ;; *) fail "$f references $ref ($target), outside claude/core/ and $mod/" ;; esac
+      done
+    done < <(find "$mod" -type f 2>/dev/null | sort)
+  done
+  [ "$VIOLATIONS" -eq "$before" ] && ok "modules reference only claude/core/ and themselves"
+}
+
+# ---------------------------------------------------------------------
+# Check 17: no ~/.claude/hooks or $HOME/.claude/hooks outside *.md.
+# ---------------------------------------------------------------------
+check_no_home_hooks() {
+  local before="$VIOLATIONS" f hit line
+  section "17. no ~/.claude/hooks reference"
+  while IFS= read -r f; do
+    [ "$f" = scripts/squad-lint.sh ] && continue
+    hit="$(grep -nE '(~|\$HOME|\$\{HOME\})/\.claude/hooks' "$f" 2>/dev/null | grep -vF 'lint:claude-hooks-ok')"
+    [ -n "$hit" ] && while IFS= read -r line; do
+      fail "$f:${line%%:*}: references ~/.claude/hooks; use the plugin root (\${CLAUDE_PLUGIN_ROOT}/core/hooks/) or the script's own directory"
+    done <<EOF2
+$hit
+EOF2
+  done < <(find claude scripts .github/workflows -type f ! -name '*.md' 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no script references ~/.claude/hooks"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -656,6 +732,8 @@ check_state_dir_literal
 check_single_committer
 check_seed_uses_lore_map
 check_chisel_categories
+check_module_boundary
+check_no_home_hooks
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

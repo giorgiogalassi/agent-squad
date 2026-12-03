@@ -51,7 +51,7 @@ squad_resolve || squad_fail 20 "path resolution failed"
 V="$VAULT_PATH"; PROJ="${DISPLAY_NAME:-$(basename "$PROJECT_ROOT")}"
 # No project (#441): exit 10, never a usage error from a writer further down.
 [ -n "$PROJ" ] || squad_fail 10 "no project mapped for ${PROJECT_ROOT:-$PWD}; run /seed or /lore start"
-LORE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lore"
+LORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../hooks" && pwd)/lore"
 REL_DIR="projects/$PROJ/$(squad_state_name "$V")"
 
 # W: where working state lives (squad_vault_wroot). A PR-mode vault: this project's

@@ -30,7 +30,7 @@
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=squad-common.sh
-. "$HOOK_DIR/squad-common.sh"
+. "$HOOK_DIR/../core/hooks/squad-common.sh"
 
 VAULT=""; NAME=""; ROOT=""; CTX=""
 while [ $# -gt 0 ]; do

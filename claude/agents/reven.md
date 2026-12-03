@@ -22,7 +22,7 @@ the branch against its base (see below).
 
 ## On start
 
-**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the project root from
+**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the project root from
 `git rev-parse --show-toplevel` (breaks in worktrees; see
 PATH_RESOLUTION.md). Git and source files use CWD.
 
@@ -408,7 +408,7 @@ without one, omit the section. Compare the change with the plan through the
 shared script, never by reading imports yourself:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/hooks/squad-graph.py check --plan <SQUAD_DIR>/forge/planned-graph.json --base <base ref from the Gather step> --head <branch ref> --out <scratch file outside the repo>
+python3 ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-graph.py check --plan <SQUAD_DIR>/forge/planned-graph.json --base <base ref from the Gather step> --head <branch ref> --out <scratch file outside the repo>
 ```
 
 Read `OUTCOME`, `DRIFT_COUNT`, `DRIFT_UNITS`, `DRIFT_DEPENDENCIES`,

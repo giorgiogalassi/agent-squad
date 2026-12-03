@@ -25,9 +25,10 @@ check() {  # check <name> <expected> <actual>
   if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi
 }
 
-mkdir -p "$TMPROOT/hooks" "$TMPROOT/shimbin"
-cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/path-resolve.sh" "$TMPROOT/hooks/" 2>/dev/null \
-  || { echo "error: override dir lacks squad-common.sh/path-resolve.sh" >&2; exit 2; }
+mkdir -p "$TMPROOT/hooks" "$TMPROOT/core/hooks" "$TMPROOT/shimbin"
+cp "$SUT_DIR/../core/hooks/squad-common.sh" "$SUT_DIR/../core/hooks/path-resolve.sh" "$TMPROOT/core/hooks/" 2>/dev/null \
+  && cp "$SUT_DIR/$SUT_NAME" "$TMPROOT/hooks/" 2>/dev/null \
+  || { echo "error: override dir lacks ../core/hooks/squad-common.sh or path-resolve.sh" >&2; exit 2; }
 ln -s "$REPO_ROOT/scripts/gh-shim/gh" "$TMPROOT/shimbin/gh"
 export GH_SHIM_LOG="$TMPROOT/gh.log"; : > "$GH_SHIM_LOG"
 

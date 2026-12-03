@@ -16,7 +16,7 @@ code — Cody does.
 
 ## On start
 
-**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
+**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
 All `.squad/` paths below mean `$SQUAD_STATE_DIR` (`<SQUAD_VAULT_PATH>/projects/<display-name>/<state_dir>/`; `STATE_DIR` from path-resolve.sh),
 except `architecture.md`, `scout-cache.md`, `forge/` and `prd/`, which live
 under `SQUAD_DIR` (vault by default, `<SQUAD_PROJECT_ROOT>/.squad` when the
@@ -29,7 +29,7 @@ root from `git rev-parse --show-toplevel` — it breaks inside worktrees
 **Read root.** The session's `SQUAD_DIR` predates any session worktree made since
 (by Seed or an earlier skill): take `SQUAD_DIR` for the existence check and every read
 (`architecture.md`, `scout-cache.md`, `forge/`) from
-`bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore root --read` (never creates anything).
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root --read` (never creates anything).
 
 **Scope boundaries.** Never promote anything to global config unless the
 user explicitly asks. Never create `.squad/` state in the workspace except
@@ -135,7 +135,7 @@ these lines only.
 **Readiness gate:** an entry carrying the line `Blocked: readiness` (Chisel
 wrote it because the reader left blockers open; LABEL_STATE_MACHINE row L10) is
 excluded from the batch, the detached counterpart of the connected blocked gate.
-Run `squad-readiness.sh gate --batch <batch file> [--named <ID>,...]` (every
+Run `${CLAUDE_PLUGIN_ROOT}/core/hooks/readiness-gate.sh gate --batch <batch file> [--named <ID>,...]` (every
 explicitly named ID goes in `--named`) and read `SKIPPED_IDS`,
 `SKIPPED_DEPENDENT_IDS` and `SKIP_LINE`. Two rules:
 - Dependents, transitively through first-line `Blocked by: [ID]`, of a skipped
@@ -260,13 +260,13 @@ it. `log` is an event the fold applies. Reads use the same current copy.
 `append` takes the line with or without its `[<ID>] ` prefix; it is never doubled.
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh append --issue <ID> --line "<text>"
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh log --source ralph --line "<text>"
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-write --from <file>
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh run-status --value <Status>
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-progress.sh where --file progress|log|run
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh append --issue <ID> --line "<text>"
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source ralph --line "<text>"
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-write --from <file>
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-status --value <Status>
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh where --file progress|log|run
 ```
 
 `run-write --from` takes the whole file (write it to a `mktemp` file first).
@@ -325,7 +325,7 @@ git -C <wd> status --porcelain
 
 **Detached only, before spawning:** run
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh claim --issue <KEY> --handoff <handoff path>
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh claim --issue <KEY> --handoff <handoff path>
 ```
 Read `OUTCOME` and `HANDOFF_LINE`. Act on the exit code:
 
@@ -415,7 +415,7 @@ the issue is `exempt`/`skipped` in Test specs. Then:
 - **Committed and PR opened:** connected: nothing further — Cody already
   swapped `in_progress` → `in_review` (from `state_labels`) when it
   opened the PR; do not duplicate. Detached: run
-  `bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh review --issue <KEY> --handoff <handoff path>`
+  `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh review --issue <KEY> --handoff <handoff path>`
   per issue on the branch (exit 0 continue; 10 and 20 note the stderr
   reason with `squad-progress.sh append` and continue). `squad-progress.sh append`:
   `[ID] resolved. PR: #N (base: <base>) (or Branch: <branch> (base: <base>)
@@ -445,7 +445,7 @@ After each issue that classified as success, record what it did to the
 project's structure. This never fails the issue and never fails the batch:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/hooks/squad-graph.py event --base <base ref of the issue's branch> --head <branch> --issue <n> [--plan <SQUAD_DIR>/forge/planned-graph.json]
+python3 ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-graph.py event --base <base ref of the issue's branch> --head <branch> --issue <n> [--plan <SQUAD_DIR>/forge/planned-graph.json]
 ```
 
 Pass `--plan` only when that file exists. The script builds the diff itself
@@ -469,11 +469,11 @@ After 3 attempts (stalls + retryable failures share the counter):
 
 - Run, connected:
   ```bash
-  bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh escalate --issue <n> --reason "<last error>"
+  bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh escalate --issue <n> --reason "<last error>"
   ```
   Detached (adds the handoff path):
   ```bash
-  bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh escalate --issue <n> --reason "<last error>" --handoff <handoff path>
+  bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh escalate --issue <n> --reason "<last error>" --handoff <handoff path>
   ```
   Read `OUTCOME` and `CHANGED`. Act on the exit code:
 
@@ -671,11 +671,11 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
    still open, then apply the label (also
    after a second `INCOMPLETE`), connected:
    ```bash
-   bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh needs-review --issue <n>
+   bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh needs-review --issue <n>
    ```
    Detached (adds the handoff path):
    ```bash
-   bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-labels.sh needs-review --issue <n> --handoff <handoff path>
+   bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh needs-review --issue <n> --handoff <handoff path>
    ```
    Read `OUTCOME` and `CHANGED`. Act on the exit code:
 

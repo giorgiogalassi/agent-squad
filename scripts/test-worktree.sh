@@ -40,8 +40,8 @@ if [ ! -f "$WT" ]; then
 fi
 WT="$(cd "$(dirname "$WT")" && pwd)/$(basename "$WT")"
 WT_DIR="$(dirname "$WT")"
-if [ ! -f "$WT_DIR/path-resolve.sh" ]; then
-  echo "error: $WT_DIR has no path-resolve.sh sibling (worktree.sh requires one)" >&2
+if [ ! -f "$WT_DIR/../core/hooks/path-resolve.sh" ]; then
+  echo "error: $WT_DIR has no ../core/hooks/path-resolve.sh (worktree.sh requires one)" >&2
   exit 2
 fi
 

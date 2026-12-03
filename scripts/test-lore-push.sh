@@ -16,7 +16,9 @@ for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"
 unset SECOND_BRAIN_PATH
 export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@t
 HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS" "$TMPROOT/bin"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-checkpoint.sh,lore-orient.sh,path-resolve.sh,squad-common.sh,squad-progress.sh,squad-incidents.sh,vault-check.sh,worktree.sh,squad-session.sh} "$HOOKS/" 2>/dev/null
+mkdir -p "$HOOKS/" "$HOOKS/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{lore,lore-checkpoint.sh,lore-orient.sh,squad-incidents.sh,vault-check.sh,worktree.sh,squad-session.sh} "$HOOKS/" 2>/dev/null
+cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,squad-progress.sh,lore-core} "$HOOKS/../core/hooks" 2>/dev/null
 LORE="$HOOKS/lore"
 cat > "$TMPROOT/bin/gh" <<'EOP'
 #!/usr/bin/env bash
@@ -129,11 +131,11 @@ check "no origin off default: exit 10" 10 "$rc"; check "no origin off default: n
 # 7. push_pending skips what finish skips: a lore branch with no session worktree
 mkvault g '"vault_main":"pr"'; V="$TMPROOT/g"
 git -C "$V" branch lore/orphan-2026-01-01; git -C "$V" checkout -q lore/orphan-2026-01-01; echo z > "$V/z"; git -C "$V" add z; git -C "$V" commit -qm z; git -C "$V" checkout -q main
-( . "$HOOKS/squad-common.sh"; squad_vault_push_pending "$V" ); check "pending: worktree-less lore branch is not pending" 1 "$?"
+( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_push_pending "$V" ); check "pending: worktree-less lore branch is not pending" 1 "$?"
 
 # 8. No project resolves (#445): the push is vault-wide, so a pending lore/* branch is
 # still pushed (stub lore records the call) and a failed last push is still shown.
-SHOOKS="$TMPROOT/stub-hooks"; mkdir -p "$SHOOKS"; cp "$HOOKS"/* "$SHOOKS/"
+SHOOKS="$TMPROOT/stub/hooks"; mkdir -p "$SHOOKS" "$TMPROOT/stub/core/hooks"; cp "$HOOKS"/* "$SHOOKS/"; cp "$HOOKS"/../core/hooks/* "$TMPROOT/stub/core/hooks/"
 printf '#!/bin/sh\necho "$@" >> "$STUB_LOG"\n' > "$SHOOKS/lore"; chmod +x "$SHOOKS/lore"
 export STUB_LOG="$TMPROOT/stub.log"
 UNM="$TMPROOT/unmapped"; mkdir -p "$UNM"; git init -q -b main "$UNM"; echo x > "$UNM/f"; git -C "$UNM" add -A; git -C "$UNM" commit -qm init
@@ -168,9 +170,9 @@ check "no pending: orient prints nothing" "{}" "$o"
 wtn() { git -C "$1" worktree list | wc -l | tr -d ' '; }
 lbr() { git -C "$1" branch --list 'lore/*' | wc -l | tr -d ' '; }
 mkvault j '"vault_main":"pr"'; V="$TMPROOT/j"
-( . "$HOOKS/squad-common.sh"; squad_vault_wt "$V" "" ) >/dev/null 2>&1; check "wt: empty project refused (10)" 10 "$?"
-( . "$HOOKS/squad-common.sh"; squad_vault_wroot "$V" "" ) >/dev/null 2>&1; check "wroot: empty project refused (10)" 10 "$?"
-( . "$HOOKS/squad-common.sh"; squad_vault_wt_existing "$V" "" ) >/dev/null 2>&1; check "wt_existing: empty project: none" 1 "$?"
+( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_wt "$V" "" ) >/dev/null 2>&1; check "wt: empty project refused (10)" 10 "$?"
+( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_wroot "$V" "" ) >/dev/null 2>&1; check "wroot: empty project refused (10)" 10 "$?"
+( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_wt_existing "$V" "" ) >/dev/null 2>&1; check "wt_existing: empty project: none" 1 "$?"
 echo n >> "$V/projects/proj/decisions.md"
 out="$(env -u DISPLAY_NAME SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --message m --paths projects/proj/decisions.md 2>&1)"; rc=$?
 check "commit without project: exit 10" 10 "$rc"

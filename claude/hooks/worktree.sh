@@ -121,7 +121,7 @@ esac
 # --- resolve PROJECT_ROOT via path-resolve.sh (never git rev-parse --show-toplevel) ---
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PATH_RESOLVE="$SCRIPT_DIR/path-resolve.sh"
+PATH_RESOLVE="$SCRIPT_DIR/../core/hooks/path-resolve.sh"
 
 if [ ! -f "$PATH_RESOLVE" ]; then
   echo "error: path-resolve.sh not found next to worktree.sh (expected $PATH_RESOLVE)" >&2

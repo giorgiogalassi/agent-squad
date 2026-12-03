@@ -38,7 +38,7 @@ TRANSCRIPT="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/nu
 [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] || exit 0
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-RESOLVED="$(bash "$HOOK_DIR/path-resolve.sh" 2>/dev/null)" || exit 0
+RESOLVED="$(bash "$HOOK_DIR/../core/hooks/path-resolve.sh" 2>/dev/null)" || exit 0
 NAME="$(printf '%s\n' "$RESOLVED" | sed -n 's/^DISPLAY_NAME=//p')"
 [ -n "$NAME" ] || exit 0   # not a vault-mapped project
 command -v claude >/dev/null 2>&1 || exit 0

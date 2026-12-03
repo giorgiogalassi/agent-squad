@@ -19,7 +19,7 @@
 
 SQUAD_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=squad-common.sh
-. "$SQUAD_HOOKS_DIR/squad-common.sh"
+. "$SQUAD_HOOKS_DIR/../core/hooks/squad-common.sh"
 
 TAB="$(printf '\t')"
 

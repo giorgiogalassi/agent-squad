@@ -16,7 +16,9 @@ has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1 (missing [$2] in [$3])" ;; es
 command -v jq >/dev/null 2>&1 || { echo "skip - jq missing"; exit 0; }
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
-cp "$REPO_ROOT"/claude/hooks/{lore-nudge.sh,path-resolve.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/lore-nudge.sh "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/path-resolve.sh "$TMPROOT/hooks/../core/hooks"
 HOOK="$TMPROOT/hooks/lore-nudge.sh"
 CALLS="$TMPROOT/claude-calls"
 cat > "$TMPROOT/fakebin/claude" <<EOF2

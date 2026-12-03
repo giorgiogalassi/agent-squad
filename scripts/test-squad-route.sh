@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tier-1 tests for claude/hooks/squad-route.sh. Plain bash 3.2; no bats, no jq.
+# Tier-1 tests for claude/core/hooks/squad-route.sh. Plain bash 3.2; no bats, no jq.
 # Usage: scripts/test-squad-route.sh
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SUT="$REPO_ROOT/claude/hooks/squad-route.sh"
+SUT="$REPO_ROOT/claude/core/hooks/squad-route.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-route
 PASS=0; FAIL=0

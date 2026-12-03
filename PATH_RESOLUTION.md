@@ -96,7 +96,7 @@ not attempt to resolve.
 
 ## The script
 
-`claude/hooks/path-resolve.sh` implements the algorithm above plus the
+`claude/core/hooks/path-resolve.sh` implements the algorithm above plus the
 `lore-config.json` lookup, and prints six lines to stdout:
 
 ```
@@ -202,7 +202,7 @@ Every skill and agent now carries one fallback line instead of a
 protocol block: use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`,
 `$SQUAD_DISPLAY_NAME`, `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE` (exported by
 `squad-env.sh`); if `$SQUAD_PROJECT_ROOT` is unset (headless `claude -p`,
-evals), run `${CLAUDE_PLUGIN_ROOT}/hooks/path-resolve.sh` and read its
+evals), run `${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and read its
 `KEY=value` lines (`VAULT_PATH`, `PROJECT_ROOT`, `DISPLAY_NAME`,
 `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`; parse by key, not position). `squad-lint.sh`
 forbids the full block and requires the fallback.
@@ -253,7 +253,7 @@ Grep for `path-resolve.sh` to verify:
 - `claude/skills/{forge,archy,chisel,ralph,seed}/SKILL.md`
 - `claude/agents/{cody,reven,lore}.md`
 - `claude/hooks/lore-orient.sh`
-- `claude/hooks/path-resolve.sh` — the actual implementation; everything
+- `claude/core/hooks/path-resolve.sh` — the actual implementation; everything
   else calls it.
 
 ## No project (#441)

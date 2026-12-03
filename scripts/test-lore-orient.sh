@@ -18,7 +18,8 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 
 # Hooks dir copy with path-resolve.sh alongside, as installed.
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq"
-cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/path-resolve.sh" "$REPO_ROOT/claude/hooks/worktree.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks/"
+cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/worktree.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
 mkdir -p "$TMPROOT/skills/seed"   # the squad skills ship beside the hooks, as installed
 export SQUAD_SESSION_DIR="$TMPROOT/session-state"
 # PATH without jq: symlink the tools the hook needs, minus jq.
@@ -36,13 +37,13 @@ mkdir -p "$F_VAULT/projects/fixture"
 printf '# Status\nquote " backslash \\ tab\tend\n' > "$F_VAULT/projects/fixture/status.md"
 # Without jq the real path-resolve.sh cannot read the mapping, so the full
 # output is only reachable via a stub that supplies it; this exercises the printf branch.
-mkdir -p "$TMPROOT/hooks-nojq"
-cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks-nojq/"
-cat > "$TMPROOT/hooks-nojq/path-resolve.sh" <<EOP
+mkdir -p "$TMPROOT/nj/hooks" "$TMPROOT/nj/core/hooks"
+cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$TMPROOT/nj/hooks/"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/nj/core/hooks/"
+cat > "$TMPROOT/nj/core/hooks/path-resolve.sh" <<EOP
 #!/usr/bin/env bash
 echo "VAULT_PATH=$F_VAULT"; echo "PROJECT_ROOT=$F_PROJECT"; echo "DISPLAY_NAME=fixture"; echo "SQUAD_DIR=$F_VAULT/projects/fixture/.squad"
 EOP
-chmod +x "$TMPROOT/hooks-nojq/path-resolve.sh"
+chmod +x "$TMPROOT/nj/core/hooks/path-resolve.sh"
 
 CHECK='.hookSpecificOutput.hookEventName == "SessionStart"
   and (.hookSpecificOutput.additionalContext | length > 0)
@@ -56,7 +57,7 @@ check_shape() {  # check_shape <label> <json>
 
 j="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
 check_shape "jq" "$j"
-n="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" PATH="$TMPROOT/nojq" bash "$TMPROOT/hooks-nojq/lore-orient.sh" 2>/dev/null)"
+n="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" PATH="$TMPROOT/nojq" bash "$TMPROOT/nj/hooks/lore-orient.sh" 2>/dev/null)"
 check_shape "no-jq" "$n"
 
 # msg-only path (no vault): systemMessage only, both branches.
@@ -68,7 +69,7 @@ for mode in jq nojq; do
 done
 
 # Incidents line (#244). Repo copies of squad-incidents.sh sit next to the hook.
-cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks/"
+cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$TMPROOT/hooks/"; mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
 INC="$TMPROOT/hooks/squad-incidents.sh"
 run_orient() {  # run_orient <store> [hooks-dir]
   (cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$1" SECOND_BRAIN_PATH="$F_VAULT" bash "${2:-$TMPROOT/hooks}/lore-orient.sh" 2>/dev/null)
@@ -98,7 +99,7 @@ base="$(run_orient "$TMPROOT/absent.tsv")"
 printf '%s' "$base" | "$JQ" -e "$CHECK" >/dev/null 2>&1 && ok "incidents: missing store valid JSON" || bad "incidents: missing store: $base"
 printf '%s' "$base" | grep -q 'recurring squad incidents' && bad "incidents: missing store has line" || ok "incidents: missing store, no line"
 # Missing script: hooks dir without squad-incidents.sh, recurring store present.
-o="$(run_orient "$S2" "$TMPROOT/hooks-nojq")"
+o="$(run_orient "$S2" "$TMPROOT/nj/hooks")"
 printf '%s' "$o" | grep -q 'recurring squad incidents' && bad "incidents: missing script has line" || ok "incidents: missing script, no line"
 
 # Dirty open worktrees (#296): listed with branch and file count; clean ones are not.
@@ -279,7 +280,7 @@ case "$(ctx "$o")" in *OTHERMARK*) bad "fallback borrowed a local-mapped project
 rm -f "$LV/lore-config.local.json"
 
 # Inline fallback (no path-resolve.sh alongside) reads the local config first.
-mkdir -p "$TMPROOT/hooks-inline"; cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/squad-common.sh" "$TMPROOT/hooks-inline/"
+mkdir -p "$TMPROOT/hooks-inline"; cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$TMPROOT/hooks-inline/"; mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
 printf '{"projects":{"%s":"app"}}\n' "$LP" > "$LV/lore-config.json"
 printf '{"projects":{"%s":"clientx"}}\n' "$LP" > "$LV/lore-config.local.json"
 o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks-inline/lore-orient.sh" 2>/dev/null)"
@@ -305,7 +306,7 @@ case "$(ctx "$o")" in *"Vault checkout is on lore/other-2026-11-03, not main: va
 FV="$TMPROOT/fvault"; mkdir -p "$FV/projects/fixture"; git init -q "$FV"
 printf -- '---\ntitle: s\n---\n# Status\n\n## Last checkpoint\n[2026-01-01 10:00] [agent-squad] FIRSTPARTY-cp\n\n## Context refs\n' > "$FV/projects/fixture/status.md"
 printf '{"projects":{"%s":"fixture"}}\n' "$F_PROJECT" > "$FV/lore-config.json"
-FH="$TMPROOT/fhooks"; mkdir -p "$FH"; cp "$REPO_ROOT"/claude/hooks/* "$FH/" 2>/dev/null
+FH="$TMPROOT/fhooks"; mkdir -p "$FH"; cp "$REPO_ROOT"/claude/hooks/* "$FH/" 2>/dev/null; mkdir -p "$FH/../core/hooks"; cp "$REPO_ROOT"/claude/core/hooks/* "$FH/../core/hooks/" 2>/dev/null
 forient() { ( cd "$F_PROJECT" && SQUAD_PROJECT_ROOT= SQUAD_VAULT_PATH= SECOND_BRAIN_PATH="$FV" bash "$FH/lore-orient.sh" 2>/dev/null ); }
 o="$(forient)"; c="$(ctx "$o")"
 case "$c" in *"Other sources"*) bad "no third-party events: no Other sources block" ;; *) ok "no third-party events: no Other sources block" ;; esac
