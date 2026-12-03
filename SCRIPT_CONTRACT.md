@@ -182,6 +182,28 @@ code through. The tracker writes a temp file; the dispatcher validates it with
   with gh's own login; not found = gh stderr contains `Could not resolve`. Links
   (`parent`, `blocked_by`, `blocking`) and sub-issues come from `gh api`; a failed
   lookup gives `[]` and no error. The key must be an issue number (else exit 2).
+- Jira tracker (`trackers/jira/read-ticket.sh`, `adf.py`): curl against REST API v3,
+  GET only, site from `jira.site` (a bare host gets `https://`), custom fields from
+  `jira.custom_fields` (field id to name). The key must look like `PROJ-12` (else
+  exit 2). Credentials: `JIRA_EMAIL` and `JIRA_API_TOKEN`; if only the token is
+  missing, the macOS keychain item `squad-jira` for the account `JIRA_EMAIL` (the
+  email is always needed). The credential goes to curl on stdin, never on argv.
+  Reasons on exit 20: `no-credentials`, `no-site`, `bad-site`, `unauthorized`
+  (401), `forbidden` (403), `rate-limited` (429 after one retry), `server-error`
+  (5xx), `http-error` (other 4xx), `network`, `bad-response`, `map-failed`,
+  `curl-missing`, `jq-missing`, `python3-missing`, `write-failed`. HTTP 404 exits 10
+  (`not-found`). A 429 waits `Retry-After` seconds (at most 30; not a number, such
+  as a date, waits 5) and retries once. Comments come from
+  `GET .../issue/<key>/comment?startAt=<n>`, all pages. Mapping: `title` = summary,
+  `status` = status name, `fields.<name>` = the custom field as text (arrays joined
+  by `, `, objects by `value` or `name`, null gives `""`), `author_role` by account id
+  (reporter, assignee, else other), `links.type` = the outward name (outward link)
+  or the inward name (inward link), `source` = `jira` and `<site>/browse/<key>`.
+  ADF to text: blocks (paragraph, heading, codeBlock, other containers) are joined
+  by a blank line; `- ` and `1. `, `2. ` list items, nested lists indented by two
+  spaces; codeBlock fenced with three backticks and the language; hardBreak is a
+  newline; mention is its display text. `SQUAD_JIRA_SLEEP` replaces `sleep` (tests).
+  Tests: `scripts/test-read-ticket-jira.sh` with `scripts/curl-shim/`.
 - No credential value is ever written under `.squad/` or the vault.
 
 ## Contract schemas v0

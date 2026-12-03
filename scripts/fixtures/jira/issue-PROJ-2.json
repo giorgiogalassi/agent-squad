@@ -1,0 +1,12 @@
+{"key":"PROJ-2","fields":{"summary":"Rich text","status":{"name":"To Do"},"labels":[],"reporter":{"accountId":"acc-rep"},"assignee":null,
+"description":{"type":"doc","version":1,"content":[
+ {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Goal"}]},
+ {"type":"paragraph","content":[{"type":"text","text":"Ping "},{"type":"mention","attrs":{"id":"acc-x","text":"@Alice"}},{"type":"text","text":" please"},{"type":"hardBreak"},{"type":"text","text":"next line"}]},
+ {"type":"orderedList","content":[
+  {"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"step one"}]}]},
+  {"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"step two"}]},
+    {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"nested"}]}]}]}]}]},
+ {"type":"codeBlock","attrs":{"language":"bash"},"content":[{"type":"text","text":"echo one\necho two"}]},
+ {"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"quoted text"}]}]},
+ {"type":"paragraph","content":[{"type":"text","text":"Last."}]}]},
+"subtasks":[],"issuelinks":[]}}
