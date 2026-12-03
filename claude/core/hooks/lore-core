@@ -116,6 +116,11 @@ cmd_commit() {
   [ "${#paths[@]}" -gt 0 ] || squad_fail 2 "usage: lore commit [--vault <dir>] [--project <name>|--vault-level] [--message <msg>] --paths <p>..."
   if [ -z "$vault" ]; then
     squad_resolve || exit 20
+    # Repo mode (#532): the vault is not involved, nothing to commit.
+    if [ "${CONTEXT:-}" = repo ]; then
+      squad_emit OUTCOME unchanged; squad_emit CHANGED no; squad_emit REASON repo-mode
+      return 0
+    fi
     vault="$VAULT_PATH"
     [ -n "$proj" ] || proj="${DISPLAY_NAME:-}"
   fi
@@ -150,6 +155,17 @@ root_repo_sq() {
 }
 
 # cmd_root: see the header. Takes the vault lock around worktree creation.
+# repo_gitignore <project-root>: ensure a line `.squad/` (or `.squad`) exists in
+# <root>/.gitignore, creating the file when absent. Prints applied|unchanged.
+repo_gitignore() {
+  local gi="$1/.gitignore"
+  if [ -f "$gi" ] && grep -qxE '\.squad/?' "$gi"; then echo unchanged; return 0; fi
+  # Keep a file without a trailing newline well-formed.
+  if [ -s "$gi" ] && [ -n "$(tail -c 1 "$gi")" ]; then printf '\n' >> "$gi"; fi
+  printf '.squad/\n' >> "$gi" || return 1
+  echo applied
+}
+
 cmd_root() {
   local vault="" proj="" vlevel=0 root rc existed=0 sq="" gitdir name rd=0 wt
   while [ $# -gt 0 ]; do
@@ -163,6 +179,15 @@ cmd_root() {
   done
   if [ -z "$vault" ]; then
     squad_resolve || exit 20
+    # Repo mode (#532): everything lives under <project>/.squad; the vault is not used.
+    if [ "${CONTEXT:-}" = repo ]; then
+      local gi=unchanged
+      [ "$rd" = 1 ] || gi="$(repo_gitignore "$PROJECT_ROOT")" || squad_fail 20 "cannot update $PROJECT_ROOT/.gitignore"
+      squad_emit OUTCOME "$gi"; squad_emit CHANGED "$([ "$gi" = applied ] && echo yes || echo no)"
+      squad_emit ROOT "$PROJECT_ROOT"; squad_emit PROJECT_DIR "$SQUAD_DIR"
+      squad_emit SQUAD_DIR "$SQUAD_DIR"; squad_emit STATE_DIR "$STATE_DIR"
+      return 0
+    fi
     vault="$VAULT_PATH"
     [ -n "$proj" ] || proj="${DISPLAY_NAME:-}"
     # `context: repo`: SQUAD_DIR stays in the repo, whatever the root.

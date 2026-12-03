@@ -15,7 +15,9 @@
 # chisel-config.json (state_labels.{in_progress,in_review,blocked} required,
 # review_label absent/"none" = not configured), parsed with grep/sed. A
 # missing/unreadable config or missing state label is a hard failure (20);
-# there are no built-in defaults. The issue's current labels are read with
+# there are no built-in defaults. Repo mode (CONTEXT=repo, #532) instead reads
+# state_labels from <project>/.squad/config.json with defaults in-progress /
+# in-review / blocked (jq), and has no review_label. The issue's current labels are read with
 # `gh issue view --json labels`.
 # Two-step verbs are re-runnable after a partial failure:
 #   review    swap edit, then remove review_label; a re-run that finds
@@ -91,6 +93,16 @@ if [ "$TRACKER_MODE" != connected ]; then
 fi
 
 # --- connected: label names from config -------------------------------------
+if [ "${CONTEXT:-}" = repo ]; then
+  # Repo mode (#532): state_labels from <project>/.squad/config.json, each key
+  # defaulting to in-progress / in-review / blocked; no review label.
+  CFG="$SQUAD_DIR/config.json"
+  [ -f "$CFG" ] && [ -r "$CFG" ] || squad_fail_incident squad-labels 20 "config.json missing or unreadable: $CFG"
+  sl() { jq -r --arg d "$2" "((.state_labels.$1 // \"\") | if type == \"string\" and . != \"\" then . else \$d end)" "$CFG" 2>/dev/null; }
+  L_IP="$(sl in_progress in-progress)"; L_IR="$(sl in_review in-review)"; L_BL="$(sl blocked blocked)"
+  [ -n "$L_IP" ] && [ -n "$L_IR" ] && [ -n "$L_BL" ] || squad_fail_incident squad-labels 20 "cannot read state_labels in $CFG"
+  L_RV=none
+else
 CFG="$STATE_DIR/chisel-config.json"
 [ -f "$CFG" ] && [ -r "$CFG" ] || squad_fail_incident squad-labels 20 "chisel-config.json missing or unreadable: $CFG"
 # cfgval <key>: first string value of "<key>" in the config (keys are unique).
@@ -100,6 +112,7 @@ L_RV="$(cfgval review_label)"; [ -n "$L_RV" ] || L_RV=none
 [ -n "$L_IP" ] || squad_fail_incident squad-labels 20 "chisel.state_labels.in_progress missing in $CFG"
 [ -n "$L_IR" ] || squad_fail_incident squad-labels 20 "chisel.state_labels.in_review missing in $CFG"
 [ -n "$L_BL" ] || squad_fail_incident squad-labels 20 "chisel.state_labels.blocked missing in $CFG"
+fi
 
 # One repo lookup per call (read-only).
 REPO_JSON="$(gh repo view --json nameWithOwner)" || squad_fail_incident squad-labels 20 "gh repo view failed"
