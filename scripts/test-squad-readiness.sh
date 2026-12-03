@@ -174,5 +174,53 @@ check "L10 gate dependents: --named SQ-4 keeps SQ-4, SQ-3 still skipped, SQ-5 ke
 bash "$G" gate >/dev/null 2>&1; check "gate without --batch: exit 2" "2" "$?"
 bash "$G" gate --batch "$TMP/none.md" >/dev/null 2>&1; check "gate unreadable batch: exit 20" "20" "$?"
 
+# --- #534: typed counts and the `result` verb ---
+SV="$REPO_ROOT/claude/core/hooks/squad-validate.py"
+cat > "$TMP/reader2.md" <<'EOS'
+## Issue T1
+
+### What this proposes
+Typed result.
+
+### Guessed
+- first guess
+  continued on a second line
+- second guess
+
+### Inferred from code
+- one inferred item
+
+### Blockers
+- none
+
+## Issue T2
+
+### Guessed
+- none
+
+### Blockers
+- Schema : no field for X
+  and more detail
+- plain blocker without a colon
+EOS
+printf '{"key":"T1","title":"t","description":"d","comments":[],"source":{"tracker":"a","url":"b"}}' > "$TMP/ticket.json"
+OUT="$(bash "$S" result --reader "$TMP/reader2.md" --key T1 --ticket "$TMP/ticket.json" --out "$TMP/r1.json" 2>/dev/null)"; RC=$?
+check "result T1: exit and counts" "0/2/1/0/written/yes" "$RC/$(key GUESSES)/$(key INFERRED)/$(key BLOCKERS)/$(key OUTCOME)/$(key CHANGED)"
+python3 "$SV" --schema readiness-result --file "$TMP/r1.json" >/dev/null; check "result T1: passes the validator" "0" "$?"
+check "result T1: verdict ready" "ready" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["verdict"])' "$TMP/r1.json")"
+check "result T1: ids and joined text" "G1:first guess continued on a second line:general|G2:second guess:general" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("|".join("%s:%s:%s"%(i["id"],i["text"],i["category"]) for i in d["guesses"]))' "$TMP/r1.json")"
+check "result T1: ticket key, empty patch and findings, no heading" "T1/[]/[]/yes" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("%s/%s/%s/%s"%(d["ticket_key"],d["patch"],d["ste_findings"],"yes" if d["rendered_markdown"].lstrip().startswith("### What") else "no"))' "$TMP/r1.json")"
+check "result T1: snapshot hash" "$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import squad_pylib as p; print(p.snapshot_sha256(sys.argv[2]))' "$REPO_ROOT/claude/core/hooks" "$TMP/ticket.json")" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["snapshot_sha256"])' "$TMP/r1.json")"
+OUT="$(bash "$S" result --reader "$TMP/reader2.md" --key T2 --ticket "$TMP/ticket.json" --out "$TMP/r2.json" 2>/dev/null)"; RC=$?
+check "result T2: counts" "0/0/0/2" "$RC/$(key GUESSES)/$(key INFERRED)/$(key BLOCKERS)"
+check "result T2: blocked, category lower-cased, general fallback" "blocked/B1:schema:no field for X and more detail|B2:general:plain blocker without a colon" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["verdict"]+"/"+"|".join("%s:%s:%s"%(i["id"],i["category"],i["text"]) for i in d["blockers"]))' "$TMP/r2.json")"
+python3 "$SV" --schema readiness-result --file "$TMP/r2.json" >/dev/null; check "result T2: passes the validator" "0" "$?"
+bash "$S" result --reader "$TMP/reader2.md" --key NOPE --ticket "$TMP/ticket.json" --out "$TMP/r3.json" >/dev/null 2>&1; check "result missing key: exit 10" "10" "$?"
+bash "$S" result --reader "$TMP/none.md" --key T1 --ticket "$TMP/ticket.json" --out "$TMP/r3.json" >/dev/null 2>&1; check "result unreadable reader: exit 20" "20" "$?"
+bash "$S" result --reader "$TMP/reader2.md" --key T1 --ticket "$TMP/ticket.json" --out "$TMP/nodir/r.json" >/dev/null 2>&1; check "result unwritable out: exit 20" "20" "$?"
+bash "$S" result --reader "$TMP/reader2.md" --key T1 --ticket "$TMP/ticket.json" >/dev/null 2>&1; check "result missing --out: exit 2" "2" "$?"
+mkbody tb; OUT="$(bash "$S" apply --body "$TMP/tb.md" --reader "$TMP/reader2.md" --key T1 --mode connected 2>/dev/null)"
+check "apply prints GUESSES and INFERRED" "2/1/0" "$(key GUESSES)/$(key INFERRED)/$(key BLOCKERS)"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
