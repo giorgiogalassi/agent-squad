@@ -151,6 +151,21 @@ squad_gh_write() {
   return 20
 }
 
+# squad_github_repo <config-file|-> : prints OWNER/NAME: github.repo from the config
+# file, else the origin remote of ${PROJECT_ROOT:-.}. Prints nothing when neither
+# gives one (the caller fails). Shared by the GitHub tracker scripts.
+squad_github_repo() {
+  local config="${1:--}" repo="" url
+  if [ "$config" != "-" ] && [ -f "$config" ]; then
+    repo="$(jq -r '(.github.repo // empty) | strings' "$config" 2>/dev/null)"
+  fi
+  if [ -z "$repo" ]; then
+    url="$(git -C "${PROJECT_ROOT:-.}" remote get-url origin 2>/dev/null)"
+    repo="$(printf '%s' "$url" | sed -n -E 's#^(https?://([^/@]*@)?|ssh://([^/@]*@)?|git@)[^/:]+[:/]+([^/]+/[^/]+)$#\4#p' | sed 's/\.git$//')"
+  fi
+  printf '%s' "$repo"
+}
+
 # squad_record_local <handoff> <line>: append <line> to <handoff> unless an
 # identical line is already present. Creates parent dirs.
 # Returns 0 if appended (changed), 1 if already present (unchanged),

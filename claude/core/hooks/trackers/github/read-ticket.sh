@@ -21,14 +21,7 @@ fail20() { squad_emit REASON "$1"; squad_fail 20 "$2"; }
 command -v gh >/dev/null 2>&1 || fail20 gh-missing "read-ticket: gh not found"
 command -v jq >/dev/null 2>&1 || fail20 jq-missing "read-ticket: jq not found"
 
-REPO=""
-if [ "$CONFIG" != "-" ] && [ -f "$CONFIG" ]; then
-  REPO="$(jq -r '(.github.repo // empty) | strings' "$CONFIG" 2>/dev/null)"
-fi
-if [ -z "$REPO" ]; then
-  URL="$(git -C "${PROJECT_ROOT:-.}" remote get-url origin 2>/dev/null)"
-  REPO="$(printf '%s' "$URL" | sed -n -E 's#^(https?://([^/@]*@)?|ssh://([^/@]*@)?|git@)[^/:]+[:/]+([^/]+/[^/]+)$#\4#p' | sed 's/\.git$//')"
-fi
+REPO="$(squad_github_repo "$CONFIG")"
 case "$REPO" in
   */*) ;;
   *) fail20 no-repo "read-ticket: no github.repo in config and no usable origin remote" ;;

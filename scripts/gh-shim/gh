@@ -19,6 +19,15 @@
 #                                          -> <dir>/sub-issues-<n>.json, else []
 #   gh api graphql (no "mutation" in argv) -> <dir>/graphql-<n>.json (n from a
 #                                             `n=<n>` argument), else {}
+# Write mode (apply tests, #539): with GH_SHIM_FIXTURES and GH_SHIM_WRITES=1,
+#   gh issue edit <n> [--title T] [--body-file F|--body B]
+#                     [--add-label L]... [--remove-label L]...
+#                                          -> logged, and applied to
+#                                             <dir>/issue-<n>.json in place (tests
+#                                             point the dir at a temp copy)
+#   GH_SHIM_EDIT_FAIL=body|label           -> that kind of edit fails (exit 1)
+#   GH_SHIM_EDIT_NOOP=1                    -> edits are logged but not applied
+# Without GH_SHIM_WRITES=1 every `issue edit` stays rejected.
 # GH_SHIM_AUTH=none makes those calls fail like a logged-out gh (exit 4).
 
 LOG="${GH_SHIM_LOG:-/dev/null}"
@@ -54,6 +63,37 @@ if [ -n "${GH_SHIM_FIXTURES:-}" ]; then
   fx_num=""   # first all-digit argument after the verb (issue view) or the path
   fx_path=""
   case "$cmd $sub" in
+    "issue edit")
+      [ "${GH_SHIM_WRITES:-}" = 1 ] || reject
+      fx_kind=label; fx_n=""; fx_title=""; fx_body=""; fx_has_body=0; fx_has_title=0; fx_add=""; fx_rm=""
+      set -- "${@:3}"
+      fx_n="$1"; shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --title) fx_has_title=1; fx_title="$2"; fx_kind=body; shift 2 ;;
+          --body-file) fx_has_body=1; fx_body="$(cat "$2")"; fx_kind=body; shift 2 ;;
+          --body) fx_has_body=1; fx_body="$2"; fx_kind=body; shift 2 ;;
+          --add-label) fx_add="$fx_add$2
+"; shift 2 ;;
+          --remove-label) fx_rm="$fx_rm$2
+"; shift 2 ;;
+          *) shift ;;
+        esac
+      done
+      accept
+      [ "${GH_SHIM_EDIT_FAIL:-}" = "$fx_kind" ] && { echo "gh-shim: edit failed" >&2; exit 1; }
+      [ "${GH_SHIM_EDIT_NOOP:-}" = 1 ] && exit 0
+      fx_file="$GH_SHIM_FIXTURES/issue-$fx_n.json"
+      [ -f "$fx_file" ] || { echo "gh-shim: no fixture issue-$fx_n.json" >&2; exit 1; }
+      jq --argjson ht "$fx_has_title" --arg t "$fx_title" --argjson hb "$fx_has_body" --arg b "$fx_body" \
+         --arg add "$fx_add" --arg rm "$fx_rm" '
+        (if $ht == 1 then .title = $t else . end)
+        | (if $hb == 1 then .body = $b else . end)
+        | .labels = ((.labels // []) | map(select(.name as $n | ($rm | split("\n") | index($n)) == null)))
+        | .labels += [($add | split("\n") | map(select(. != ""))[]) as $n
+                      | select((.labels | map(.name) | index($n)) == null) | {name: $n}]' \
+         "$fx_file" > "$fx_file.new" && mv "$fx_file.new" "$fx_file"
+      exit 0 ;;
     "issue view")
       for a in "${@:3}"; do case "$a" in -*) ;; *[!0-9]*|"") ;; *) fx_num="$a"; break ;; esac; done
       accept

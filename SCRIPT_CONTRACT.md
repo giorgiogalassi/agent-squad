@@ -244,6 +244,52 @@ found, project not configured or invalid result, 20 tool failure; failures print
 - Tests: `scripts/test-ready.sh` (gh shim, repo mode). Lint check 18 keeps module skills
   and agents off tracker CLIs and MCP tools: `scripts/test-squad-lint-tracker.sh`.
 
+## The `apply-readiness` verb
+
+`claude/core/hooks/apply-readiness --result <result.json> [--dry-run] [--config <file>]`
+applies the `patch` of a readiness result to the ticket (#539). It is opt-in and
+guards on facts, then writes, then reads back (ADR-0002). The first failing guard
+stops the run with nothing written. The key is `ticket_key` from the result.
+
+- Guards, in order: the result passes the `readiness-result` schema (exit 10
+  `invalid-result`; unreadable exit 20); `apply` is on (exit 10 `apply-off`: the config's `apply` key when
+  present, else false in repo mode and true in vault mode, with or without a config
+  file; the config is `--config`, else `<SQUAD_DIR>/config.json`); the mode is connected (exit 10
+  `not-connected`); `trackers/<tracker>/update-ticket.sh` exists (exit 10
+  `no-write-verb`; Jira has none in this cut); `read-ticket` re-reads the ticket
+  (its exit 10 and 20 pass through with their `REASON=`); the ticket hash equals
+  `snapshot_sha256` (exit 10 `stale`). An illegal patch exits 10 with the
+  `patch-apply.py` `REASON=` and `OP=<index>`.
+- `--dry-run` runs every guard, then prints `OPS=<n>` and one `OP=<op>|<path>` per
+  op, `OUTCOME=dry-run`, `CHANGED=no`. It writes nothing.
+- Write: `trackers/<tracker>/update-ticket.sh <key> <patched-file>` (exit 0 written,
+  20 write failure with `REASON=`), then `squad-labels.sh blocked|unblocked --issue
+  <key>` from the verdict. Labels are written only here. The tracker call carries
+  every op at once: a failed write prints `APPLIED_OPS=0`, `FAILED_OP=0` and exits 20;
+  a failed label call prints `REASON=label-failed`, `APPLIED_OPS=<n>` and exits 20.
+  The GitHub tracker sets title and body with `gh issue edit` through `squad_gh_write`
+  and refuses a patch with custom `fields` (`fields-unsupported`).
+- Read-back: `read-ticket` again; `title`, `description` and each `fields.<name>` the
+  patch touched must equal the patched ticket (exact string equality). `READBACK=ok`,
+  else `READBACK=mismatch` and exit 20.
+- Stdout: `KEY`, `OUTCOME=applied|dry-run|refused`, `CHANGED=yes|no`, plus the lines
+  above. Exit 0 done, 2 usage, 10 refused, 20 failure.
+- Re-apply: applying changes the ticket, so a second apply of the same result exits 10
+  `stale`. Run `/ready` again; its new patch replaces the marked section.
+
+`claude/core/hooks/patch-apply.py --ticket <file> --patch <result file> --out <file>`
+applies the ops in order to an issue-shape JSON. Legal paths: `description`, `title`,
+`fields.<name>` (never `labels`). `set` replaces a value; `append` (on `description`
+only) replaces the section between `<!-- squad:readiness -->` and
+`<!-- /squad:readiness -->` when one exists, else appends it after a blank line;
+`add_item` (on `fields.<name>` only) appends a line and creates a missing field.
+Stdout `OUTCOME=applied`, `OPS=<n>`. Exit 0 applied; 2 usage; 10 illegal patch (unknown
+`op`, a path outside the list, or an op not legal on its path: `REASON=illegal-op` or
+`illegal-path`, `OP=<index>`), nothing written; 20 unreadable input or unwritable `--out`.
+
+Tests: `scripts/test-apply-readiness.sh`, `scripts/test-patch-apply.sh`. The gh shim
+accepts `issue edit` only with `GH_SHIM_WRITES=1` and a fixture dir (see its header).
+
 ## Contract schemas v0
 
 `claude/core/schemas/` holds the JSON documents Readiness exchanges

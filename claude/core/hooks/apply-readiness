@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# apply-readiness -- apply a readiness result's patch to the ticket, opt-in (#539).
+# Contract: SCRIPT_CONTRACT.md "The apply-readiness verb". ADR-0002: guard on facts
+# (apply on, a write verb, an unchanged ticket), then the verb, then read back.
+# Bash 3.2; needs jq, python3.
+#
+# Usage: apply-readiness --result <result.json> [--dry-run] [--config <file>]
+#
+# Steps, in order; the first failing guard stops the run with nothing written:
+#   1. the result passes the readiness-result schema; the key is its ticket_key
+#   2. `apply` is on: the config's `apply` key when present, else false in repo mode and
+#      true in vault mode (with or without a config file); else 10 apply-off
+#   3. the mode is connected (else 10 not-connected) and trackers/<tracker>/update-ticket.sh
+#      exists (else 10 no-write-verb)
+#   4. read-ticket re-reads the ticket (its exit 10/20 pass through); a hash that differs
+#      from snapshot_sha256 gives 10 stale
+#   5. patch-apply.py builds the patched ticket (an illegal patch gives 10, nothing written)
+#   6. --dry-run: print OPS and one OP=<op>|<path> per op, then stop
+#   7. update-ticket.sh <key> <patched-file> writes title and description (one call,
+#      so a failure leaves APPLIED_OPS=0, FAILED_OP=0), then squad-labels.sh
+#      blocked|unblocked from the verdict (labels are written only here)
+#   8. read-ticket again; title, description and each touched fields.<name> must equal
+#      the patched ticket: READBACK=ok, else READBACK=mismatch and exit 20
+# Stdout KEY=value: OUTCOME=applied|dry-run|refused, CHANGED=yes|no, KEY, REASON= on
+# a refusal or failure. Exit 0 done, 2 usage, 10 refused, 20 failure.
+
+. "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
+
+RESULT=""; DRY=0; CONFIG=""; HAVE_CONFIG=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --result|--config)
+      [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
+      if [ "$1" = --result ]; then RESULT="$2"; else CONFIG="$2"; HAVE_CONFIG=1; fi
+      shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    *) squad_fail 2 "unknown argument '$1'" ;;
+  esac
+done
+[ -n "$RESULT" ] || squad_fail 2 "usage: apply-readiness --result <file> [--dry-run] [--config <file>]"
+[ "$HAVE_CONFIG" = 0 ] || [ -f "$CONFIG" ] || squad_fail 2 "config file not found: $CONFIG"
+
+fail20() { squad_emit REASON "$1"; squad_emit OUTCOME refused; squad_emit CHANGED no; squad_fail 20 "$2"; }
+refuse() {  # refuse <reason> <message>: exit 10, nothing written
+  squad_emit REASON "$1"; squad_emit OUTCOME refused; squad_emit CHANGED no
+  squad_fail 10 "$2"
+}
+
+command -v jq >/dev/null 2>&1 || fail20 jq-missing "apply-readiness: jq not found"
+command -v python3 >/dev/null 2>&1 || fail20 python3-missing "apply-readiness: python3 not found"
+[ -f "$RESULT" ] || fail20 unreadable-result "result file not found: $RESULT"
+VAL="$(python3 "$SQUAD_HOOKS_DIR/squad-validate.py" --schema readiness-result --file "$RESULT" 2>&1)"
+case $? in
+  0) ;;
+  10) refuse invalid-result "result fails the readiness-result schema: $(printf '%s\n' "$VAL" | sed -n 's/^ERROR_PATH=//p' | head -n 1)" ;;
+  *) fail20 unreadable-result "cannot read result $RESULT" ;;
+esac
+KEY="$(jq -r '.ticket_key' "$RESULT")"
+SNAP="$(jq -r '.snapshot_sha256' "$RESULT")"
+VERDICT="$(jq -r '.verdict' "$RESULT")"
+NOPS="$(jq -r '.patch | length' "$RESULT")"
+case "$KEY" in
+  *[!A-Za-z0-9._-]*|.|..|.*|"") squad_fail 2 "invalid ticket key '$KEY' in the result" ;;
+esac
+squad_emit KEY "$KEY"
+
+squad_resolve || fail20 not-configured "path resolution failed; run /ready --init"
+[ -n "${STATE_DIR:-}" ] || fail20 not-configured "no project resolved; run /ready --init"
+
+# Guard 1: apply is on. The `apply` key in the config wins when present. Absent: the
+# default is false in repo mode (CONTEXT=repo from path-resolve.sh) and true in vault
+# mode, with or without a config file (#532).
+if [ "$HAVE_CONFIG" = 0 ] && [ -f "$SQUAD_DIR/config.json" ]; then CONFIG="$SQUAD_DIR/config.json"; fi
+if [ "${CONTEXT:-}" = repo ]; then APPLY=false; else APPLY=true; fi
+TRACKER=github
+if [ -n "$CONFIG" ]; then
+  jq -e . "$CONFIG" >/dev/null 2>&1 || fail20 bad-config "invalid JSON in $CONFIG"
+  APPLY="$(jq -r --arg d "$APPLY" 'if (.apply | type) == "boolean" then (.apply | tostring) else $d end' "$CONFIG")"
+  TRACKER="$(jq -r '(.tracker // "github") | strings' "$CONFIG" 2>/dev/null)"
+  [ -n "$TRACKER" ] || TRACKER=github
+fi
+[ "$APPLY" = true ] || refuse apply-off "apply is off; set \"apply\": true in the project config to write to the tracker"
+[ "$TRACKER_MODE" = connected ] || refuse not-connected "tracker mode is $TRACKER_MODE; apply writes only in connected mode"
+
+# Guard 2: the tracker has a write verb.
+case "$TRACKER" in *[!a-z0-9_-]*) squad_fail 2 "unknown tracker '$TRACKER'" ;; esac
+UPDATE="$SQUAD_HOOKS_DIR/trackers/$TRACKER/update-ticket.sh"
+[ -f "$UPDATE" ] || refuse no-write-verb "tracker '$TRACKER' has no write verb in this release"
+
+# Guard 3: the ticket still matches the snapshot the verdict was made on.
+reread() {  # reread: sets TICKET from read-ticket; failures pass through
+  local out rc
+  if [ -n "$CONFIG" ]; then out="$(bash "$SQUAD_HOOKS_DIR/read-ticket" "$KEY" --config "$CONFIG")"
+  else out="$(bash "$SQUAD_HOOKS_DIR/read-ticket" "$KEY")"; fi
+  rc=$?
+  if [ "$rc" != 0 ]; then
+    printf '%s\n' "$out" | grep -E '^REASON=' | head -n 1
+    squad_emit OUTCOME refused; squad_emit CHANGED no
+    exit "$rc"
+  fi
+  TICKET="$(printf '%s\n' "$out" | sed -n 's/^TICKET_FILE=//p' | head -n 1)"
+  [ -f "$TICKET" ] || fail20 read-failed "read-ticket gave no ticket file"
+}
+reread
+NOW="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import squad_pylib; print(squad_pylib.snapshot_sha256(sys.argv[2]))' "$SQUAD_HOOKS_DIR" "$TICKET")" \
+  || fail20 hash-failed "cannot hash the ticket"
+[ "$NOW" = "$SNAP" ] || refuse stale "the ticket changed after the verdict; run /ready again"
+
+# Build the patched ticket in a temp dir (removed on exit).
+W="$(mktemp -d "${TMPDIR:-/tmp}/apply-readiness.XXXXXX")" || fail20 write-failed "mktemp failed"
+trap 'rm -rf "$W"' EXIT
+PATCHED="$W/patched.json"
+POUT="$(python3 "$SQUAD_HOOKS_DIR/patch-apply.py" --ticket "$TICKET" --patch "$RESULT" --out "$PATCHED")"
+PRC=$?
+case "$PRC" in
+  0) ;;
+  10) printf '%s\n' "$POUT" | grep -E '^(REASON|OP)=' ; squad_emit OUTCOME refused; squad_emit CHANGED no
+      squad_fail 10 "the patch is illegal" ;;
+  *) printf '%s\n' "$POUT" | grep -E '^REASON=' ; fail20 patch-failed "patch-apply failed" ;;
+esac
+
+if [ "$DRY" = 1 ]; then
+  squad_emit OPS "$NOPS"
+  jq -r '.patch[] | "OP=\(.op)|\(.path)"' "$RESULT"
+  squad_emit OUTCOME dry-run; squad_emit CHANGED no
+  exit 0
+fi
+
+# The write. One tracker call carries every op, so a failure applied none of them.
+if [ "$NOPS" != 0 ]; then
+  UOUT="$(SQUAD_TRACKER_CONFIG="${CONFIG:--}" PROJECT_ROOT="$PROJECT_ROOT" bash "$UPDATE" "$KEY" "$PATCHED")"
+  URC=$?
+  if [ "$URC" != 0 ]; then
+    printf '%s\n' "$UOUT" | grep -E '^REASON=' | head -n 1
+    squad_emit APPLIED_OPS 0; squad_emit FAILED_OP 0
+    squad_emit OUTCOME refused; squad_emit CHANGED no
+    exit 20
+  fi
+fi
+
+# Labels, only here (D2).
+if [ "$VERDICT" = blocked ]; then LVERB=blocked; else LVERB=unblocked; fi
+if ! bash "$SQUAD_HOOKS_DIR/squad-labels.sh" "$LVERB" --issue "$KEY" >/dev/null; then
+  squad_emit REASON label-failed
+  squad_emit APPLIED_OPS "$NOPS"
+  squad_emit OUTCOME applied; squad_emit CHANGED yes
+  squad_fail 20 "labels: squad-labels.sh $LVERB failed after the write"
+fi
+
+# Read back: title, description and each touched fields.<name>.
+reread
+PATHS="$(jq -r '[.patch[].path] | unique | .[]' "$RESULT")"
+MISMATCH=""
+cmp_path() {  # cmp_path <jq path expr>
+  local a b
+  a="$(jq -c "$1" "$PATCHED")"; b="$(jq -c "$1" "$TICKET")"
+  [ "$a" = "$b" ] || MISMATCH="$MISMATCH $1"
+}
+if [ "$NOPS" != 0 ]; then
+  for P in $PATHS; do
+    case "$P" in
+      title|description) cmp_path ".$P" ;;
+      fields.*) cmp_path ".fields[\"${P#fields.}\"]" ;;
+    esac
+  done
+fi
+squad_emit APPLIED_OPS "$NOPS"
+squad_emit CHANGED yes
+if [ -n "$MISMATCH" ]; then
+  squad_emit READBACK mismatch
+  squad_emit REASON readback-mismatch
+  squad_emit OUTCOME applied
+  squad_fail 20 "read-back differs from the patched ticket:$MISMATCH"
+fi
+squad_emit READBACK ok
+squad_emit OUTCOME applied
+exit 0
