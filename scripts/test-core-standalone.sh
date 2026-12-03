@@ -64,8 +64,8 @@ OUT="$(cd "$P" && SQUAD_INCIDENTS=off bash "$H/create-ticket" --draft "$P/drafts
 check "create-ticket: exit 10" 10 "$RC"; check "create-ticket: REASON" apply-off "$(kv REASON "$OUT")"
 
 # 4. the validator finds Chisel's SKILL.md at the module path, with no skills/ dir at the root
-PR="$TMP/pr"; mkdir -p "$PR/claude/skills/chisel" "$PR/claude/modules/readiness/skills/chisel"
-: > "$PR/claude/skills/chisel/SKILL.md"; : > "$PR/claude/modules/readiness/skills/chisel/SKILL.md"
+PR="$TMP/pr"; mkdir -p "$PR/claude/skills/chisel" "$PR/claude/modules/readiness/skills/chisel" # lint:moved-path-ok (stale copy seeded on purpose)
+: > "$PR/claude/skills/chisel/SKILL.md"; : > "$PR/claude/modules/readiness/skills/chisel/SKILL.md" # lint:moved-path-ok
 PYOUT="$(cd "$TMP" && python3 -I - "$T/modules/readiness/hooks" "$PR" <<'EOP' 2>&1
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("v", sys.argv[1] + "/chisel-config-validate.py")

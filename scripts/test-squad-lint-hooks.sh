@@ -72,7 +72,7 @@ fixture "$TMP/j"
 printf '. "$(dirname "$0")/../../../hooks/squad-branch.sh"\n' > "$TMP/j/claude/modules/readiness/hooks/bad.sh"
 c16 "$TMP/j" | grep -q 'bad.sh' && ok "module ../ ref outside core is reported" || bad "module ../ ref outside core is reported"
 fixture "$TMP/k"
-printf 'See claude/skills/forge/SKILL.md\n' > "$TMP/k/claude/modules/readiness/note.md"
+printf 'See claude/skills/forge/SKILL.md\n' > "$TMP/k/claude/modules/readiness/note.md" # lint:moved-path-ok
 c16 "$TMP/k" | grep -q 'note.md' && ok "module .md ref to claude/ outside core is reported" || bad "module .md ref to claude/ outside core is reported"
 
 # Check 17: no ~/.claude/hooks outside *.md (#530). # lint:claude-hooks-ok
@@ -84,6 +84,20 @@ c17 "$TMP/l" | grep -q 'claude/hooks/seeded.sh' && ok "~/.claude/hooks in a scri
 fixture "$TMP/m"
 printf 'bash $HOME/.claude/hooks/x.sh\n' > "$TMP/m/scripts/seeded.sh" # lint:claude-hooks-ok
 c17 "$TMP/m" | grep -q 'scripts/seeded.sh' && ok "\$HOME/.claude/hooks in scripts/ is reported" || bad "HOME hooks ref in scripts/ is reported" # lint:claude-hooks-ok
+
+# Check 20: no live reference to a moved path (#565).
+c20() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 20/,/== summary/p'; }
+c20 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 20" || ok "pristine copy passes check 20"
+fixture "$TMP/n"
+mkdir -p "$TMP/n/docs"; printf 'Read claude/skills/chisel/SKILL.md first.\n' > "$TMP/n/docs/seeded.md" # lint:moved-path-ok
+c20 "$TMP/n" | grep -q 'docs/seeded.md' && ok "stale moved-skill ref is reported with the file" || bad "stale moved-skill ref is reported with the file"
+bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/n" >/dev/null 2>&1 && bad "stale ref exits non-zero" || ok "stale ref exits non-zero"
+fixture "$TMP/o"
+printf 'bash claude/hooks/squad-route.sh gate\n' > "$TMP/o/scripts/seeded.sh" # lint:moved-path-ok
+c20 "$TMP/o" | grep -q 'scripts/seeded.sh' && ok "stale claude/hooks/<moved file> ref is reported" || bad "stale claude/hooks/<moved file> ref is reported"
+fixture "$TMP/p"
+printf 'old layout: claude/skills/forge/SKILL.md\n' > "$TMP/p/JOURNAL.md" # lint:moved-path-ok
+c20 "$TMP/p" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded" || ok "JOURNAL.md history is excluded"
 
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

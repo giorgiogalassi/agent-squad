@@ -345,5 +345,14 @@ printf '%s\n' "$c" | grep -q 'row #480\|row #481\|row #483' && bad "stale row: l
 printf '%s\n' "$c" | grep -q 'row #484 .*no likely new branch found' && ok "stale row: in-flight escalated row reported" || bad "stale row #484: $c"
 rm -f "$SD/ralph-run.md"
 
+# #565: an unmapped repo is quiet (exit 0, at most one line, stderr included), with
+# a vault present and with none (path-resolve.sh exit 10).
+UN="$TMPROOT/unmapped"; mkdir -p "$UN/repo" "$UN/home/second-brain/projects" "$UN/emptyhome"
+git -C "$UN/repo" init -q 2>/dev/null
+for _h in "$UN/home" "$UN/emptyhome"; do
+  uo="$(cd "$UN/repo" && HOME="$_h" bash "$TMPROOT/hooks/lore-orient.sh" 2>&1 </dev/null)"; urc=$?
+  [ "$urc" -eq 0 ] && [ "$(printf '%s' "$uo" | grep -c '')" -le 1 ] && ok "unmapped repo ($(basename "$_h")): lore-orient exits 0 with at most one line" || bad "unmapped repo ($(basename "$_h")): rc=$urc out=$uo"
+done
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
