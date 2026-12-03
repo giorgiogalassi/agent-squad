@@ -128,7 +128,9 @@ if [ ! -f "$PATH_RESOLVE" ]; then
   exit "$EXIT_ERROR"
 fi
 
-RESOLVED="$("$PATH_RESOLVE" 2>/dev/null)"
+# SQUAD_ALLOW_UNMAPPED=1: only PROJECT_ROOT is needed, so a repo with no vault
+# mapping and no .squad/config.json must still resolve (else path-resolve.sh exits 10).
+RESOLVED="$(SQUAD_ALLOW_UNMAPPED=1 "$PATH_RESOLVE" 2>/dev/null)"
 ROOT="$(printf '%s\n' "$RESOLVED" | sed -n 's/^PROJECT_ROOT=//p')"
 
 if [ -z "$ROOT" ] || [ ! -d "$ROOT" ]; then
