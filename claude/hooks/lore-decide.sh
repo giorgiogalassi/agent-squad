@@ -3,19 +3,22 @@
 # `lore prefer` (project-only) and the Lore agent's `lore decide` both call it.
 # Contract: SCRIPT_CONTRACT.md (KEY=value lines on stdout).
 #
-# Usage: lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>"] [--rule]
-#                       [--project <name>]
+# Usage: lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]...
+#                       [--in-part] [--rule] [--project <name>]
 #
 # Appends `## [YYYY-MM-DD] [rule] <title>` (the [rule] tag only with --rule) to
 # <vault>/projects/<name>/decisions.md. With --supersedes the new entry gets
 # `Supersedes: [date] <title>` and the named entry the inverse marker (through
-# decisions-lint.sh fix). Over 60 active entries, fully superseded entries move
+# decisions-lint.sh fix). --supersedes is repeatable (targets are joined with
+# ` and `); a trailing ` (<scope>)` on a value is kept on the new entry's line
+# and ignored for matching; --in-part writes `Supersedes in part:` (inverse
+# `Superseded in part by:`, the target stays active) instead of `Supersedes:`. Over 60 active entries, fully superseded entries move
 # to decisions-archive.md; the caps otherwise only warn (DECISIONS_OVER_CAP,
 # DECISIONS_OVER_RULE_CAP), as `lore prefer` always did. Commits the vault.
 #
 # Stdout: OUTCOME=applied|unchanged  CHANGED=yes|no  ENTRY=[date] title
 #         ARCHIVED=<n>  plus any DECISIONS_* finding of decisions-lint.sh.
-# Exit: 0 ok, 2 usage, 10 precondition (supersedes target missing/ambiguous),
+# Exit: 0 ok, 2 usage, 10 precondition (a supersedes target missing/ambiguous),
 #       20 resolution or I/O failure.
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -23,18 +26,20 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HOOK_DIR/../core/hooks/squad-common.sh"
 LINT="$HOOK_DIR/decisions-lint.sh"
 
-TEXT=""; SUPER=""; RULE=0; PROJECT=""
+TEXT=""; SUPERS=""; PART=0; RULE=0; PROJECT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --supersedes) [ $# -ge 2 ] || squad_fail 2 "--supersedes needs a value"; SUPER="$2"; shift 2 ;;
+    --supersedes) [ $# -ge 2 ] || squad_fail 2 "--supersedes needs a value"; case "$2" in *$'\n'*) squad_fail 2 "newlines are not allowed in arguments" ;; esac; SUPERS="$SUPERS$2"$'\n'; shift 2 ;;
+    --in-part) PART=1; shift ;;
     --project) [ $# -ge 2 ] || squad_fail 2 "--project needs a value"; PROJECT="$2"; shift 2 ;;
     --rule) RULE=1; shift ;;
     -*) squad_fail 2 "unknown argument: $1" ;;
     *) [ -z "$TEXT" ] || squad_fail 2 "one decision text only"; TEXT="$1"; shift ;;
   esac
 done
-[ -n "$TEXT" ] || squad_fail 2 "usage: lore-decide.sh \"<title>: <body>\" [--supersedes \"<YYYY-MM-DD> <title>\"] [--rule]"
-case "$TEXT$SUPER$PROJECT" in *$'\n'*) squad_fail 2 "newlines are not allowed in arguments" ;; esac
+[ -n "$TEXT" ] || squad_fail 2 "usage: lore-decide.sh \"<title>: <body>\" [--supersedes \"<YYYY-MM-DD> <title>[ (<scope>)]\"]... [--in-part] [--rule]"
+[ "$PART" = 0 ] || [ -n "$SUPERS" ] || squad_fail 2 "--in-part needs --supersedes"
+case "$TEXT$PROJECT" in *$'\n'*) squad_fail 2 "newlines are not allowed in arguments" ;; esac
 
 squad_resolve || exit 20
 NAME="${PROJECT:-${DISPLAY_NAME:-}}"
@@ -56,17 +61,46 @@ if [ -f "$FILE" ] && heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /' | gr
   exit 0
 fi
 
+# strip_scope <value>: drop the last balanced "(...)" group at the end when it
+# follows a space (same rule as decisions-lint.sh); else echo the value as is.
+strip_scope() {
+  local t="$1" i depth=0 c
+  case "$t" in *")") ;; *) printf '%s' "$t"; return ;; esac
+  i=${#t}
+  while [ "$i" -gt 0 ]; do
+    c="${t:$((i-1)):1}"
+    if [ "$c" = ")" ]; then depth=$((depth+1))
+    elif [ "$c" = "(" ]; then depth=$((depth-1)); [ "$depth" -eq 0 ] && break; fi
+    i=$((i-1))
+  done
+  if [ "$i" -gt 1 ] && [ "$depth" -eq 0 ] && [ "${t:$((i-2)):1}" = " " ]; then
+    t="${t:0:$((i-2))}"
+  fi
+  printf '%s' "$t"
+}
+
 SUPLINE=""
-if [ -n "$SUPER" ]; then
-  case "$SUPER" in
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ ?*) ;;
-    *) squad_fail 2 "--supersedes expects \"<YYYY-MM-DD> <title>\"" ;;
-  esac
-  SD="${SUPER%% *}"; ST="${SUPER#* }"
+if [ -n "$SUPERS" ]; then
   [ -f "$FILE" ] || squad_fail 10 "no decisions.md to supersede in"
-  N="$(heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /' | grep -cxF -- "[$SD] $ST")"
-  [ "$N" = 1 ] || squad_fail 10 "--supersedes matches $N entries for \"$SUPER\" (need exactly one)"
-  SUPLINE="Supersedes: [$SD] $ST"
+  SUPHEADS="$(heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /')"
+  while IFS= read -r SUPER; do
+    [ -n "$SUPER" ] || continue
+    case "$SUPER" in
+      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ ?*) ;;
+      *) squad_fail 2 "--supersedes expects \"<YYYY-MM-DD> <title>[ (<scope>)]\"" ;;
+    esac
+    SD="${SUPER%% *}"; ST="${SUPER#* }"
+    # A title that itself ends in parentheses matches whole; else the scope note is dropped.
+    N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $ST")"
+    if [ "$N" = 0 ]; then
+      N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $(strip_scope "$ST")")"
+    fi
+    [ "$N" = 1 ] || squad_fail 10 "--supersedes matches $N entries for \"$SUPER\" (need exactly one)"
+    SUPLINE="${SUPLINE:+$SUPLINE and }[$SD] $ST"
+  done <<EOF_SUPERS
+$SUPERS
+EOF_SUPERS
+  if [ "$PART" = 1 ]; then SUPLINE="Supersedes in part: $SUPLINE"; else SUPLINE="Supersedes: $SUPLINE"; fi
 fi
 
 if [ ! -f "$FILE" ]; then
