@@ -52,6 +52,11 @@ test_tmp_init test-worktree
 # reported paths would otherwise disagree on every comparison.
 TMPROOT="$(cd "$TMPROOT" && pwd -P)"
 export SQUAD_SESSION_DIR="$TMPROOT/session-state"
+# Isolate HOME: a dev machine with ~/second-brain must run the same no-vault
+# case as CI (#576). worktree.sh needs only PROJECT_ROOT, never a vault.
+export HOME="$TMPROOT/home"
+mkdir -p "$HOME"
+unset SECOND_BRAIN_PATH
 cleanup() {
   test_tmp_cleanup
 }
