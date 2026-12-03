@@ -99,6 +99,22 @@ def parse_findings(text):
     return out
 
 
+def demote(text):
+    """Push every Markdown heading one level down (max level 6); fenced code stays as it is."""
+    out, fence = [], None
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        marker = stripped[:3] if stripped[:3] in ("```", "~~~") else None
+        if marker and fence is None:
+            fence = marker
+        elif marker and marker == fence:
+            fence = None
+        elif fence is None and re.match(r"^ {0,3}#{1,5}(\s|$)", line):
+            line = "#" + line.lstrip(" ")
+        out.append(line)
+    return "\n".join(out)
+
+
 def assemble(opts):
     rpath = one(opts, "--result")
     doc = json.loads(read(rpath))
@@ -117,7 +133,7 @@ def assemble(opts):
     else:
         md += ["No patch: no blocker and no guess to clarify."]
     if "--challenge" in opts:
-        md += ["", "## Challenge", "", read(opts["--challenge"][0]).strip("\n")]
+        md += ["", "## Challenge", "", demote(read(opts["--challenge"][0]).strip("\n"))]
     write(one(opts, "--patch-md"), "\n".join(md).rstrip("\n") + "\n")
 
 

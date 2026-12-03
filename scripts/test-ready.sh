@@ -215,5 +215,63 @@ check "R-12 tool failure exits 20" 20 "$RC"
 run prepare PROJ-1
 check "R-12 key rejected by the tracker exits 2" 2 "$RC"
 
+# R-13 SKILL.md: the STE rewrite step changes clarifications.md only; reader.md stays as returned (#563)
+SKILL="$REPO_ROOT/claude/modules/readiness/skills/ready/SKILL.md"
+STEP4="$(grep -E '^4\. \*\*STE lint' "$SKILL")"
+[ -n "$STEP4" ]; check "R-13 step 4 found" 0 $?
+printf '%s\n' "$STEP4" | grep -q 'clarifications\.md'; check "R-13 step 4 names clarifications.md" 0 $?
+printf '%s\n' "$STEP4" | grep -q 'reader\.md'; check "R-13 step 4 does not name reader.md as a target" 1 $?
+grep -A3 -E '^4\. \*\*STE lint' "$SKILL" | grep -q 'reader\.md.*as the Reader returned'; check "R-13 skill says reader.md stays as returned" 0 $?
+
+# R-14 a run that ends in a final failure removes its ready-work.* dir; the first write exit 10 keeps it (#563)
+PT="$TMP/pt"; mkdir -p "$PT"
+leftover() { find "$PT" -maxdepth 1 -name 'ready-work.*' | wc -l | tr -d ' '; }
+newproj p6
+run init; printf '{"schema_version":0,"memory":"repo","tracker":"github","apply":false,"glossary":"glossary.md","github":{"repo":"acme/widgets"}}\n' > "$P/.squad/config.json"
+TMPDIR="$PT" run prepare 12; W6="$(kv WORK_DIR "$OUT")"
+check "R-14 prepare made one work dir" 1 "$(leftover)"
+# exit 20 (unreadable --challenge file): the work dir goes
+TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$CLAR" --challenge "$TMP/nope.md" --work-dir "$W6"
+check "R-14 write exit 20" 20 "$RC"
+check "R-14 no ready-work.* left after exit 20" 0 "$(leftover)"
+# first exit 10 keeps the dir, the second removes it
+TMPDIR="$PT" run prepare 12; W6="$(kv WORK_DIR "$OUT")"
+TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$TMP/bad.md" --work-dir "$W6"
+check "R-14 first write exit 10" 10 "$RC"
+[ -d "$W6" ]; check "R-14 work dir kept after the first exit 10" 0 $?
+TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$TMP/bad.md" --work-dir "$W6"
+check "R-14 second write exit 10" 10 "$RC"
+check "R-14 no ready-work.* left after the second exit 10" 0 "$(leftover)"
+# a retry that succeeds after a first exit 10 still removes the dir
+TMPDIR="$PT" run prepare 12; W6="$(kv WORK_DIR "$OUT")"
+TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$TMP/bad.md" --work-dir "$W6"
+TMPDIR="$PT" run write 12 --reader "$READER_BLOCKED" --clarifications "$CLAR" --work-dir "$W6"
+check "R-14 retry exits 0" 0 "$RC"
+check "R-14 no ready-work.* left after a good retry" 0 "$(leftover)"
+# a work dir that is not a ready-work.* directory itself is a usage error and is never removed
+mkdir -p "$TMP/keepme" "$TMP/ready-work.x/sub" "$TMP/victim" "$TMP/target"; : > "$TMP/target/f"
+ln -s "$TMP/target" "$TMP/ready-work.link"
+for WD in "$TMP/keepme" "$TMP/ready-work.x/.." "$TMP/ready-work.x/../victim" "$TMP/ready-work.x/sub" "$TMP/ready-work.link" "$TMP/ready-work.none"; do
+  for V in "write 12 --reader $READER_BLOCKED --clarifications $CLAR --challenge $TMP/nope.md" "write 12 --reader $READER_BLOCKED --clarifications $TMP/bad.md"; do
+    TMPDIR="$PT" run $V --work-dir "$WD"
+    check "R-14 bad --work-dir '${WD#$TMP/}' exits 2" 2 "$RC"
+  done
+done
+[ -d "$TMP/keepme" ] && [ -d "$TMP/ready-work.x/sub" ] && [ -d "$TMP/victim" ] && [ -f "$TMP/target/f" ] && [ -L "$TMP/ready-work.link" ] && [ -d "$TMP" ]; check "R-14 bad work dirs and their parents survive" 0 $?
+# exit 20 from prepare leaves no work dir
+TMPDIR="$PT" GH_SHIM_AUTH=none run prepare 12
+check "R-14 prepare exit 20" 20 "$RC"
+check "R-14 no ready-work.* left after prepare exit 20" 0 "$(leftover)"
+
+# R-15 patch.md under --challenge: Challenge headings are demoted one level (#563)
+printf '## Verdict: revise\n\n## Counter-arguments\n\n### Part 1\n\n- Name the key.\n\n```\n# not a heading\n```\n' > "$TMP/chal2.md"
+run write 12 --reader "$READER_BLOCKED" --clarifications "$CLAR" --challenge "$TMP/chal2.md"
+PM="$P/.squad/readiness/12/patch.md"
+check "R-15 exactly one level-2 Challenge heading" 1 "$(grep -c '^## Challenge$' "$PM")"
+grep -q '^### Verdict: revise$' "$PM" && grep -q '^### Counter-arguments$' "$PM"; check "R-15 level-2 headings demoted to level 3" 0 $?
+grep -q '^#### Part 1$' "$PM"; check "R-15 level-3 heading demoted to level 4" 0 $?
+grep -q '^# not a heading$' "$PM"; check "R-15 fenced line untouched" 0 $?
+check "R-15 only one level-2 heading besides patch sections" 0 "$(sed -n '/^## Challenge$/,$p' "$PM" | tail -n +2 | grep -c '^## ')"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

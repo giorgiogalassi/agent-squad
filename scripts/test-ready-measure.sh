@@ -106,7 +106,7 @@ check "M-5 overwrite exits 0" 0 "$RC"
 check "M-5 record replaced" 1 "$(jq -r .median.raw.total "$REC")"
 check "M-5 one record" 1 "$(ls "$P/.squad/readiness"/measure-12-* | wc -l | tr -d ' ')"
 run measure-write 12 --raw "$TMP/w1/r1.md" --raw "$TMP/w1/r2.md" --raw "$TMP/w1/r3.md" \
-  --patched "$TMP/w1/r1.md" --patched "$TMP/w1/r2.md" --patched "$TMP/w1/r3.md" --work-dir "$TMP/w1"
+  --patched "$TMP/w1/r1.md" --patched "$TMP/w1/r2.md" --patched "$TMP/w1/r3.md"
 check "M-5 default date is today" 0 "$([ -f "$P/.squad/readiness/measure-12-$(date +%Y%m%d).json" ] && echo 0 || echo 1)"
 
 # M-6 usage and bad input
@@ -128,6 +128,58 @@ check "M-6 unreadable file exits 20" 20 "$RC"
 
 # M-7 no tracker write: every gh call is a read
 if grep -Eq 'issue (edit|comment|close)|--method (POST|PATCH|PUT)' "$GH_SHIM_LOG"; then bad "M-7 gh write call seen"; else ok "M-7 no tracker write"; fi
+
+# M-8 a result with an empty patch: patched and raw tickets are identical, the record is written (#563)
+run prepare 12; W8="$(kv WORK_DIR "$OUT")"
+reader "$W8/reader.md" 0 0 1
+: > "$W8/clar.md"
+run write 12 --reader "$W8/reader.md" --clarifications "$W8/clar.md" --work-dir "$W8"
+check "M-8 setup write exits 0" 0 "$RC"
+check "M-8 patch is empty" '[]' "$(jq -c .patch "$P/.squad/readiness/12/result.json")"
+run measure-prepare 12
+check "M-8 measure-prepare exits 0" 0 "$RC"
+MW8="$(kv WORK_DIR "$OUT")"
+cmp -s "$(kv RAW_FILE "$OUT")" "$(kv PATCHED_FILE "$OUT")"; check "M-8 raw and patched tickets are identical" 0 $?
+for i in 1 2 3; do reader "$MW8/r$i.md" 2 1 0; reader "$MW8/p$i.md" 2 1 0; done
+run measure-write 12 --raw "$MW8/r1.md" --raw "$MW8/r2.md" --raw "$MW8/r3.md" \
+  --patched "$MW8/p1.md" --patched "$MW8/p2.md" --patched "$MW8/p3.md" --date 2026-12-05 --work-dir "$MW8"
+check "M-8 measure-write exits 0" 0 "$RC"
+REC8="$P/.squad/readiness/measure-12-20261205.json"
+check "M-8 record holds the raw variant" 3 "$(jq '.runs.raw | length' "$REC8")"
+check "M-8 record holds the patched variant" 3 "$(jq '.runs.patched | length' "$REC8")"
+check "M-8 medians equal" "$(jq -c .median.raw "$REC8")" "$(jq -c .median.patched "$REC8")"
+[ ! -e "$MW8" ]; check "M-8 work dir removed" 0 $?
+
+# M-8b a bad --work-dir is a usage error; nothing is removed
+mkdir -p "$TMP/ready-work.x/sub" "$TMP/victim" "$TMP/target" "$TMP/plain"; : > "$TMP/target/f"
+ln -s "$TMP/target" "$TMP/ready-work.link"
+for WD in "$TMP/plain" "$TMP/ready-work.x/.." "$TMP/ready-work.x/../victim" "$TMP/ready-work.x/sub" "$TMP/ready-work.link"; do
+  run measure-write 12 --raw "$TMP/w1/r1.md" --raw "$TMP/w1/r2.md" --raw "$TMP/w1/r3.md" \
+    --patched "$TMP/w1/r1.md" --patched "$TMP/w1/r2.md" --patched "$TMP/w1/r3.md" --work-dir "$WD"
+  check "M-8b bad --work-dir '${WD#$TMP/}' exits 2" 2 "$RC"
+done
+[ -d "$TMP/plain" ] && [ -d "$TMP/ready-work.x/sub" ] && [ -d "$TMP/victim" ] && [ -f "$TMP/target/f" ] && [ -d "$TMP" ]; check "M-8b nothing removed" 0 $?
+
+# M-9 a final failure removes the work dir; the first measure-write exit 10 keeps it (#563)
+PT="$TMP/pt"; mkdir -p "$PT"
+leftover() { find "$PT" -maxdepth 1 -name 'ready-work.*' | wc -l | tr -d ' '; }
+for i in 1 2 3; do reader "$TMP/w1/g$i.md" 1 0 0; done
+G="$TMP/w1/g"
+TMPDIR="$PT" run measure-prepare 12; MW9="$(kv WORK_DIR "$OUT")"
+check "M-9 measure-prepare made one work dir" 1 "$(leftover)"
+TMPDIR="$PT" run measure-write 12 --raw "${G}1.md" --raw "${G}2.md" --raw "$TMP/w1/nope.md" \
+  --patched "${G}1.md" --patched "${G}2.md" --patched "${G}3.md" --work-dir "$MW9"
+check "M-9 unreadable file exits 20" 20 "$RC"
+check "M-9 no ready-work.* left after exit 20" 0 "$(leftover)"
+TMPDIR="$PT" run measure-prepare 12; MW9="$(kv WORK_DIR "$OUT")"
+TMPDIR="$PT" run measure-write 12 --raw "$TMP/w1/bad.md" --raw "${G}2.md" --raw "${G}3.md" \
+  --patched "${G}1.md" --patched "${G}2.md" --patched "${G}3.md" --date 2026-12-06 --work-dir "$MW9"
+check "M-9 first exit 10" 10 "$RC"
+[ -d "$MW9" ]; check "M-9 work dir kept after the first exit 10" 0 $?
+TMPDIR="$PT" run measure-write 12 --raw "$TMP/w1/bad.md" --raw "${G}2.md" --raw "${G}3.md" \
+  --patched "${G}1.md" --patched "${G}2.md" --patched "${G}3.md" --date 2026-12-06 --work-dir "$MW9"
+check "M-9 second exit 10" 10 "$RC"
+check "M-9 no ready-work.* left after the second exit 10" 0 "$(leftover)"
 
 echo "passed: $PASS failed: $FAIL"
 [ "$FAIL" -eq 0 ]

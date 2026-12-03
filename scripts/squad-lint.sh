@@ -69,13 +69,15 @@
 #      Jira CLI (`jira`, `acli`), or names an `mcp__` tool; read-ticket and the other
 #      core/hooks verbs are the only way to a tracker. Escape: `lint:tracker-ok` on the
 #      same line. Path-qualified calls count too (`/usr/bin/gh issue`, `./curl -s`,
-#      `~/bin/wget url`, `$(which gh)`, `command -v curl`). Prose rule: the CLI name
+#      `~/bin/wget url`, `$(which gh)`, `command -v curl`), also when quoted or prefixed with a
+#      variable (`"/usr/bin/gh" issue`, `"$HOME/bin/gh" issue`, `$HOME/bin/gh issue`). Prose rule: the CLI name
 #      followed by a space and a word (`the gh option`) IS flagged, as it always was;
 #      reword it or add the escape. A path that merely contains the name
 #      (`docs/gh-notes.md`, `hooks/curl.sh`) is not a call and passes.
 #  19. web tools in module agents (#562): a claude/modules/*/agents/*.md whose `tools:`
 #      frontmatter (inline or list form) names WebFetch or WebSearch must carry
-#      `<!-- lint:web-ok <reason> -->` (a non-empty reason) anywhere in the file.
+#      `<!-- lint:web-ok <reason> -->` (a reason with at least one letter or digit) anywhere
+#      in the file.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -739,6 +741,10 @@ EOF2
 # ---------------------------------------------------------------------
 # gh, curl and wget anywhere; a Jira CLI only at a command position (prose says `--tracker jira --site`).
 TRACKER_CMD_RE='(^|[^[:alnum:]_/.-])(gh|curl|wget) +[A-Za-z-]|(^|[[:space:]`;|&(=])((/|~/|\./|\.\./)[[:alnum:]_./-]*/|\./)?(gh|curl|wget) +[A-Za-z-]|(which|command +-v|type) +(gh|curl|wget)([^[:alnum:]_.-]|$)|(^|[`;|&(]|\$\() *(jira|acli) +[A-Za-z-]'
+# Quoted or variable-prefixed paths (#563): `"/usr/bin/gh" issue`, `"$HOME/bin/gh" issue`, `$HOME/bin/gh issue`.
+TRACKER_Q='["'"'"']'
+TRACKER_PATH_RE="(^|[[:space:]\`;|&(=])${TRACKER_Q}?(\\$\\{?[A-Za-z_][A-Za-z_0-9]*\\}?|~)?(/[[:alnum:]_.-]+)*/(gh|curl|wget)${TRACKER_Q}? +[A-Za-z-]"
+TRACKER_CMD_RE="$TRACKER_CMD_RE|$TRACKER_PATH_RE"
 check_tracker_verbs_only() {
   local before="$VIOLATIONS" f hit line
   section "18. tracker access only through core/hooks verbs"
@@ -768,7 +774,7 @@ check_module_agent_web_tools() {
       t && /^[[:space:]]*-/ {print; next}
       {t=0}' "$f")"
     printf '%s\n' "$tools" | grep -qE 'WebFetch|WebSearch' || continue
-    grep -qE '<!-- *lint:web-ok +[^ ][^>]*-->' "$f" && continue
+    grep -qE '<!-- *lint:web-ok +[^>]*[[:alnum:]][^>]*-->' "$f" && continue
     fail "$f: tools: lists WebFetch or WebSearch without <!-- lint:web-ok <reason> --> (a reason is required)"
   done < <(find claude/modules -path '*/agents/*' -type f -name '*.md' 2>/dev/null | sort)
   [ "$VIOLATIONS" -eq "$before" ] && ok "module agents list web tools only with a lint:web-ok reason"
