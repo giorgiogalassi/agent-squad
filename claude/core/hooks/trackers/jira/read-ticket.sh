@@ -10,8 +10,10 @@
 # token from the macOS keychain item `squad-jira` for the account JIRA_EMAIL.
 # The credential goes to curl on stdin (-K -), never on argv, and is never
 # written to a file, stdout or stderr.
+# Site: http:// exits 20 insecure-site unless the host is localhost or 127.0.0.1.
+# A credential with a line break exits 20 bad-credential before curl runs.
 # HTTP: 404 -> 10; 401, 403, 5xx and other 4xx -> 20; 429 waits Retry-After
-# (a number of seconds, at most 30; else 5) and retries once, then 20.
+# (a number of seconds, at most 30; else 5) and retries once per request, then 20.
 # SQUAD_JIRA_SLEEP replaces `sleep` (tests).
 
 . "$(dirname "${BASH_SOURCE[0]}")/../../squad-common.sh"
@@ -41,12 +43,27 @@ SITE="${SITE%/}"
 # The site goes into a curl URL and a config-free command line: no spaces or quotes.
 case "$SITE" in *[[:space:]\"\'\\]*) fail20 bad-site "read-ticket: jira.site has unsafe characters" ;; esac
 
+# The token goes in Basic auth: refuse cleartext http:// before any request. Only
+# the exact host localhost or 127.0.0.1 (optional numeric port) is allowed (tests).
+# The host part is cut at the first of / ? #; any @ (userinfo) is refused.
+case "$SITE" in
+  http://*)
+    HOSTPART="${SITE#http://}"; HOSTPART="${HOSTPART%%[/?#]*}"
+    if [[ "$HOSTPART" == *@* ]] || ! [[ "$HOSTPART" =~ ^(localhost|127\.0\.0\.1)(:[0-9]+)?$ ]]; then
+      fail20 insecure-site "read-ticket: jira.site must use https (an http:// site would send the token in cleartext)"
+    fi ;;
+esac
+
 # Credentials. The email is always needed (it names the keychain account too).
 EMAIL="${JIRA_EMAIL:-}"; TOKEN="${JIRA_API_TOKEN:-}"
 if [ -n "$EMAIL" ] && [ -z "$TOKEN" ] && command -v security >/dev/null 2>&1; then
   TOKEN="$(security find-generic-password -s squad-jira -a "$EMAIL" -w 2>/dev/null)"
 fi
 [ -n "$EMAIL" ] && [ -n "$TOKEN" ] || fail20 no-credentials "read-ticket: set JIRA_EMAIL and JIRA_API_TOKEN, or store the token in the keychain item squad-jira"
+# A line break would end the `user = "..."` config line and inject more curl options.
+case "$EMAIL$TOKEN" in
+  *$'\n'*|*$'\r'*) fail20 bad-credential "read-ticket: the email or token contains a line break" ;;
+esac
 USERCFG="$(printf '%s:%s' "$EMAIL" "$TOKEN" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/read-ticket.XXXXXX")" || fail20 write-failed "mktemp failed"

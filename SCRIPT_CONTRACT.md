@@ -177,7 +177,11 @@ code through. The tracker writes a temp file; the dispatcher validates it with
 - Exit 0 read; 2 usage, unsafe key or unknown tracker; 10 ticket not found
   (`REASON=not-found`); 20 failure with `REASON=`: `not-configured` (path
   resolution failed, the resolver's hint on stderr), `gh-failed`, `gh-missing`,
-  `no-repo`, `bad-config`, `invalid-shape`, `write-failed`.
+  `no-repo`, `bad-config`, `invalid-shape`, `write-failed`, plus the tracker's own
+  reasons: those of the GitHub and Jira bullets below (Jira: `no-credentials`,
+  `bad-credential`, `no-site`, `bad-site`, `insecure-site`, `unauthorized`,
+  `forbidden`, `rate-limited`, `server-error`, `http-error`, `network`,
+  `bad-response`, `map-failed`).
 - GitHub tracker: `gh issue view <n> --repo <github.repo or origin> --json ...`
   with gh's own login; not found = gh stderr contains `Could not resolve`. Links
   (`parent`, `blocked_by`, `blocking`) and sub-issues come from `gh api`; a failed
@@ -189,17 +193,22 @@ code through. The tracker writes a temp file; the dispatcher validates it with
   `gh-missing`, `jq-missing`, `no-repo`, `write-failed`, `gh-failed`, `map-failed`, `sub-issues-failed`, `sub-issues-truncated`;
   exit 10 gives `not-found`.
 - Jira tracker (`trackers/jira/read-ticket.sh`, `adf.py`): curl against REST API v3,
-  GET only, site from `jira.site` (a bare host gets `https://`), custom fields from
+  GET only, needs `curl`, `jq` and `python3`, site from `jira.site` (a bare host gets
+  `https://`; `http://` is refused with `insecure-site` before any request, unless the
+  host is `localhost` or `127.0.0.1`), custom fields from
   `jira.custom_fields` (field id to name). The key must look like `PROJ-12` (else
   exit 2). Credentials: `JIRA_EMAIL` and `JIRA_API_TOKEN`; if only the token is
   missing, the macOS keychain item `squad-jira` for the account `JIRA_EMAIL` (the
-  email is always needed). The credential goes to curl on stdin, never on argv.
-  Reasons on exit 20: `no-credentials`, `no-site`, `bad-site`, `unauthorized`
+  email is always needed). An email or token with a line break exits 20
+  `bad-credential` before curl runs. The credential goes to curl on stdin, never on argv.
+  Reasons on exit 20: `no-credentials`, `bad-credential`, `no-site`, `bad-site`,
+  `insecure-site`, `unauthorized`
   (401), `forbidden` (403), `rate-limited` (429 after one retry), `server-error`
   (5xx), `http-error` (other 4xx), `network`, `bad-response`, `map-failed`,
   `curl-missing`, `jq-missing`, `python3-missing`, `write-failed`. HTTP 404 exits 10
   (`not-found`). A 429 waits `Retry-After` seconds (at most 30; not a number, such
-  as a date, waits 5) and retries once. Comments come from
+  as a date, waits 5) and retries once per HTTP request (the issue and each comment page
+  have their own retry). Comments come from
   `GET .../issue/<key>/comment?startAt=<n>`, all pages. Mapping: `title` = summary,
   `status` = status name, `fields.<name>` = the custom field as text (arrays joined
   by `, `, objects by `value` or `name`, null gives `""`), `author_role` by account id
