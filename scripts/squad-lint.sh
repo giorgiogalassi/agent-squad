@@ -2,7 +2,7 @@
 # squad-lint.sh — parity and contract lint for the claude/ and codex/ trees.
 #
 # Turns the exhortation in CLAUDE.md ("grep both trees before declaring
-# done") into a gate. Eighteen checks, each independent and each able to fail
+# done") into a gate. Nineteen checks, each independent and each able to fail
 # the run on its own:
 #
 #   1. path-resolution protocol presence in every skill and agent
@@ -68,7 +68,14 @@
 #      claude/modules/*/skills or claude/modules/*/agents runs `gh`, `curl`, `wget`, a
 #      Jira CLI (`jira`, `acli`), or names an `mcp__` tool; read-ticket and the other
 #      core/hooks verbs are the only way to a tracker. Escape: `lint:tracker-ok` on the
-#      same line.
+#      same line. Path-qualified calls count too (`/usr/bin/gh issue`, `./curl -s`,
+#      `~/bin/wget url`, `$(which gh)`, `command -v curl`). Prose rule: the CLI name
+#      followed by a space and a word (`the gh option`) IS flagged, as it always was;
+#      reword it or add the escape. A path that merely contains the name
+#      (`docs/gh-notes.md`, `hooks/curl.sh`) is not a call and passes.
+#  19. web tools in module agents (#562): a claude/modules/*/agents/*.md whose `tools:`
+#      frontmatter (inline or list form) names WebFetch or WebSearch must carry
+#      `<!-- lint:web-ok <reason> -->` (a non-empty reason) anywhere in the file.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -731,7 +738,7 @@ EOF2
 # even a read form of gh is allowed in module skills and agents.
 # ---------------------------------------------------------------------
 # gh, curl and wget anywhere; a Jira CLI only at a command position (prose says `--tracker jira --site`).
-TRACKER_CMD_RE='(^|[^[:alnum:]_/.-])(gh|curl|wget) +[A-Za-z-]|(^|[`;|&(]|\$\() *(jira|acli) +[A-Za-z-]'
+TRACKER_CMD_RE='(^|[^[:alnum:]_/.-])(gh|curl|wget) +[A-Za-z-]|(^|[[:space:]`;|&(=])((/|~/|\./|\.\./)[[:alnum:]_./-]*/|\./)?(gh|curl|wget) +[A-Za-z-]|(which|command +-v|type) +(gh|curl|wget)([^[:alnum:]_.-]|$)|(^|[`;|&(]|\$\() *(jira|acli) +[A-Za-z-]'
 check_tracker_verbs_only() {
   local before="$VIOLATIONS" f hit line
   section "18. tracker access only through core/hooks verbs"
@@ -744,6 +751,27 @@ $hit
 EOF3
   done < <({ find claude/modules -path '*/skills/*' -type f -name '*.md'; find claude/modules -path '*/agents/*' -type f -name '*.md'; } 2>/dev/null | sort)
   [ "$VIOLATIONS" -eq "$before" ] && ok "module skills and agents reach a tracker only through core/hooks verbs"
+}
+
+# ---------------------------------------------------------------------
+# Check 19: web tools in module agents need an explicit, reasoned marker.
+# ---------------------------------------------------------------------
+check_module_agent_web_tools() {
+  local before="$VIOLATIONS" f tools
+  section "19. module agents: web tools need lint:web-ok"
+  while IFS= read -r f; do
+    # the `tools:` value (inline, or the following `- item` lines) inside the frontmatter
+    tools="$(awk '
+      NR==1 && $0!="---" {exit}
+      NR>1 && $0=="---" {exit}
+      /^tools:/ {t=1; print; next}
+      t && /^[[:space:]]*-/ {print; next}
+      {t=0}' "$f")"
+    printf '%s\n' "$tools" | grep -qE 'WebFetch|WebSearch' || continue
+    grep -qE '<!-- *lint:web-ok +[^ ][^>]*-->' "$f" && continue
+    fail "$f: tools: lists WebFetch or WebSearch without <!-- lint:web-ok <reason> --> (a reason is required)"
+  done < <(find claude/modules -path '*/agents/*' -type f -name '*.md' 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "module agents list web tools only with a lint:web-ok reason"
 }
 
 check_path_resolution_protocol
@@ -764,6 +792,7 @@ check_chisel_categories
 check_module_boundary
 check_no_home_hooks
 check_tracker_verbs_only
+check_module_agent_web_tools
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

@@ -131,7 +131,7 @@ check "J-32 browse url" "https://acme.atlassian.net/browse/PROJ-1" "$(jq -r .sou
 check "J-32 no custom fields without config" '{}' "$(jq -c .fields "$(fileof PROJ-1)")"
 
 # J-33 insecure site: http:// is refused before any request, except localhost / 127.0.0.1
-setsite() { printf '{"memory":"repo","tracker":"jira","jira":{"site":"%s"}}\n' "$1" > "$P/.squad/config.json"; }
+setsite() { jq -nc --arg s "$1" '{memory:"repo",tracker:"jira",jira:{site:$s}}' > "$P/.squad/config.json"; }
 for S in http://example.atlassian.net http://localhost.evil.example http://localhost@evil.example http://evil.example/localhost http://127.0.0.1.evil.example http://localhost:1@evil.example http://127.0.0.1:9@evil.example http://localhost:8.evil.example; do
   setsite "$S"; : > "$CURL_SHIM_LOG"; run PROJ-1
   check "J-33 $S exits 20" 20 "$RC"; check "J-33 $S REASON" insecure-site "$(kv REASON "$OUT")"
@@ -141,6 +141,13 @@ for S in http://localhost:8080 http://127.0.0.1:8080 http://localhost; do
   setsite "$S"; : > "$CURL_SHIM_LOG"; run PROJ-1
   check "J-34 $S proceeds" 0 "$RC"
   grep -q "curl .*$S/rest/api/3/issue/PROJ-1?" "$CURL_SHIM_LOG"; check "J-34 $S requested" 0 $?
+done
+# backslash and percent-encoded @ look like localhost but are not: refused before any request
+for S in 'http://localhost\@evil.example' 'http://localhost%40evil.example'; do
+  setsite "$S"; : > "$CURL_SHIM_LOG"; run PROJ-1
+  check "J-33 $S exits 20" 20 "$RC"
+  case "$(kv REASON "$OUT")" in bad-site|insecure-site) ok "J-33 $S REASON refused";; *) bad "J-33 $S REASON refused";; esac
+  check "J-33 $S no curl call" 0 "$(wc -l < "$CURL_SHIM_LOG" | tr -d ' ')"
 done
 setsite "https://acme.atlassian.net"
 
