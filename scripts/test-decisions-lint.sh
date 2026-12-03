@@ -169,5 +169,46 @@ has "SessionStart orientation prints the cite line" "cites [2026-10-19] without 
 printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$TMPROOT/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
 check "next SessionEnd clears the finding once committed" "no" "$([ -f "$PDIR/.decisions-lint" ] && echo yes || echo no)"
 
+# ---- scope note and several targets on Supersedes lines (#580)
+cat > "$DEC" <<'EOF'
+# Decisions
+
+## [2026-10-30] Market-driven learning plan adopted; five open points decided
+Body.
+
+## [2026-10-22] A
+Body.
+
+## [2026-10-22] B
+Body.
+
+## [2026-10-01] Use X (v2)
+Body.
+
+## [2026-11-01] Later
+Supersedes in part: [2026-10-30] Market-driven learning plan adopted (the open "second model provider" point only)
+
+## [2026-11-02] Multi
+Supersedes in part: [2026-10-22] A (x) and [2026-10-22] B (y)
+
+## [2026-11-03] Parens
+Supersedes: [2026-10-01] Use X (v2)
+EOF
+r="$(bash "$LINT" check "$DEC")"
+lacks "scope note: target found" "TARGET_NOT_FOUND" "$r"
+bash "$LINT" fix "$DEC" >/dev/null
+check "fix marks A" "Superseded in part by: [2026-11-02] Multi" "$(sed -n '/^## \[2026-10-22\] A$/{n;p;}' "$DEC")"
+check "fix marks B" "Superseded in part by: [2026-11-02] Multi" "$(sed -n '/^## \[2026-10-22\] B$/{n;p;}' "$DEC")"
+check "fix marks scoped target" "Superseded in part by: [2026-11-01] Later" "$(sed -n '/^## \[2026-10-30\]/{n;p;}' "$DEC")"
+check "title ending in parens matches" "Superseded by: [2026-11-03] Parens" "$(sed -n '/^## \[2026-10-01\]/{n;p;}' "$DEC")"
+sum1="$(cksum < "$DEC")"; bash "$LINT" fix "$DEC" >/dev/null
+check "second fix changes nothing" "$sum1" "$(cksum < "$DEC")"
+printf '\n## [2026-11-04] Ghost\nSupersedes in part: [2026-10-22] Nonexistent (scope)\n' >> "$DEC"
+has "missing target still reported" "DECISIONS_TARGET_NOT_FOUND" "$(bash "$LINT" check "$DEC")"
+printf '# Archive\n\n## [2026-09-01] Archived thing\nBody.\n' > "$PDIR/decisions-archive.md"
+printf '\n## [2026-11-05] Arch\nSupersedes: [2026-09-01] Archived thing (scope)\n' >> "$DEC"
+lacks "archived target with scope found" "Archived thing" "$(bash "$LINT" check "$DEC")"
+rm -f "$PDIR/decisions-archive.md"
+
 echo "---"; echo "passed: $PASS  failed: $FAIL"
 [ "$FAIL" -eq 0 ]

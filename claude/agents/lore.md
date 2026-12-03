@@ -241,7 +241,13 @@ directly under the entry heading. Partial supersession uses
 `Supersedes in part: [YYYY-MM-DD] <title>` on the newer one: the older entry
 stays ACTIVE (it still loads in the decisions window); only a full
 `Superseded by:` line deactivates it, and the lint treats `Supersedes in part:`
-as a valid marker. Never delete a superseded entry in
+as a valid marker. A marker may add a scope note in trailing parentheses
+(`Supersedes in part: [YYYY-MM-DD] <title> (<scope>)`; ignored for matching)
+and name several targets joined by ` and [YYYY-MM-DD] `
+(`Supersedes in part: [D1] <title 1> (<scope 1>) and [D2] <title 2> (<scope 2>)`);
+each target gets its own inverse marker, without the scope note. `lore decide
+--supersedes` writes the plain single-target `Supersedes:` line; the scope
+note and multi-target forms are written by hand and the lint accepts them. Never delete a superseded entry in
 place. Cap: 60 active entries (no `Superseded by:` line), checked at
 every `lore prefer` write; at the cap, move superseded entries to
 `projects/<n>/decisions-archive.md` (same format, never loaded by
