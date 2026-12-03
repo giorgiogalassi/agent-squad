@@ -736,12 +736,19 @@ def plugin_units(files, taken, source):
             if not g.startswith(pre):
                 continue
             parts = g[len(pre):].split("/")
+            # Root layout (`skills/`, `agents/`, `hooks/`) and the core/modules layout
+            # (`core/<kind>/`, `modules/<module>/<kind>/`) share the same unit rules.
+            base = ""
+            if parts[0] == "core" and len(parts) > 1:
+                base, parts = "core/", parts[1:]
+            elif parts[0] == "modules" and len(parts) > 2:
+                base, parts = "modules/" + parts[1] + "/", parts[2:]
             if parts[0] == "skills" and len(parts) > 2:
-                found.append(pre + "skills/" + parts[1])
+                found.append(pre + base + "skills/" + parts[1])
             elif parts[0] == "agents" and len(parts) == 2:
                 found.append(g)
             elif parts[0] == "hooks" and len(parts) > 1:
-                found.append(pre + "hooks")
+                found.append(pre + base + "hooks")
         for uid in sorted(set(found)):
             if uid not in taken:
                 taken.add(uid)
@@ -828,7 +835,10 @@ def discover(snap, scout_path=None):
     if extra:
         areas = [x.id for x in extra]
         if source != "scout":
-            units = [u for u in units if not any(u.id.startswith(a + "/") for a in areas)]
+            # `core/` and `modules/<module>/` only contain areas: their folder unit gives way too.
+            boxes = set(m.group(1) for a in areas
+                        for m in [re.match(r"^(.*?(?:^|/)(?:core|modules/[^/]+))/(?:skills|agents|hooks)(?:/|$)", a)] if m)
+            units = [u for u in units if u.id not in boxes and not any(u.id.startswith(a + "/") for a in areas)]
         units += extra
         source = source or "manifest"
     aliases, bases = [], []
