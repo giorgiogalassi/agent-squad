@@ -34,7 +34,7 @@ Skill and command names are the same as before.
   and the project glossary. Only the sentences that fail are rewritten. (#535)
 - **Typed Reader results.** Reader now returns counts (guesses, inferred, blockers) and a
   readiness result that is validated against a schema. (#534)
-- **Contract schemas.** Version 0 JSON schemas for drafts, readiness results and measures,
+- **Contract schemas.** Version 0 JSON schemas for tickets (issue shape), drafts and readiness results,
   checked by `squad-validate.py`. An unsupported schema type exits 20 with
   `REASON=unsupported-schema` and no Python traceback. (#533, #566)
 - **ADR stubs from Archy.** Archy writes one `Status: Proposed` ADR stub per architectural
