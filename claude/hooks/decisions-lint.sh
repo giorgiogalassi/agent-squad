@@ -89,6 +89,20 @@ lint() { # lint <check|fix> <file> <newkeys>
     }
     return 0
   }
+  # strip_scope: drop the last balanced "(...)" group at the end of a target
+  # title when it follows a space; the title itself keeps its own parentheses
+  # because matching is by prefix.
+  function strip_scope(t,   n, i, depth, c) {
+    if (substr(t, length(t), 1) != ")") return t
+    depth = 0
+    for (i = length(t); i >= 1; i--) {
+      c = substr(t, i, 1)
+      if (c == ")") depth++
+      else if (c == "(") { depth--; if (depth == 0) break }
+    }
+    if (i > 1 && depth == 0 && substr(t, i - 1, 1) == " ") return trim(substr(t, 1, i - 1))
+    return t
+  }
   function label(i) { return "[" date[i] "] " title[i] }
   function prepare(   i, k, j, c, n, seen, cs, d, ln, tgt) {
     for (i = 1; i <= n_e; i++) dset[date[i]] = 1
@@ -141,10 +155,21 @@ lint() { # lint <check|fix> <file> <newkeys>
     if ($0 ~ /^Supersedes( in part)?: /) {
       isp = ($0 ~ /^Supersedes in part:/)
       body = $0; sub(/^Supersedes( in part)?: */, "", body)
-      k = ++nsup[cur]; part[cur, k] = isp
-      if (match(body, /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/)) {
-        sd[cur, k] = substr(body, 2, 10); st[cur, k] = trim(substr(body, 13))
-      } else { sd[cur, k] = ""; st[cur, k] = trim(body) }
+      if (!match(body, /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/)) {
+        k = ++nsup[cur]; part[cur, k] = isp; sd[cur, k] = ""; st[cur, k] = trim(body)
+        next
+      }
+      # Several targets: " and [YYYY-MM-DD] " separates them; each may end in a
+      # " (<scope note>)" that is ignored for matching.
+      while (body != "") {
+        k = ++nsup[cur]; part[cur, k] = isp
+        sd[cur, k] = substr(body, 2, 10)
+        rest = substr(body, 13)
+        if (match(rest, / and \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\] /)) {
+          seg = substr(rest, 1, RSTART - 1); body = substr(rest, RSTART + 5)
+        } else { seg = rest; body = "" }
+        st[cur, k] = strip_scope(trim(seg))
+      }
       next
     }
     if ($0 ~ /^Superseded (in part )?by: /) {

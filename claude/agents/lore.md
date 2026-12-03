@@ -35,7 +35,7 @@ deduce project from git, name and map it (`lore map`), migrate legacy `.squad/`,
 update INDEX;
 `lore recover` = explicit rebuild from git evidence, confirm, write;
 `lore prefer "<x>"` = record a preference, global or project-only;
-`lore decide "<title>: <body>" [--supersedes "<date> <title>"] [--rule]` = record a project decision;
+`lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part] [--rule]` = record a project decision;
 `lore supersede "<title>"...` = retire decisions.md entries;
 `lore audit [project]` = list entries the checkout no longer bears out, and batch items of merged issues.
 
@@ -241,9 +241,15 @@ directly under the entry heading. Partial supersession uses
 `Supersedes in part: [YYYY-MM-DD] <title>` on the newer one: the older entry
 stays ACTIVE (it still loads in the decisions window); only a full
 `Superseded by:` line deactivates it, and the lint treats `Supersedes in part:`
-as a valid marker. Never delete a superseded entry in
-place. Cap: 60 active entries (no `Superseded by:` line), checked at
-every `lore prefer` write; at the cap, move superseded entries to
+as a valid marker. A marker may add a scope note in trailing parentheses
+(`Supersedes in part: [YYYY-MM-DD] <title> (<scope>)`; ignored for matching)
+and name several targets joined by ` and [YYYY-MM-DD] `
+(`Supersedes in part: [D1] <title 1> (<scope 1>) and [D2] <title 2> (<scope 2>)`);
+each target gets its own inverse marker, without the scope note.
+`lore decide` writes these forms: `--supersedes` is repeatable, a value may end
+in ` (<scope>)`, and `--in-part` selects `Supersedes in part:`. Never delete a
+superseded entry in place. Cap: 60 active entries (no `Superseded by:`
+line), checked at every `lore prefer` write; at the cap, move superseded entries to
 `projects/<n>/decisions-archive.md` (same format, never loaded by
 default). At the cap with nothing superseded, append anyway and print
 `Lore: decisions.md over cap (N active) — supersede or archive manually.`
@@ -259,19 +265,21 @@ without its project name: the provenance tag reads `from local`, never the
 project's own name (#401); `lore fold` also rewrites local-only names to
 `local` in event lines.
 
-## `lore decide "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>"] [--rule]`
+## `lore decide "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part] [--rule]`
 
 The single write path for a project decision from any session
 (`lore prefer` project-only calls the same writer). Run it, do not
 hand-edit `decisions.md`:
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>"] [--rule]
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part] [--rule]
 ```
 
 Read `OUTCOME`, `CHANGED`, `ENTRY`, `ARCHIVED` and any `DECISIONS_*` line.
-Exit 10 = `--supersedes` names no entry or several (list candidates, ask,
-write nothing); 2 = usage; 20 = resolution or I/O failure. The script appends
+`--supersedes` may repeat (several targets, one `Supersedes:` line joined by
+` and `); `--in-part` writes `Supersedes in part:` and the older entries stay
+active. Exit 10 = a `--supersedes` names no entry or several (list
+candidates, ask, write nothing); 2 = usage; 20 = resolution or I/O failure. The script appends
 the entry in the Decision format below, applies both markers, moves fully
 superseded entries to `decisions-archive.md` over the 60-active cap, warns
 (`DECISIONS_OVER_CAP`, `DECISIONS_OVER_RULE_CAP`) over the 60-active and
