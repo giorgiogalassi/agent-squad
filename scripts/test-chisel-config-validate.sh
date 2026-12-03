@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the chisel.ralph.review_rounds key in claude/hooks/chisel-config-validate.py:
+# Tests the chisel.ralph.review_rounds key in claude/modules/readiness/hooks/chisel-config-validate.py:
 # the schema is parsed from claude/skills/chisel/SKILL.md, then configs are checked.
 # Usage: scripts/test-chisel-config-validate.sh   (bash 3.2, needs python3)
 set -u
@@ -11,7 +11,7 @@ py() {
 import importlib.util, json, sys
 from pathlib import Path
 root, cfg = Path(sys.argv[1]), json.loads(sys.argv[2])
-spec = importlib.util.spec_from_file_location("v", root / "claude/hooks/chisel-config-validate.py")
+spec = importlib.util.spec_from_file_location("v", root / "claude/modules/readiness/hooks/chisel-config-validate.py")
 v = importlib.util.module_from_spec(spec); spec.loader.exec_module(v)
 schema = v.parse_schema(root / "claude/skills/chisel/SKILL.md")
 violations, _ = v.validate_config(cfg, schema)
@@ -64,7 +64,7 @@ mkdir -p "$TMP/home" "$TMP/vault/projects/p/.squad" "$TMP/proj"
 printf '{"projects":{"p":"%s"}}\n' "$TMP/proj" > "$TMP/vault/lore-config.json"
 printf '{"chisel":{"mode":"detached","issue_prefix":"SQ"}}\n' > "$TMP/vault/projects/p/.squad/chisel-config.json"
 git init -q "$TMP/proj"
-out="$(cd "$TMP/proj" && HOME="$TMP/home" SECOND_BRAIN_PATH="$TMP/vault" python3 -I "$REPO_ROOT/claude/hooks/chisel-config-validate.py" 2>&1)"; rc=$?
+out="$(cd "$TMP/proj" && HOME="$TMP/home" SECOND_BRAIN_PATH="$TMP/vault" python3 -I "$REPO_ROOT/claude/modules/readiness/hooks/chisel-config-validate.py" 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then PASS=$((PASS+1)); echo "ok   validator exits 0 with an empty HOME"; else FAIL=$((FAIL+1)); echo "FAIL validator with an empty HOME: rc=$rc $out"; fi
 
 echo "$PASS passed, $FAIL failed"

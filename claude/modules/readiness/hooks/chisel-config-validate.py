@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Validate every chisel-config.json in the vault against the schema
-documented in claude/skills/chisel/SKILL.md.
+documented in the Chisel skill's SKILL.md.
 
 The schema (allowed keys per mode, and the connected-mode disavowed key
 list) is parsed at runtime from the SKILL.md's "## Configuration flow"
@@ -59,12 +59,16 @@ PROJECT_KEYS = {"owner", "number"}
 RALPH_KEYS = {"review_rounds"}
 DRIFT_KEYS = {"days", "commits"}
 
-SKILL_MD_RELATIVE = "claude/skills/chisel/SKILL.md"
+# This script lives in <plugin root>/modules/readiness/hooks/. Chisel's SKILL.md is
+# looked up under the plugin root (and the project checkout), never by a path
+# hard-coded into the module boundary.
+PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+SKILL_MD_PARTS = ("skills", "chisel", "SKILL.md")
 
 
 def resolve_paths():
     """Run path-resolve.sh and return (vault_path, project_root, state_dir_name)."""
-    script = Path(__file__).resolve().parent.parent / "core" / "hooks" / "path-resolve.sh"
+    script = PLUGIN_ROOT / "core" / "hooks" / "path-resolve.sh"
     if not script.exists():
         fail(f"path-resolve.sh not found at {script}; cannot resolve vault path.")
     try:
@@ -112,12 +116,11 @@ def find_skill_md(project_root):
     """
     candidates = []
     if project_root:
-        candidates.append(Path(project_root) / SKILL_MD_RELATIVE)
-    # Fall back to resolving relative to this script's own repo checkout,
-    # in case PROJECT_ROOT points somewhere unexpected.
-    candidates.append(Path(__file__).resolve().parents[2] / SKILL_MD_RELATIVE)
-    # Plugin layout: <plugin root>/hooks/<this script>, <plugin root>/skills/...
-    candidates.append(Path(__file__).resolve().parents[1] / "skills" / "chisel" / "SKILL.md")
+        candidates.append(Path(project_root) / "claude" / Path(*SKILL_MD_PARTS))
+    # Plugin layout: Chisel's skill under the plugin root (or, once Chisel joins
+    # the readiness module, under modules/readiness).
+    candidates.append(PLUGIN_ROOT / Path(*SKILL_MD_PARTS))
+    candidates.append(PLUGIN_ROOT / "modules" / "readiness" / Path(*SKILL_MD_PARTS))
     # Legacy copy-install layouts: skill under ~/.claude/skills or ~/.agents/skills.
     candidates.append(Path.home() / ".claude" / "skills" / "chisel" / "SKILL.md")
     candidates.append(Path.home() / ".agents" / "skills" / "chisel" / "SKILL.md")
@@ -464,7 +467,7 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(
         description=(
             "Validate every chisel-config.json in the vault against the "
-            "schema documented in claude/skills/chisel/SKILL.md."
+            "schema documented in the Chisel skill's SKILL.md."
         )
     )
     parser.add_argument(
