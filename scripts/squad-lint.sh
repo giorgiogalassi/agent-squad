@@ -78,6 +78,12 @@
 #      frontmatter (inline or list form) names WebFetch or WebSearch must carry
 #      `<!-- lint:web-ok <reason> -->` (a reason with at least one letter or digit) anywhere
 #      in the file.
+#  20. no live reference to a moved path (#565): no tracked file spells
+#      claude/skills/{forge,archy,challenge,chisel}, claude/agents/{reader,challenge}.md
+#      or claude/hooks/<file that now lives in claude/core/hooks>. Scanned: claude/,
+#      scripts/, docs/, .github/ and the root *.md. Excluded on purpose: JOURNAL.md and
+#      CHANGELOG* (history describing the old layout is not a live reference) and this
+#      script. Escape: `lint:moved-path-ok` on the same line (tests that seed a stale ref).
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -176,7 +182,7 @@ check_path_resolution_protocol() {
       ok "$f: pure delegating wrapper (explicitly does no work itself) — path resolution belongs to the agent it hands off to, skipping"
       continue
     fi
-    # The protocol block moved into hooks/squad-env.sh (SessionStart exports
+    # The protocol block moved into core/hooks/squad-env.sh (SessionStart exports
     # SQUAD_* once). A file may no longer carry the full block (run the script,
     # read the five keys from its output) and must carry the env fallback:
     # $SQUAD_PROJECT_ROOT plus "bash <path>/path-resolve.sh" for sessions
@@ -780,6 +786,30 @@ check_module_agent_web_tools() {
   [ "$VIOLATIONS" -eq "$before" ] && ok "module agents list web tools only with a lint:web-ok reason"
 }
 
+# ---------------------------------------------------------------------
+# Check 20: no live reference to a path the module split moved (#565).
+# The moved hook names are derived: a file in claude/core/hooks that claude/hooks no
+# longer has. JOURNAL.md and CHANGELOG* describe the old layout as history: excluded.
+# ---------------------------------------------------------------------
+check_no_moved_path_refs() {
+  local before="$VIOLATIONS" f hit line moved re
+  section "20. no live reference to a moved path"
+  moved="$(for f in claude/core/hooks/*; do b="${f##*/}"; [ -e "claude/hooks/$b" ] || printf '%s|' "$b"; done)"
+  moved="${moved%|}"
+  re='(^|[^[:alnum:]_.-])claude/(skills/(forge|archy|challenge|chisel)|agents/(reader|challenge)\.md)'
+  [ -n "$moved" ] && re="$re|(^|[^[:alnum:]_.-])claude/hooks/($moved)([^[:alnum:]_.-]|\$)"
+  while IFS= read -r f; do
+    case "$f" in scripts/squad-lint.sh|JOURNAL.md|CHANGELOG*|./JOURNAL.md|./CHANGELOG*) continue ;; esac
+    hit="$(grep -nE "$re" "$f" 2>/dev/null | grep -vF 'lint:moved-path-ok')"
+    [ -n "$hit" ] && while IFS= read -r line; do
+      fail "$f:${line%%:*}: references a path moved by the module split (#529); use claude/modules/readiness/... or claude/core/hooks/..."
+    done <<EOF4
+$hit
+EOF4
+  done < <({ find claude scripts docs .github -type f 2>/dev/null; find . -maxdepth 1 -type f -name '*.md' 2>/dev/null | sed 's#^\./##'; } | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no file references a moved path"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -799,6 +829,7 @@ check_module_boundary
 check_no_home_hooks
 check_tracker_verbs_only
 check_module_agent_web_tools
+check_no_moved_path_refs
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

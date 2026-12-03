@@ -5,8 +5,8 @@ loading another skill's text into context has no return-value semantics
 and is a soft, easily-skipped dependency, which is exactly what got
 removed in Iteration 19. Path resolution is the one deliberate exception,
 and it resolves the tension by being a *script*, not a shared skill or
-doc: the SessionStart hook `hooks/squad-env.sh` runs the plugin's
-`hooks/path-resolve.sh` once and exports five values to `$CLAUDE_ENV_FILE`
+doc: the SessionStart hook `core/hooks/squad-env.sh` runs the plugin's
+`core/hooks/path-resolve.sh` once and exports five values to `$CLAUDE_ENV_FILE`
 (`SQUAD_VAULT_PATH`/`SQUAD_PROJECT_ROOT`/`SQUAD_DISPLAY_NAME`/`SQUAD_DIR`/`SQUAD_TRACKER_MODE`;
 `SQUAD_TRACKER_MODE` is `detached` unless `chisel.mode` is provably `connected`),
 which every later Bash call in the session, subagents included, sees.

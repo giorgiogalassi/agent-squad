@@ -133,7 +133,7 @@ elif [ -x "$HOOK_DIR/../core/hooks/path-resolve.sh" ]; then
       TRACKER_MODE) TRACKER_MODE="$_value" ;;
       STATE_DIR) STATE_DIR="$_value" ;;
     esac
-  done < <("$HOOK_DIR/../core/hooks/path-resolve.sh")
+  done < <("$HOOK_DIR/../core/hooks/path-resolve.sh" 2>/dev/null)  # exit 10 (unmapped repo) and its notes stay silent: a hook never prints stderr noise
 else
   # path-resolve.sh not installed alongside this hook — degrade to
   # resolving inline rather than failing the whole orientation.
@@ -166,9 +166,9 @@ emit_json() {
   local msg="$1" mode="${2:-full}"
   if command -v jq >/dev/null 2>&1; then
     if [ "$mode" = "msg-only" ]; then
-      jq -n --arg msg "$msg" '{systemMessage: $msg}'
+      jq -nc --arg msg "$msg" '{systemMessage: $msg}'
     else
-      jq -n --arg msg "$msg" --arg t "$SESSION_TITLE" '{systemMessage: $msg, hookSpecificOutput: ({hookEventName: "SessionStart", additionalContext: $msg} + (if $t != "" then {sessionTitle: $t} else {} end))}'
+      jq -nc --arg msg "$msg" --arg t "$SESSION_TITLE" '{systemMessage: $msg, hookSpecificOutput: ({hookEventName: "SessionStart", additionalContext: $msg} + (if $t != "" then {sessionTitle: $t} else {} end))}'
     fi
     return
   fi

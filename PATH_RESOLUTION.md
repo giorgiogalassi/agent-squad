@@ -230,6 +230,14 @@ Resolution order: the repo config first, then the vault mapping.
    exit 10, `run /ready --init`. The vault default is never invented. First-contact
    callers (`lore map`, `lore need`) set `SQUAD_ALLOW_UNMAPPED=1` to skip this exit.
 
+`SQUAD_ALLOW_UNMAPPED` (any non-empty value) turns off only the exit 10 of case 4 above:
+`path-resolve.sh` then resolves an unmapped repo against the default vault instead of
+stopping. It is set by first-contact callers (`lore map`, `lore need`) and is not an
+operator switch. It does not change cases 2 and 3 (repo config, `memory: vault` without a
+mapping). The SessionStart and SessionEnd hooks (`lore-orient.sh`, `lore-checkpoint.sh`)
+do not set it: they call `path-resolve.sh` with stderr discarded, so an unmapped repo
+(exit 10) leaves them exit 0 with at most one line of output.
+
 Without a repo config the output is byte-identical to before (six lines).
 `path-resolve.sh --project-root` prints only `PROJECT_ROOT=` (no mapping lookup, exit 0).
 In repo mode `lore-core root` appends `.squad/` to `<project>/.gitignore` when no line

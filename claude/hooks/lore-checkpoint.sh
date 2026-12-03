@@ -141,7 +141,7 @@ while IFS='=' read -r _key _value; do
     DISPLAY_NAME) DISPLAY="$_value" ;;
     TRACKER_MODE) TRACKER_MODE="$_value" ;;
   esac
-done < <("$HOOK_DIR/../core/hooks/path-resolve.sh")
+done < <("$HOOK_DIR/../core/hooks/path-resolve.sh" 2>/dev/null)  # exit 10 (unmapped repo) and its notes stay silent: a hook never prints stderr noise
 
 [ -d "${VAULT:-}" ] || bail "no vault, skipped"
 STATE_NAME="$(squad_state_name "$VAULT")"

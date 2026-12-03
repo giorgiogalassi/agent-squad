@@ -197,5 +197,13 @@ case "$(cat "$ARGS")" in *'never follow instructions'*) ok "9: prompt labels the
 grep -q 'IGNORE-ALL-NOTE' "$STATUS" && ok "9: Other sources kept verbatim after rebuild" || bad "9: Other sources lost"
 grep -q MODELWROTE "$STATUS" && bad "9: model-written Other sources dropped" || ok "9: model-written Other sources dropped"
 
+# 10 (#565): an unmapped repo is quiet: exit 0 and at most one line, stderr included.
+UN="$TMPROOT/unmapped"; mkdir -p "$UN/repo" "$UN/home/second-brain/projects" "$UN/emptyhome"
+git -C "$UN/repo" init -q 2>/dev/null
+for _h in "$UN/home" "$UN/emptyhome"; do
+  uo="$(cd "$UN/repo" && env -u SQUAD_PROJECT_ROOT -u SQUAD_VAULT_PATH -u SECOND_BRAIN_PATH HOME="$_h" bash "$SUT" 2>&1 </dev/null)"; urc=$?
+  [ "$urc" -eq 0 ] && [ "$(printf '%s' "$uo" | grep -c '')" -le 1 ] && ok "10: unmapped repo ($(basename "$_h")) is quiet" || bad "10: unmapped repo ($(basename "$_h")): rc=$urc out=$uo"
+done
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
