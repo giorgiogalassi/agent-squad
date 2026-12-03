@@ -71,11 +71,11 @@ squad_resolve || fail20 not-configured "path resolution failed; run /ready --ini
 # default is false in repo mode (CONTEXT=repo from path-resolve.sh) and true in vault
 # mode, with or without a config file (#532).
 if [ "$HAVE_CONFIG" = 0 ] && [ -f "$SQUAD_DIR/config.json" ]; then CONFIG="$SQUAD_DIR/config.json"; fi
-if [ "${CONTEXT:-}" = repo ]; then APPLY=false; else APPLY=true; fi
+APPLY="$(squad_apply_on)"
 TRACKER=github
 if [ -n "$CONFIG" ]; then
   jq -e . "$CONFIG" >/dev/null 2>&1 || fail20 bad-config "invalid JSON in $CONFIG"
-  APPLY="$(jq -r --arg d "$APPLY" 'if (.apply | type) == "boolean" then (.apply | tostring) else $d end' "$CONFIG")"
+  APPLY="$(squad_apply_on "$CONFIG")"
   TRACKER="$(jq -r '(.tracker // "github") | strings' "$CONFIG" 2>/dev/null)"
   [ -n "$TRACKER" ] || TRACKER=github
 fi

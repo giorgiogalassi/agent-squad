@@ -52,7 +52,7 @@
 #  14. first contact through lore map (#429): claude/skills/seed/SKILL.md must
 #      not call `lore-map.sh set` (it calls `lore map`).
 #  15. one definition of the interface-level categories (#483): they live in
-#      claude/modules/readiness/agents/reader.md; claude/skills/chisel/SKILL.md refers to it and
+#      claude/modules/readiness/agents/reader.md; claude/modules/readiness/skills/chisel/SKILL.md refers to it and
 #      must not name two or more of their distinctive labels (`public API shape`,
 #      `new dependency`, `behaviour between units`).
 #
@@ -253,11 +253,11 @@ check_config_field_cross_references() {
 
   fields="review_label state_labels tracker"
   chisel_skill_files=""
-  [ -f claude/skills/chisel/SKILL.md ] && chisel_skill_files="$chisel_skill_files claude/skills/chisel/SKILL.md"
+  [ -f claude/modules/readiness/skills/chisel/SKILL.md ] && chisel_skill_files="$chisel_skill_files claude/modules/readiness/skills/chisel/SKILL.md"
   [ -f codex/skills/chisel/SKILL.md ] && chisel_skill_files="$chisel_skill_files codex/skills/chisel/SKILL.md"
 
   if [ -z "$chisel_skill_files" ]; then
-    fail "neither claude/skills/chisel/SKILL.md nor codex/skills/chisel/SKILL.md found — cannot determine which chisel-config.json fields are written"
+    fail "neither claude/modules/readiness/skills/chisel/SKILL.md nor codex/skills/chisel/SKILL.md found — cannot determine which chisel-config.json fields are written"
     return
   fi
 
@@ -284,7 +284,7 @@ check_config_field_cross_references() {
       loc="${hit%%:*}"
       rest="${hit#*:}"
       lineno="${rest%%:*}"
-      fail "$loc:$lineno: reads config field \`${field}\` as a selector but no chisel-config.json schema in claude/skills/chisel/SKILL.md or codex/skills/chisel/SKILL.md writes \`${field}\` — either the schema is missing the field or this reference should be removed"
+      fail "$loc:$lineno: reads config field \`${field}\` as a selector but no chisel-config.json schema in claude/modules/readiness/skills/chisel/SKILL.md or codex/skills/chisel/SKILL.md writes \`${field}\` — either the schema is missing the field or this reference should be removed"
     done <<EOF
 $reads
 EOF
@@ -650,7 +650,7 @@ check_seed_uses_lore_map() {
 }
 
 check_chisel_categories() {
-  local before="$VIOLATIONS" f=claude/skills/chisel/SKILL.md n=0 p
+  local before="$VIOLATIONS" f=claude/modules/readiness/skills/chisel/SKILL.md n=0 p
   section "15. interface-level categories defined once"
   if [ -f "$f" ]; then
     for p in 'public API shape' 'new dependency' 'behaviour between units'; do

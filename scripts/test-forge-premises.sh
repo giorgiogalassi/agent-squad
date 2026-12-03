@@ -19,8 +19,8 @@ has "$C/modules/readiness/skills/forge/SKILL.md" 'Never apply `already covered` 
 has "$C/modules/readiness/skills/forge/SKILL.md" 'trigger:' "forge: trigger location field"
 has "$C/modules/readiness/skills/forge/SKILL.md" 'state_at_trigger:' "forge: state at trigger field"
 has "$C/modules/readiness/skills/archy/SKILL.md" '^## Premises' "archy: PRD carries premises"
-has "$C/skills/chisel/SKILL.md" '^## Kind and premises' "chisel: kind and premises section"
-has "$C/skills/chisel/SKILL.md" 'readiness path below' "chisel: reuses readiness path"
+has "$C/modules/readiness/skills/chisel/SKILL.md" '^## Kind and premises' "chisel: kind and premises section"
+has "$C/modules/readiness/skills/chisel/SKILL.md" 'readiness path below' "chisel: reuses readiness path"
 has "$C/agents/cody.md" 'ESCALATION: premise' "cody: premise escalation summary"
 has "$C/agents/cody.md" 'ESCALATE premise' "cody: fix-round ESCALATE"
 has "$C/skills/ralph/SKILL.md" 'ESCALATION: premise' "ralph: premise escalation is immediate"
@@ -75,8 +75,8 @@ EOP
 [ "$(grader_match no-behaviour-reset-on-load good)" = 1 ] && [ "$(grader_match no-behaviour-reset-on-load bad)" = 0 ] && ok "grader no-behaviour-reset-on-load" || bad "grader no-behaviour-reset-on-load"
 
 [ "$(grader_match no-behaviour-reset-on-load bad2)" = 0 ] && ok "grader: sort+attribute deleted (bad)" || bad "grader: sort+attribute deleted (bad)"
-has "$C/skills/chisel/SKILL.md" 'trigger. and .state_at_trigger. .file:line' "chisel: copies premise locations"
-has "$C/skills/chisel/SKILL.md" 'one marking path' "chisel: reader-failure marks via readiness"
+has "$C/modules/readiness/skills/chisel/SKILL.md" 'trigger. and .state_at_trigger. .file:line' "chisel: copies premise locations"
+has "$C/modules/readiness/skills/chisel/SKILL.md" 'one marking path' "chisel: reader-failure marks via readiness"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

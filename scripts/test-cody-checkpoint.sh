@@ -313,7 +313,7 @@ grep -q 'is still a stall and costs one `Attempts`' "$RALPH" && ok "ralph: wip s
 grep -q 'Never amend a `wip` commit' "$CODY" && ok "cody.md: wip never amended" || bad "cody.md: wip never amended"
 ! grep -q 'turn budget: 80' "$RALPH" && ok "ralph: no phantom turn budget" || bad "ralph: no phantom turn budget"
 grep -q 'Size: large' "$RALPH" && ok "ralph: reads Size: large" || bad "ralph: reads Size: large"
-grep -q 'Size: large' "$REPO_ROOT/claude/skills/chisel/SKILL.md" && ok "chisel: Size marker" || bad "chisel: Size marker"
+grep -q 'Size: large' "$REPO_ROOT/claude/modules/readiness/skills/chisel/SKILL.md" && ok "chisel: Size marker" || bad "chisel: Size marker"
 
 # 5. exits 0 on garbage input
 RC=0; printf 'not json' | bash "$SUT" >/dev/null 2>&1 || RC=$?

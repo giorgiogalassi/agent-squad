@@ -5,7 +5,7 @@ the squad's lifecycle — Chisel creates issues, Cody claims and opens
 PRs, Ralph orchestrates and escalates, and `.github/workflows/issue-lifecycle.yml`
 reconciles state on PR close. Four label families are in play, three
 configured under `chisel.state_labels` and one under `chisel.review_label`
-in `chisel-config.json` (see `claude/skills/chisel/SKILL.md` for the
+in `chisel-config.json` (see `claude/modules/readiness/skills/chisel/SKILL.md` for the
 config shape):
 
 - `review_label` (default `needs-review`) — connected mode only. Applied
@@ -146,7 +146,7 @@ deliberately avoided:
 - `claude/core/hooks/squad-labels.sh` — performs rows L1-L4, L9-L11 and D.
 - `claude/modules/readiness/hooks/squad-readiness.sh` — computes the blocker count behind row L10 and writes the `## Readiness` section.
 - `scripts/test-squad-labels.sh` — one named test group per script-performed row.
-- `claude/skills/chisel/SKILL.md`, `claude/agents/cody.md`,
+- `claude/modules/readiness/skills/chisel/SKILL.md`, `claude/agents/cody.md`,
   `claude/skills/ralph/SKILL.md` — invoke the script for their steps.
 - `.github/workflows/issue-lifecycle.yml` — clears all three
   `state_labels` plus `review_label` on merge, and clears `in_review` on

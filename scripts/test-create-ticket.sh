@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Tests for claude/core/hooks/create-ticket and trackers/github/{create-ticket,preflight}.sh (#542).
+# Uses scripts/gh-shim/gh (create mode for apply on, the default write-failing shim for apply off);
+# never real GitHub. Writes only under a temp dir. Bash 3.2.
+set -u
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/lib/test-tmp.sh"
+test_tmp_init test-create-ticket TMP
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi; }
+
+for _v in $(env | sed -n -E 's/^((SQUAD|LORE|GH_SHIM)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
+export SQUAD_INCIDENTS=off HOME="$TMP/home"; mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export SECOND_BRAIN_PATH="$TMP/novault"
+H="$REPO_ROOT/claude/core/hooks"
+CT="$H/create-ticket"
+export PATH="$REPO_ROOT/scripts/gh-shim:$PATH"
+export GH_SHIM_LOG="$TMP/gh.log"
+kv() { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
+
+# fresh <name> <apply true|false>: a repo-mode project, an empty batch dir, a clean shim.
+fresh() {
+  P="$TMP/$1"; rm -rf "$P"; mkdir -p "$P/.squad"; git -C "$P" init -q -b main
+  P="$(cd "$P" && pwd -P)"
+  printf '{"memory":"repo","apply":%s}\n' "$2" > "$P/.squad/config.json"
+  B="$P/drafts/batch-20261202-100000"; mkdir -p "$B"
+  : > "$GH_SHIM_LOG"; rm -f "$TMP/counter"
+  unset GH_SHIM_CREATE GH_SHIM_COUNTER GH_SHIM_CREATE_FAIL_AT GH_SHIM_ITEMADD_FAIL
+  if [ "$2" = true ]; then export GH_SHIM_CREATE=1 GH_SHIM_COUNTER="$TMP/counter"; fi
+}
+# mkdraft <Dn> <title> <body> <parent|-> <blocked-csv|-> <project|->
+mkdraft() {
+  jq -n --arg dk "$1" --arg t "$2" --arg b "$3" --arg par "$4" --arg bl "$5" --arg pr "$6" '
+    {key:$dk,title:$t,description:$b,comments:[],source:{tracker:"github",url:""},
+     meta:({draft_key:$dk,blocked_by:(if $bl=="-" then [] else ($bl|split(",")) end),labels:[],review_label:"needs-review"}
+       + (if $par=="-" then {} else {parent:$par} end) + (if $pr=="-" then {} else {project:$pr} end))}' > "$B/$1.json"
+}
+# mkready <Dn> <verdict>
+mkready() {
+  jq -n --arg k "$1" --arg v "$2" '{schema_version:0,ticket_key:$k,snapshot_sha256:"x",verdict:$v,
+    counts:{blockers:0,guesses:0,inferred:0},blockers:[],guesses:[],inferred:[],patch:[],ste_findings:[],rendered_markdown:""}' > "$B/$1.readiness.json"
+}
+batch3() {
+  mkdraft D1 "Parent batch" "Parent summary" - - octocat/2
+  mkdraft D2 "First slice" "First body" D1 - octocat/2
+  mkdraft D3 "Second slice" "Second body" D1 D2 octocat/2
+  mkready D2 ready; mkready D3 blocked
+}
+run() { OUT="$(cd "$P" && bash "$CT" "$@" 2>"$TMP/err")"; RC=$?; ERR="$(cat "$TMP/err")"; }
+loop() { for d in D1 D2 D3; do run --draft "$B/$d.json" --batch-dir "$B"; LAST="$OUT"; [ "$RC" = 0 ] || return 0; done; }
+creates() { grep -c 'issue create' "$GH_SHIM_LOG"; }
+
+# CT-1 apply off, write-failing shim: refused, drafts untouched, no gh call at all
+fresh a1 false; batch3
+run --preflight --batch-dir "$B"
+check "CT-1 preflight exit 10" 10 "$RC"; check "CT-1 preflight REASON" apply-off "$(kv REASON "$OUT")"
+loop
+check "CT-1 create exit 10" 10 "$RC"; check "CT-1 REASON" apply-off "$(kv REASON "$OUT")"
+check "CT-1 no gh call" 0 "$(wc -l < "$GH_SHIM_LOG" | tr -d ' ')"
+check "CT-1 no REJECTED write" 0 "$(grep -c REJECTED "$GH_SHIM_LOG")"
+[ ! -f "$B/created.json" ]; check "CT-1 no created.json" 0 $?
+[ -f "$B/D1.json" ] && [ -f "$B/D3.readiness.json" ]; check "CT-1 drafts kept" 0 $?
+
+# CT-2 apply on: the recorded calls equal the pre-split Chisel recording
+fresh a2 true; batch3
+run --preflight --batch-dir "$B"
+check "CT-2 preflight exit 0" 0 "$RC"; check "CT-2 preflight OUTCOME" ready "$(kv OUTCOME "$OUT")"
+loop
+check "CT-2 loop exit 0" 0 "$RC"
+check "CT-2 last KEY" 103 "$(kv KEY "$LAST")"
+check "CT-2 last OUTCOME" created "$(kv OUTCOME "$LAST")"
+check "CT-2 last READINESS" blocked "$(kv READINESS "$LAST")"
+check "CT-2 last PROJECT_ADD" added "$(kv PROJECT_ADD "$LAST")"
+if diff "$REPO_ROOT/scripts/fixtures/create-ticket/expected-gh-calls.txt" "$GH_SHIM_LOG" >"$TMP/diff"; then ok "CT-2 gh calls equal the pre-split recording"; else bad "CT-2 gh calls differ: $(cat "$TMP/diff")"; fi
+check "CT-2 created.json batch_id" batch-20261202-100000 "$(jq -r .batch_id "$B/created.json")"
+check "CT-2 created.json keys" "101,102,103" "$(jq -r '[.created.D1.key,.created.D2.key,.created.D3.key]|join(",")' "$B/created.json")"
+
+# CT-3 a draft already in created.json: OUTCOME=exists, no call
+fresh a3 true; batch3
+printf '{"batch_id":"batch-20261202-100000","created":{"D1":{"key":"77","url":"https://github.com/o/r/issues/77"}}}\n' > "$B/created.json"
+run --draft "$B/D1.json" --batch-dir "$B"
+check "CT-3 exit 0" 0 "$RC"; check "CT-3 OUTCOME" exists "$(kv OUTCOME "$OUT")"; check "CT-3 KEY" 77 "$(kv KEY "$OUT")"
+check "CT-3 no call" 0 "$(wc -l < "$GH_SHIM_LOG" | tr -d ' ')"
+
+# CT-4 a dependency missing from created.json: exit 10, nothing created
+fresh a4 true; batch3
+run --draft "$B/D2.json" --batch-dir "$B"
+check "CT-4 parent: exit 10" 10 "$RC"; check "CT-4 parent: REASON" dependency-not-created "$(kv REASON "$OUT")"
+printf '{"batch_id":"b","created":{"D1":{"key":"101","url":"u"}}}\n' > "$B/created.json"
+run --draft "$B/D3.json" --batch-dir "$B"
+check "CT-4 blocker: exit 10" 10 "$RC"; check "CT-4 blocker: REASON" dependency-not-created "$(kv REASON "$OUT")"
+check "CT-4 no create call" 0 "$(creates)"
+check "CT-4 created.json unchanged" '["D1"]' "$(jq -c '.created|keys' "$B/created.json")"
+
+# CT-5 partial failure, then a re-run skips the created drafts
+fresh a5 true; batch3
+export GH_SHIM_CREATE_FAIL_AT=3
+loop
+check "CT-5 failing run exit 20" 20 "$RC"
+check "CT-5 created.json holds D1 and D2" '["D1","D2"]' "$(jq -c '.created|keys' "$B/created.json")"
+unset GH_SHIM_CREATE_FAIL_AT
+loop
+check "CT-5 re-run exit 0" 0 "$RC"
+check "CT-5 re-run created D3 with the next number" 104 "$(kv KEY "$LAST")"
+check "CT-5 only one more create call" 4 "$(creates)"
+check "CT-5 D1 key kept" 101 "$(jq -r .created.D1.key "$B/created.json")"
+
+# CT-6 readiness file missing: no blocked label, READINESS=missing; custom blocked label name
+fresh a6 true; batch3; rm "$B/D3.readiness.json"
+loop
+check "CT-6 READINESS" missing "$(kv READINESS "$LAST")"
+grep -q -- '--label blocked' "$GH_SHIM_LOG"; check "CT-6 no blocked label" 1 $?
+fresh a6b true; batch3
+printf '{"memory":"repo","apply":true,"state_labels":{"blocked":"stuck"}}\n' > "$P/.squad/config.json"
+loop
+grep -q -- '--blocked-by 102 --label needs-review --label stuck' "$GH_SHIM_LOG"; check "CT-6 blocked label from config" 0 $?
+
+# CT-7 project add fails: the issue stays recorded, PROJECT_ADD=failed
+fresh a7 true; batch3
+export GH_SHIM_ITEMADD_FAIL=1
+run --draft "$B/D1.json" --batch-dir "$B"
+check "CT-7 exit 0" 0 "$RC"; check "CT-7 PROJECT_ADD" failed "$(kv PROJECT_ADD "$OUT")"
+check "CT-7 recorded" 101 "$(jq -r .created.D1.key "$B/created.json")"
+
+# CT-8 usage and bad draft
+fresh a8 true; batch3
+run --batch-dir "$B"; check "CT-8 no --draft: exit 2" 2 "$RC"
+printf '{"title":"x"}\n' > "$B/bad.json"
+run --draft "$B/bad.json" --batch-dir "$B"; check "CT-8 bad draft: exit 2" 2 "$RC"
+run --draft "$B/D1.json" --batch-dir "$TMP/nodir"; check "CT-8 missing batch dir: exit 2" 2 "$RC"
+check "CT-8 no call" 0 "$(wc -l < "$GH_SHIM_LOG" | tr -d ' ')"
+
+# CT-9 preflight: project scope missing, gh too old
+fresh a9 true; batch3
+mkdir -p "$TMP/oldgh"; printf '#!/bin/sh\ncase "$1" in --version) echo "gh version 2.40.0";; *) echo ok;; esac\n' > "$TMP/oldgh/gh"; chmod +x "$TMP/oldgh/gh"
+OLDPATH="$PATH"; PATH="$TMP/oldgh:$PATH"
+run --preflight --batch-dir "$B"
+check "CT-9 old gh: exit 20" 20 "$RC"; check "CT-9 old gh: REASON" gh-version "$(kv REASON "$OUT")"
+PATH="$OLDPATH"
+
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" = 0 ]

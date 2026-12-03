@@ -27,7 +27,7 @@ grep -q '^| L10 ' "$REPO_ROOT/LABEL_STATE_MACHINE.md" && ok "L10 row exists" || 
 
 # Chisel restating the categories fails
 fixture "$TMP/b"
-printf '\nDecide schema, public API shape, new dependency and behaviour between units.\n' >> "$TMP/b/claude/skills/chisel/SKILL.md"
+printf '\nDecide schema, public API shape, new dependency and behaviour between units.\n' >> "$TMP/b/claude/modules/readiness/skills/chisel/SKILL.md"
 sec "$TMP/b" 15 | grep -q 'restates the interface-level categories' && ok "restated categories are reported" || bad "restated categories are reported"
 bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/b" >/dev/null 2>&1 && bad "restated categories exit non-zero" || ok "restated categories exit non-zero"
 

@@ -29,6 +29,14 @@
 #   GH_SHIM_EDIT_NOOP=1                    -> edits are logged but not applied
 # Without GH_SHIM_WRITES=1 every `issue edit` stays rejected.
 # GH_SHIM_AUTH=none makes those calls fail like a logged-out gh (exit 4).
+# Create mode (create-ticket tests, #542): with GH_SHIM_CREATE=1 and GH_SHIM_COUNTER=<file>,
+#   gh issue create ...                    -> logged; prints
+#                                             https://github.com/stub-owner/stub-repo/issues/<n>
+#                                             (n = 100 + the call count kept in the counter file)
+#   gh project item-add ...                -> logged, exit 0
+#   GH_SHIM_CREATE_FAIL_AT=<k>             -> the k-th `issue create` fails (exit 1)
+#   GH_SHIM_ITEMADD_FAIL=1                 -> `project item-add` fails (exit 1)
+# Without GH_SHIM_CREATE=1 both verbs stay rejected (the write-failing shim).
 
 LOG="${GH_SHIM_LOG:-/dev/null}"
 line="gh"
@@ -139,6 +147,24 @@ if [ -n "${GH_SHIM_FIXTURES:-}" ]; then
       exit 0 ;;
   esac
 fi
+if [ "${GH_SHIM_CREATE:-}" = 1 ]; then
+  case "$cmd $sub" in
+    "issue create")
+      [ -n "${GH_SHIM_COUNTER:-}" ] || reject
+      cnt=0; [ -f "$GH_SHIM_COUNTER" ] && cnt="$(cat "$GH_SHIM_COUNTER")"
+      cnt=$((cnt + 1)); printf '%s\n' "$cnt" > "$GH_SHIM_COUNTER"
+      accept
+      if [ -n "${GH_SHIM_CREATE_FAIL_AT:-}" ] && [ "$cnt" = "$GH_SHIM_CREATE_FAIL_AT" ]; then
+        echo "gh-shim: create failed" >&2; exit 1
+      fi
+      echo "https://github.com/stub-owner/stub-repo/issues/$((100 + cnt))"
+      exit 0 ;;
+    "project item-add")
+      accept
+      [ "${GH_SHIM_ITEMADD_FAIL:-}" = 1 ] && { echo "gh-shim: item-add failed" >&2; exit 1; }
+      exit 0 ;;
+  esac
+fi
 case "$cmd $sub" in
   "issue view")
     accept
@@ -160,13 +186,14 @@ case "$cmd $sub" in
     accept; echo '[]' ;;
   "auth status")
     accept; echo 'github.com
-  Logged in to github.com account stub (shim)' ;;
+  Logged in to github.com account stub (shim)
+  - Token scopes: '"'"'project'"'"', '"'"'repo'"'"'' ;;
   "api "*)
     case "$line" in *graphql*) reject ;; esac
     if has_get "$@"; then accept; echo '{}'; else reject; fi ;;
   *)
     if [ "$cmd" = "--version" ] && [ $# -eq 1 ]; then
-      accept; echo 'gh version 0.0.0-shim'
+      accept; echo 'gh version 2.95.0 (shim)'
     else
       reject
     fi ;;

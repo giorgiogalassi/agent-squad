@@ -4,7 +4,8 @@
 # see SCRIPT_CONTRACT.md at the repo root.
 #
 # Functions that EXIT the calling script:   squad_fail
-# Functions that RETURN a code (no exit):   squad_resolve, squad_gh_write,
+# Functions that RETURN a code (no exit):   squad_resolve, squad_gh_write, squad_gh_write_out,
+#                                           squad_apply_on,
 #                                           squad_record_local, squad_emit,
 #                                           squad_local_only, squad_public_name,
 #                                           squad_vault_pr_mode, squad_vault_wt,
@@ -164,6 +165,36 @@ squad_github_repo() {
     repo="$(printf '%s' "$url" | sed -n -E 's#^(https?://([^/@]*@)?|ssh://([^/@]*@)?|git@)[^/:]+[:/]+([^/]+/[^/]+)$#\4#p' | sed 's/\.git$//')"
   fi
   printf '%s' "$repo"
+}
+
+# squad_apply_on [<config-file>]: prints true or false, whether tracker writes of the
+# readiness path are on (#539, #542). The config's `apply` key when it is a boolean, else
+# false in repo mode (CONTEXT=repo, set by squad_resolve) and true in vault mode. Without
+# a config file the default alone. Returns 1 when the config file is not valid JSON.
+squad_apply_on() {
+  local cfg="${1:-}" d=true
+  [ "${CONTEXT:-}" = repo ] && d=false
+  if [ -n "$cfg" ]; then
+    jq -r --arg d "$d" 'if (.apply | type) == "boolean" then (.apply | tostring) else $d end' "$cfg" 2>/dev/null || return 1
+  else
+    printf '%s\n' "$d"
+  fi
+}
+
+# squad_gh_write_out <out-file> <argv...>: squad_gh_write with gh's stdout kept in
+# <out-file> (for `gh issue create`, which prints the new issue's URL). Same guard:
+# refuses outside connected mode (20), returns 20 on any gh failure.
+squad_gh_write_out() {
+  local out="$1"; shift
+  if [ "${TRACKER_MODE:-}" != "connected" ]; then
+    echo "squad: refused gh write in ${TRACKER_MODE:-unresolved} mode" >&2
+    return 20
+  fi
+  if gh "$@" > "$out"; then
+    return 0
+  fi
+  echo "squad: gh $1 failed" >&2
+  return 20
 }
 
 # squad_record_local <handoff> <line>: append <line> to <handoff> unless an

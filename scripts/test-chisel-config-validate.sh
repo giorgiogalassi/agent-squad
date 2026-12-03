@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the chisel.ralph.review_rounds key in claude/modules/readiness/hooks/chisel-config-validate.py:
-# the schema is parsed from claude/skills/chisel/SKILL.md, then configs are checked.
+# the schema is parsed from claude/modules/readiness/skills/chisel/SKILL.md, then configs are checked.
 # Usage: scripts/test-chisel-config-validate.sh   (bash 3.2, needs python3)
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,7 +13,7 @@ from pathlib import Path
 root, cfg = Path(sys.argv[1]), json.loads(sys.argv[2])
 spec = importlib.util.spec_from_file_location("v", root / "claude/modules/readiness/hooks/chisel-config-validate.py")
 v = importlib.util.module_from_spec(spec); spec.loader.exec_module(v)
-schema = v.parse_schema(root / "claude/skills/chisel/SKILL.md")
+schema = v.parse_schema(root / "claude/modules/readiness/skills/chisel/SKILL.md")
 violations, _ = v.validate_config(cfg, schema)
 print("\n".join(x["message"] for x in violations) or "CLEAN")
 PY
