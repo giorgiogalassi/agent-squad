@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.26.0 — 2026-12-03
+
+### Added
+
+- [#579] Bump labels from Chisel and a CHANGELOG entry with each plugin bump (#581; closes #579)
+
 ## 1.25.0 — 2026-12-03
 
 The first module ships: **Readiness**, which checks whether a ticket can be built as
