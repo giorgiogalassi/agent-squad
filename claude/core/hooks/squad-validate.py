@@ -11,7 +11,8 @@ as either false or a schema (the map form, e.g. {"type": "string"}).
 Stdout (SCRIPT_CONTRACT.md): OUTCOME=valid|invalid and, when invalid,
 ERROR_PATH=<path in $.a[0].b form> (a missing required key reports the path
 of the missing key; a wrong type or enum value reports that value's path).
-Exit 0 valid, 10 invalid, 2 usage, 20 unreadable schema or document.
+Exit 0 valid, 10 invalid, 2 usage, 20 unreadable schema or document. A schema
+using an unsupported type exits 20 with REASON=unsupported-schema on stdout.
 """
 
 import json
@@ -28,9 +29,15 @@ TYPES = {
 }
 
 
+class UnsupportedSchema(Exception):
+    """The schema uses a construct this validator does not implement."""
+
+
 def check(value, schema, path):
     """-> the path of the first violation, or None when value conforms."""
     t = schema.get("type")
+    if t is not None and (not isinstance(t, str) or t not in TYPES):
+        raise UnsupportedSchema(repr(t))
     if t is not None and not TYPES[t](value):
         return path
     if "enum" in schema and value not in schema["enum"]:
@@ -92,7 +99,12 @@ def main(argv):
     except (OSError, ValueError) as e:
         sys.stderr.write("squad-validate: cannot read input: %s\n" % e)
         return 20
-    bad = check(doc, schema, "$")
+    try:
+        bad = check(doc, schema, "$")
+    except UnsupportedSchema as e:
+        print("REASON=unsupported-schema")
+        sys.stderr.write("squad-validate: unsupported schema type: %s\n" % e)
+        return 20
     if bad is None:
         print("OUTCOME=valid")
         return 0
