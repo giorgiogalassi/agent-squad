@@ -38,6 +38,19 @@ check "V-11 valid draft" "0/valid/" "$(run draft "$DRAFT")"
 check "V-12 draft meta null optional" '10/invalid/$.meta.project' "$(run draft "$(printf '%s' "$DRAFT" | sed 's/"parent":"P"/"project":null/')")"
 check "V-13 draft missing meta" '10/invalid/$.meta' "$(run draft '{"key":"D","title":"t","description":"d","comments":[],"source":{"tracker":"a","url":"b"}}')"
 
+# hardening (#566)
+check "V-21 extra key in closed nested object" '10/invalid/$.meta.extra' "$(run draft "$(printf '%s' "$DRAFT" | sed 's/"parent":"P"/"extra":1/')")"
+check "V-22 non-string item in string array" '10/invalid/$.meta.labels[1]' "$(run draft "$(printf '%s' "$DRAFT" | sed 's/"labels":\[\]/"labels":["a",3]/')")"
+check "V-23 missing meta.draft_key" '10/invalid/$.meta.draft_key' "$(run draft "$(printf '%s' "$DRAFT" | sed 's/"draft_key":"k",//')")"
+# unsupported schema type: run a copy of the validator beside a custom schema
+mkdir -p "$TMP/u/hooks" "$TMP/u/schemas"
+cp "$V" "$TMP/u/hooks/squad-validate.py"
+printf '%s' '{"type":"tuple"}' > "$TMP/u/schemas/draft.schema.json"
+printf '%s' '{}' > "$TMP/u/doc.json"
+UOUT="$(python3 "$TMP/u/hooks/squad-validate.py" --schema draft --file "$TMP/u/doc.json" 2>/dev/null)"; URC=$?
+check "V-24 unsupported type exits 20" 20 "$URC"
+check "V-25 unsupported type reason" "REASON=unsupported-schema" "$UOUT"
+
 # exit codes 2 and 20
 python3 "$V" --schema nope --file "$TMP/doc.json" >/dev/null 2>&1; check "V-14 unknown schema exits 2" 2 $?
 python3 "$V" --schema draft >/dev/null 2>&1; check "V-15 missing --file exits 2" 2 $?
