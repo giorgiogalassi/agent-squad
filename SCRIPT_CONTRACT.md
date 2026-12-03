@@ -160,6 +160,30 @@ it, or when the file is missing, `GLOSSARY=none` and only `glossary-synonym` is
 off. The default banned list is `claude/core/hooks/ste-banned.txt`. The STE
 dictionary is not shipped.
 
+## The `read-ticket` verb
+
+`claude/core/hooks/read-ticket <key> [--config <file>]` reads one ticket into an
+issue-shape file (ADR-0002: tracker reads are scripts). The config is `--config`,
+else `<SQUAD_DIR>/config.json`; without a file the `tracker` is `github`. It runs
+`claude/core/hooks/trackers/<tracker>/read-ticket.sh <key> <config-file|-> <out-file>`
+(`-` = no config file; `PROJECT_ROOT` is in the environment). A tracker script
+prints `KEY=value` lines (`REASON=` on failure) and exits 0, 10 (ticket not found)
+or 20 (credential or network failure); the dispatcher passes its stdout and exit
+code through. The tracker writes a temp file; the dispatcher validates it with
+`squad-validate.py --schema issue-shape` and moves it to
+`<STATE_DIR>/readiness/tickets/<key>.json`, overwritten on every read.
+
+- Stdout on success: `OUTCOME=read`, `TICKET_FILE=<path>`. It emits no `CHANGED`.
+- Exit 0 read; 2 usage, unsafe key or unknown tracker; 10 ticket not found
+  (`REASON=not-found`); 20 failure with `REASON=`: `not-configured` (path
+  resolution failed, the resolver's hint on stderr), `gh-failed`, `gh-missing`,
+  `no-repo`, `bad-config`, `invalid-shape`, `write-failed`.
+- GitHub tracker: `gh issue view <n> --repo <github.repo or origin> --json ...`
+  with gh's own login; not found = gh stderr contains `Could not resolve`. Links
+  (`parent`, `blocked_by`, `blocking`) and sub-issues come from `gh api`; a failed
+  lookup gives `[]` and no error. The key must be an issue number (else exit 2).
+- No credential value is ever written under `.squad/` or the vault.
+
 ## Contract schemas v0
 
 `claude/core/schemas/` holds the JSON documents Readiness exchanges

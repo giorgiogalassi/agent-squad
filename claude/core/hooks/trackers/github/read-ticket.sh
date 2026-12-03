@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# trackers/github/read-ticket.sh <key> <config-file|-> <out-file>
+# GitHub implementation of read-ticket (#536), with gh and its own login.
+# Writes an issue-shape JSON to <out-file>. Stdout KEY=value (REASON= on failure).
+# Exit 0 read, 2 usage (key not a number), 10 not found (gh stderr has
+# "Could not resolve"), 20 gh missing, credential, network or repo failure.
+# Repo: github.repo from the config file, else the origin remote of $PROJECT_ROOT
+# (set by the dispatcher). Links come from the REST parent_issue_url and the
+# GraphQL blockedBy/blocking fields; sub-issues from REST. A failed link or
+# sub-issue lookup gives [] and no error. Never writes a credential anywhere.
+
+. "$(dirname "${BASH_SOURCE[0]}")/../../squad-common.sh"
+
+KEY="${1:-}"; CONFIG="${2:--}"; OUT="${3:-}"
+[ -n "$KEY" ] && [ -n "$OUT" ] || squad_fail 2 "usage: read-ticket.sh <key> <config|-> <out-file>"
+case "$KEY" in
+  ''|*[!0-9]*) squad_fail 2 "github ticket key must be an issue number, got '$KEY'" ;;
+esac
+
+fail20() { squad_emit REASON "$1"; squad_fail 20 "$2"; }
+command -v gh >/dev/null 2>&1 || fail20 gh-missing "read-ticket: gh not found"
+command -v jq >/dev/null 2>&1 || fail20 jq-missing "read-ticket: jq not found"
+
+REPO=""
+if [ "$CONFIG" != "-" ] && [ -f "$CONFIG" ]; then
+  REPO="$(jq -r '(.github.repo // empty) | strings' "$CONFIG" 2>/dev/null)"
+fi
+if [ -z "$REPO" ]; then
+  URL="$(git -C "${PROJECT_ROOT:-.}" remote get-url origin 2>/dev/null)"
+  REPO="$(printf '%s' "$URL" | sed -n -E 's#^(https?://([^/@]*@)?|ssh://([^/@]*@)?|git@)[^/:]+[:/]+([^/]+/[^/]+)$#\4#p' | sed 's/\.git$//')"
+fi
+case "$REPO" in
+  */*) ;;
+  *) fail20 no-repo "read-ticket: no github.repo in config and no usable origin remote" ;;
+esac
+
+W="$(mktemp -d "${TMPDIR:-/tmp}/read-ticket.XXXXXX")" || fail20 write-failed "mktemp failed"
+trap 'rm -rf "$W"' EXIT
+
+if ! gh issue view "$KEY" --repo "$REPO" \
+     --json number,title,body,comments,labels,state,url,author,assignees \
+     >"$W/issue.json" 2>"$W/err"; then
+  if grep -q 'Could not resolve' "$W/err"; then
+    squad_emit REASON not-found
+    squad_fail 10 "issue #$KEY not found in $REPO"
+  fi
+  squad_emit REASON gh-failed
+  squad_fail 20 "gh issue view failed: $(head -n 1 "$W/err")"
+fi
+jq -e 'type == "object"' "$W/issue.json" >/dev/null 2>&1 || fail20 gh-failed "gh returned unreadable JSON"
+
+# Optional lookups: any failure leaves the default.
+echo '{}' > "$W/rest.json"; echo '[]' > "$W/sub.json"; echo '{}' > "$W/gql.json"
+gh api -X GET "repos/$REPO/issues/$KEY" >"$W/rest.json.n" 2>/dev/null && mv "$W/rest.json.n" "$W/rest.json"
+gh api -X GET "repos/$REPO/issues/$KEY/sub_issues" >"$W/sub.json.n" 2>/dev/null && mv "$W/sub.json.n" "$W/sub.json"
+OWNER="${REPO%%/*}"; NAME="${REPO#*/}"
+gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){blockedBy(first:50){nodes{number}} blocking(first:50){nodes{number}}}}}' \
+  -f o="$OWNER" -f r="$NAME" -F n="$KEY" >"$W/gql.json.n" 2>/dev/null && mv "$W/gql.json.n" "$W/gql.json"
+for f in rest sub gql; do jq -e . "$W/$f.json" >/dev/null 2>&1 || { [ "$f" = sub ] && echo '[]' > "$W/$f.json" || echo '{}' > "$W/$f.json"; }; done
+
+jq -n --slurpfile i "$W/issue.json" --slurpfile r "$W/rest.json" \
+      --slurpfile s "$W/sub.json" --slurpfile g "$W/gql.json" '
+  $i[0] as $i
+  | (if ($r[0]|type) == "object" then $r[0] else {} end) as $r
+  | (if ($s[0]|type) == "array" then $s[0] else [] end) as $s
+  | (if ($g[0]|type) == "object" then $g[0] else {} end) as $g
+  | ($g.data.repository.issue // {}) as $gi
+  | ($i.author.login // "") as $rep
+  | [($i.assignees // [])[] | .login] as $asg
+  | {
+      key: ($i.number | tostring),
+      title: ($i.title // ""),
+      description: ($i.body // ""),
+      status: (($i.state // "") | ascii_downcase),
+      labels: [($i.labels // [])[] | .name],
+      fields: {},
+      comments: [($i.comments // [])[]
+        | (.author.login // "") as $a
+        | { author_role: (if $a != "" and $a == $rep then "reporter"
+                          elif $a != "" and ($asg | index($a)) != null then "assignee"
+                          else "other" end),
+            created: (.createdAt // ""),
+            body: (.body // "") }],
+      subtasks: [$s[] | select(type == "object" and .number != null)
+        | { key: (.number | tostring), title: (.title // ""), status: ((.state // "") | ascii_downcase) }],
+      links: (
+        (if ($r.parent_issue_url // "") != ""
+           then [{type: "parent", key: ($r.parent_issue_url | split("/") | last)}] else [] end)
+        + [($gi.blockedBy.nodes // [])[] | select(.number != null) | {type: "blocked_by", key: (.number | tostring)}]
+        + [($gi.blocking.nodes // [])[] | select(.number != null) | {type: "blocking", key: (.number | tostring)}]
+      ),
+      source: { tracker: "github", url: ($i.url // "") }
+    }' > "$OUT" 2>"$W/jqerr" || fail20 map-failed "could not map the issue: $(head -n 1 "$W/jqerr")"
+
+exit 0

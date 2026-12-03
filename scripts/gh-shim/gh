@@ -10,6 +10,16 @@
 # graphql. Anything else (issue edit, pr create, api graphql, api with
 # -f/-F and no -X GET, ...) exits 1 with REJECTED logged. Never touches
 # the network. Bash 3.2 compatible.
+#
+# Fixture mode (read-ticket tests): with GH_SHIM_FIXTURES=<dir> set,
+#   gh issue view <n> ...                  -> <dir>/issue-<n>.json, else the
+#                                             "Could not resolve" error, exit 1
+#   gh api [-X GET] repos/R/issues/<n>     -> <dir>/api-issue-<n>.json, else {}
+#   gh api [-X GET] repos/R/issues/<n>/sub_issues
+#                                          -> <dir>/sub-issues-<n>.json, else []
+#   gh api graphql (no "mutation" in argv) -> <dir>/graphql-<n>.json (n from a
+#                                             `n=<n>` argument), else {}
+# GH_SHIM_AUTH=none makes those calls fail like a logged-out gh (exit 4).
 
 LOG="${GH_SHIM_LOG:-/dev/null}"
 line="gh"
@@ -39,6 +49,56 @@ has_get() {
 }
 
 cmd="${1:-}"; sub="${2:-}"
+
+if [ -n "${GH_SHIM_FIXTURES:-}" ]; then
+  fx_num=""   # first all-digit argument after the verb (issue view) or the path
+  fx_path=""
+  case "$cmd $sub" in
+    "issue view")
+      for a in "${@:3}"; do case "$a" in -*) ;; *[!0-9]*|"") ;; *) fx_num="$a"; break ;; esac; done
+      accept
+      if [ "${GH_SHIM_AUTH:-}" = none ]; then
+        echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
+      fi
+      if [ -n "$fx_num" ] && [ -f "$GH_SHIM_FIXTURES/issue-$fx_num.json" ]; then
+        cat "$GH_SHIM_FIXTURES/issue-$fx_num.json"; exit 0
+      fi
+      echo "GraphQL: Could not resolve to an Issue with the number of ${fx_num:-0}. (repository.issue)" >&2
+      exit 1 ;;
+    "api "*)
+      case "$line" in
+        *graphql*)
+          case "$line" in *mutation*) reject ;; esac
+          for a in "${@:3}"; do case "$a" in n=*) fx_num="${a#n=}" ;; esac; done
+          accept
+          if [ "${GH_SHIM_AUTH:-}" = none ]; then
+            echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
+          fi
+          if [ -n "$fx_num" ] && [ -f "$GH_SHIM_FIXTURES/graphql-$fx_num.json" ]; then
+            cat "$GH_SHIM_FIXTURES/graphql-$fx_num.json"
+          else
+            echo '{}'
+          fi
+          exit 0 ;;
+      esac
+      has_get "$@" || reject
+      for a in "${@:3}"; do case "$a" in repos/*) fx_path="$a"; break ;; esac; done
+      accept
+      if [ "${GH_SHIM_AUTH:-}" = none ]; then
+        echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
+      fi
+      case "$fx_path" in
+        */issues/*/sub_issues)
+          fx_num="${fx_path%/sub_issues}"; fx_num="${fx_num##*/}"
+          if [ -f "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json" ]; then cat "$GH_SHIM_FIXTURES/sub-issues-$fx_num.json"; else echo '[]'; fi ;;
+        */issues/*)
+          fx_num="${fx_path##*/}"
+          if [ -f "$GH_SHIM_FIXTURES/api-issue-$fx_num.json" ]; then cat "$GH_SHIM_FIXTURES/api-issue-$fx_num.json"; else echo '{}'; fi ;;
+        *) echo '{}' ;;
+      esac
+      exit 0 ;;
+  esac
+fi
 case "$cmd $sub" in
   "issue view")
     accept
