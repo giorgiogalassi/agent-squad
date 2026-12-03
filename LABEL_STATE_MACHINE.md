@@ -25,7 +25,7 @@ config shape):
 > `PATH_RESOLUTION.md`, it exists so a human changing the lifecycle has
 > the full picture and the rationale in one place. The table below is
 > *performed* by `claude/core/hooks/squad-labels.sh` (verbs `ensure`, `claim`,
-> `review`, `escalate`, `needs-review`; contract in `SCRIPT_CONTRACT.md`), and each
+> `review`, `escalate`, `needs-review`, `blocked`, `unblocked`; contract in `SCRIPT_CONTRACT.md`), and each
 > script-performed row is asserted by a named test in
 > `scripts/test-squad-labels.sh`: test names start with the row id
 > (`L2 claim: exact argv`), detached cases with `D-`. `scripts/squad-lint.sh`
@@ -46,20 +46,23 @@ config shape):
 | L7 | PR closed without merging | `.github/workflows/issue-lifecycle.yml` | not script-performed | connected | untouched | untouched | **− remove** | untouched |
 | L8 | Issue closed manually, no PR | — (human action) | not script-performed | connected | untouched | untouched | untouched | untouched |
 | L9 | Out of review rounds, or second `INCOMPLETE` (PR open) | Ralph | `squad-labels.sh needs-review` | connected | **+ add** (exit 10 if not configured) | — | untouched (must be present unless `review_label` is already present, else exit 10) | — |
-| L10 | Create (unresolved readiness blocker) | Chisel | not script-performed (Chisel `gh issue create --label`, like L5); tested in `scripts/test-squad-readiness.sh` | connected | untouched | — | — | **+ add** |
+| L10 | Block (unresolved readiness blocker) | Chisel / apply verb | `squad-labels.sh blocked` | connected | untouched | untouched | — | **+ add** (idempotent) |
+| L11 | Unblock (blockers resolved) | Apply verb / human | `squad-labels.sh unblocked` | connected | untouched | untouched | untouched | **− remove** (idempotent) |
 | D | Every step | Ralph / Cody | `squad-labels.sh` with `--handoff` (tests prefixed `D-`) | detached | n/a — `review_label` is a connected-only config field | simulated via handoff checklist line | simulated via handoff checklist line | simulated via handoff checklist line |
 
 L1 ensures the label definitions exist in the repo; L5 is the separate act of
 attaching `review_label` to a new issue, which Chisel still does itself.
 
-L10 is the same kind of act for `blocked`: when the reader (run on the drafts,
+L10 is the same kind of act for `blocked`, now performed by `squad-labels.sh blocked`
+(it touches only `blocked`, never `in_progress`; L4 `escalate` stays the retry-budget
+path). L11 `unblocked` removes it again. When the reader (run on the drafts,
 before anything is created) leaves a blocker open after Chisel's one round with the
 user, or when the run is headless, Chisel creates that issue with `blocked` and a
 `Readiness: blocked (<n>)` line. Ralph Phase 1 already skips `blocked` issues, so a
-human clears the label after deciding the open items. `squad-readiness.sh` reports the
-count (`BLOCKERS`), and the label goes on exactly when it is above zero; the
-`L10 ...` tests in `scripts/test-squad-readiness.sh` pin that, and lint check 7
-fails if the row names a test file that has no `L10` test.
+human clears the label (`unblocked`) after deciding the open items. `squad-readiness.sh`
+reports the count (`BLOCKERS`), and the label goes on exactly when it is above zero; the
+`L10 ...` tests in `scripts/test-squad-readiness.sh` pin that count. The label write itself
+is pinned by the `L10` / `L11` tests in `scripts/test-squad-labels.sh`.
 
 L10 in detached mode: Chisel writes the line `Blocked: readiness` instead of a label,
 and Ralph's detached discovery excludes such entries (`readiness-gate.sh gate`),
@@ -68,7 +71,7 @@ explicitly. The `L10 detached gate` tests in `scripts/test-squad-readiness.sh` p
 
 Detached mode never calls `gh`, so nothing in this table applies beyond
 "n/a" / "simulated": Ralph appends checklist lines
-(`- [ ] Move <KEY> to In Progress` / `In Review` / `Blocked`) to the
+(`- [ ] Move <KEY> to In Progress` / `In Review` / `Blocked` / `out of Blocked`) to the
 batch handoff file, and the human replays them into whatever tracker
 they actually use. `review_label` isn't part of the detached config
 shape at all (see the Configuration flow in either Chisel SKILL.md) —
@@ -140,7 +143,7 @@ deliberately avoided:
 
 ## Files carrying this state machine
 
-- `claude/core/hooks/squad-labels.sh` — performs rows L1-L4, L9 and D.
+- `claude/core/hooks/squad-labels.sh` — performs rows L1-L4, L9-L11 and D.
 - `claude/modules/readiness/hooks/squad-readiness.sh` — computes the blocker count behind row L10 and writes the `## Readiness` section.
 - `scripts/test-squad-labels.sh` — one named test group per script-performed row.
 - `claude/skills/chisel/SKILL.md`, `claude/agents/cody.md`,

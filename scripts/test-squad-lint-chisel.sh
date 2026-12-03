@@ -33,8 +33,8 @@ bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/b" >/dev/null 2>&1 && 
 
 # L10 without a test fails check 7
 fixture "$TMP/c"
-sed -i.bak '/check "L10 /d' "$TMP/c/scripts/test-squad-readiness.sh" && rm -f "$TMP/c/scripts/test-squad-readiness.sh.bak"
-sec "$TMP/c" 7 | grep -q 'row L10 names scripts/test-squad-readiness.sh' && ok "L10 without a test is reported" || bad "L10 without a test is reported"
+sed -i.bak '/check "L10 /d' "$TMP/c/scripts/test-squad-labels.sh" && rm -f "$TMP/c/scripts/test-squad-labels.sh.bak"
+sec "$TMP/c" 7 | grep -q 'script-performed row L10 has no test' && ok "L10 without a test is reported" || bad "L10 without a test is reported"
 
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

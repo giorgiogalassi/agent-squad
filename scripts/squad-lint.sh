@@ -21,7 +21,7 @@
 #      whose name starts with its id (L<n> , or D- for the id "D"), and every
 #      such test id has a script-performed row; a row that is not script-performed
 #      may name its test file with `tested in scripts/<file>` and then needs a
-#      `check "<id> ..."` line there (L10)
+#      `check "<id> ..."` line there (no row uses this form today)
 #   8. hook refs exist: every ${CLAUDE_PLUGIN_ROOT}/{hooks,core/hooks}/<x> referenced
 #      in claude/skills/**, claude/agents/*.md or claude/modules/** must exist as
 #      claude/{hooks,core/hooks}/<x> (a module may name its own hooks/ too), and no

@@ -8,6 +8,8 @@
 #   squad-labels.sh review   --issue <n> [--handoff <p>]
 #   squad-labels.sh escalate --issue <n> --reason <text> [--handoff <p>]
 #   squad-labels.sh needs-review --issue <n> [--handoff <p>]
+#   squad-labels.sh blocked   --issue <n> [--handoff <p>]
+#   squad-labels.sh unblocked --issue <n> [--handoff <p>]
 #
 # Connected: mutates via squad_gh_write only; label names come ONLY from
 # chisel-config.json (state_labels.{in_progress,in_review,blocked} required,
@@ -23,15 +25,19 @@
 #             order would lose the comment (not recoverable).
 #   needs-review  re-applies review_label to an issue whose PR is open (in_review
 #             present), keeping in_review. review_label not configured = 10.
+#   blocked / unblocked  add / remove state_labels.blocked only (in_progress and
+#             the other labels are untouched); both are idempotent. blocked is
+#             the readiness gate's label (row L10), escalate stays the
+#             retry-budget path (row L4).
 # Detached: zero gh calls; appends a checklist line to --handoff (required).
 # Exit: 0 ok, 2 usage, 10 illegal transition or no project mapped, 20 gh/io failure.
 
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
 
 VERB="${1:-}"
-[ -n "$VERB" ] || squad_fail 2 "usage: squad-labels.sh ensure|claim|review|escalate|needs-review [options]"
+[ -n "$VERB" ] || squad_fail 2 "usage: squad-labels.sh ensure|claim|review|escalate|needs-review|blocked|unblocked [options]"
 shift
-case "$VERB" in ensure|claim|review|escalate|needs-review) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
+case "$VERB" in ensure|claim|review|escalate|needs-review|blocked|unblocked) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
 
 ISSUE=""; REASON=""; HANDOFF=""; HAVE_REASON=0
 while [ $# -gt 0 ]; do
@@ -69,6 +75,8 @@ if [ "$TRACKER_MODE" != connected ]; then
     claim) LINE="- [ ] Move $ISSUE to In Progress" ;;
     review) LINE="- [ ] Move $ISSUE to In Review" ;;
     needs-review) LINE="- [ ] Mark $ISSUE as Needs Review (review loop ended without approval)" ;;
+    blocked) LINE="- [ ] Move $ISSUE to Blocked" ;;
+    unblocked) LINE="- [ ] Move $ISSUE out of Blocked" ;;
     escalate) LINE="- [ ] Move $ISSUE to Blocked, comment: $(printf '%s' "$REASON" | tr '\r\n' '  ')" ;;
   esac
   squad_record_local "$HANDOFF" "$LINE"; rc=$?
@@ -181,6 +189,16 @@ case "$VERB" in
     squad_gh_write issue edit "$ISSUE" -R "$REPO" --add-label "$L_RV" \
       || squad_fail_incident squad-labels 20 "gh issue edit failed"
     finish applied yes "$FROM" "$(add "$FROM" "$L_RV")" ;;
+  blocked)
+    [ "$has_bl" = 1 ] && finish unchanged no "$FROM" "$FROM"
+    squad_gh_write issue edit "$ISSUE" -R "$REPO" --add-label "$L_BL" \
+      || squad_fail_incident squad-labels 20 "gh issue edit failed"
+    finish applied yes "$FROM" "$(add "$FROM" "$L_BL")" ;;
+  unblocked)
+    [ "$has_bl" = 0 ] && finish unchanged no "$FROM" "$FROM"
+    squad_gh_write issue edit "$ISSUE" -R "$REPO" --remove-label "$L_BL" \
+      || squad_fail_incident squad-labels 20 "gh issue edit failed"
+    finish applied yes "$FROM" "$(drop "$FROM" "$L_BL")" ;;
   escalate)
     [ "$has_ip" = 0 ] && [ "$has_bl" = 1 ] && finish unchanged no "$FROM" "$FROM"
     [ "$has_ip" = 0 ] && squad_fail 10 "cannot escalate $ISSUE: $L_IP not present"
