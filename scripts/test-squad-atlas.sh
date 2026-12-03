@@ -201,15 +201,15 @@ SQUAD_PROJECT_ROOT="$CL/app" run below
 check "P-15 below-root project: units grouped despite the repo-root prefix" "manifest/libs/a,libs/b" "$(key UNIT_SOURCE)/$(key MODULES)"
 
 # A Claude plugin splits into skills, agents and hooks: two touched skills/agents are two units.
-( cd "$CL" && git checkout -q -b plug origin/main && mkdir -p claude/.claude-plugin claude/skills/ralph claude/skills/lore claude/agents claude/hooks \
+( cd "$CL" && git checkout -q -b plug origin/main && mkdir -p claude/.claude-plugin claude/skills/ralph claude/skills/lore claude/agents claude/hooks claude/modules/readiness/skills/forge claude/modules/readiness/agents \
   && echo '{"name":"p"}' > claude/.claude-plugin/plugin.json && echo x > claude/skills/ralph/SKILL.md && echo x > claude/skills/lore/SKILL.md \
-  && echo x > claude/agents/cody.md && echo x > claude/hooks/h.sh && git add -A && git commit -qm plugin \
-  && echo y >> claude/skills/ralph/SKILL.md && echo y >> claude/agents/cody.md && git add -A && git commit -qm touch && git checkout -q main )
+  && echo x > claude/agents/cody.md && echo x > claude/hooks/h.sh && echo x > claude/modules/readiness/skills/forge/SKILL.md && echo x > claude/modules/readiness/agents/reader.md && git add -A && git commit -qm plugin \
+  && echo y >> claude/skills/ralph/SKILL.md && echo y >> claude/agents/cody.md && echo y >> claude/modules/readiness/skills/forge/SKILL.md && echo y >> claude/modules/readiness/agents/reader.md && git add -A && git commit -qm touch && git checkout -q main )
 run plug --base plug~1
-check "P-16 plugin overlay: a skill and an agent are two units" "folder/claude/agents/cody.md,claude/skills/ralph" "$(key UNIT_SOURCE)/$(key MODULES)"
+check "P-16 plugin overlay: a skill and an agent are two units" "folder/claude/agents/cody.md,claude/modules/readiness/agents/reader.md,claude/modules/readiness/skills/forge,claude/skills/ralph" "$(key UNIT_SOURCE)/$(key MODULES)"
 printf '## Module map\n| Module | Path | Role |\n|---|---|---|\n| Chisel | `claude/skills/ralph/` | issues |\n' > "$SD/scout-cache.md"
 run plug --base plug~1
-check "P-17 scout without Reader: its Chisel stays, the agent is a gap-filled unit" "scout/Chisel,claude/agents/cody.md" "$(key UNIT_SOURCE)/$(key MODULES)"
+check "P-17 scout without Reader: its Chisel stays, the agent is a gap-filled unit" "scout/Chisel,claude/agents/cody.md,claude/modules/readiness/agents/reader.md,claude/modules/readiness/skills/forge" "$(key UNIT_SOURCE)/$(key MODULES)"
 rm -f "$SD/scout-cache.md"
 
 ( cd "$CL" && git remote remove origin )
