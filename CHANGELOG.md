@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.26.1 — 2026-12-03
+
+### Fixed
+
+- [#580] Accept scope notes and several targets in Supersedes markers (#582; closes #580)
+
 ## 1.26.0 — 2026-12-03
 
 ### Added
