@@ -231,7 +231,7 @@ protection against a hard stop.
 ## Kind and premises
 
 Every code issue carries two lines under the description:
-`Kind: behaviour | enabler | refactor | hardening` and
+`Kind: behaviour | enabler | refactor | hardening | fix` and
 `Premises: P1[, P2]`, the IDs from the input's `premises` (Forge YAML, or the
 PRD's `## Premises` section). Reference the IDs; never copy the evidence prose.
 Next to each ID copy the premise's `trigger` and `state_at_trigger` `file:line`
@@ -241,10 +241,18 @@ depend on `forge/output.yaml` still existing:
 
 - `behaviour`: changes what the system does. It needs at least one listed
   premise with status `gap confirmed`.
-- `enabler`, `refactor`, `hardening`: no premise needed; add one line,
+- `enabler`, `refactor`, `hardening`, `fix`: no premise needed; add one line,
   `Reason: <why this work is needed>`.
 - Docs-only issues carry neither line. Input without `premises` (older YAML):
   `Kind` is still set; a `behaviour` issue then has no confirmed gap.
+
+`Kind` also sets the bump label that `plugin-version.yml` reads after merge:
+`behaviour` -> `enhancement`, `hardening` and `fix` -> `bug`, `enabler` and
+`refactor` -> none. A draft whose description carries `Breaking: yes` also gets
+`breaking-change`. Write the `Breaking: yes` line next to `Kind:` only for a
+breaking change. In connected mode the create verb adds these labels (it owns the
+mapping, LABEL_STATE_MACHINE row L12); in detached mode write the same labels as a
+`Labels:` line next to `Kind:` in the batch entry.
 
 A `behaviour` issue with no `gap confirmed` premise is not ready. Interactive:
 ask the user, with the premise status and evidence, whether to confirm the gap
@@ -364,7 +372,7 @@ Read `KEY`, `URL`, `OUTCOME`, `READINESS`, `PROJECT_ADD`. Act on the exit code:
 | 10 | Print `REASON` and the stderr line and stop (`dependency-not-created` means a blocker or parent earlier in the order was skipped). |
 | 20 | Print `REASON` and the stderr line, list what was and was not created, and stop. Re-running `/chisel` resumes: the verb skips every draft already in `created.json`. |
 
-The verb applies the labels (the draft's `labels`, `meta.review_label`, and the `--blocked-label` value
+The verb applies the labels (the draft's `labels`, the bump label from `Kind:` / `Breaking:`, `meta.review_label`, and the `--blocked-label` value
 (`state_labels.blocked`) when the readiness verdict is blocked, LABEL_STATE_MACHINE row L10), wires the parent and the
 blockers natively, and adds the issue to `chisel.project`. Chisel is the only place that ever
 adds `review_label`; `LABEL_STATE_MACHINE.md` says where and why it is removed later.
@@ -405,7 +413,8 @@ Parent: [SQ-1]
 
 <description: context, what and why>
 Owner: <concept>: <owning lib/module>   (only when the issue introduces a new shared concept)
-Kind: behaviour | enabler | refactor | hardening
+Kind: behaviour | enabler | refactor | hardening | fix
+Labels: enhancement | bug | breaking-change   (from Kind / Breaking; omit for enabler and refactor)
 Size: large   (only when the Size marker rule applies)
 Premises: P1   (IDs from the input; `Reason: <why>` instead for non-behaviour kinds)
 

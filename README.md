@@ -707,6 +707,16 @@ run, so when three PRs merge at once the middle run's bump can be dropped
 | `bug` | patch |
 | only `documentation`, or none of the above | none (a notice is logged) |
 
+The same bump PR also adds an entry to `CHANGELOG.md` (computed by
+`scripts/plugin-changelog.sh`): a `## X.Y.Z` heading, left alone when one already
+exists, with one line holding the source PR title, its number and the closing
+issue numbers, under Changed (`breaking-change`, marked breaking), Added
+(`enhancement`) or Fixed (`bug`). With no qualifying label the job writes neither
+a bump nor a changelog entry, and its notice names the source PR. Chisel puts the
+label on each issue at creation from its `Kind:` line: `behaviour` -> `enhancement`,
+`hardening` / `fix` -> `bug`, `enabler` / `refactor` -> none, plus `breaking-change`
+when the draft says `Breaking: yes`.
+
 Users then run `claude plugin update` to pick the new version up. The rule
 lives in `scripts/plugin-version-bump.sh`.
 

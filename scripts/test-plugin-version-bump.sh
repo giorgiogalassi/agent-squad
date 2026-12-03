@@ -31,4 +31,35 @@ if [ "$rc" = 2 ]; then echo "ok $n - missing --version: usage"; else echo "not o
 n=$((n + 1))
 bash "$SUT" --version 1.0.0 --labels bug --bogus >/dev/null 2>&1; rc=$?
 if [ "$rc" = 2 ]; then echo "ok $n - unknown arg: usage"; else echo "not ok $n - unknown rc=$rc"; fail=1; fi
+
+# Changelog entry (#579): scripts/plugin-changelog.sh
+CL="$(cd "$(dirname "$0")" && pwd)/plugin-changelog.sh"
+[ -f "$CL" ] || CL="$(dirname "$SUT")/plugin-changelog.sh"
+T="$(mktemp -d "${TMPDIR:-/tmp}/plugin-changelog-test.XXXXXX")"; trap 'rm -rf "$T"' EXIT   # lint:tmp-ok
+mkcl() { printf '# Changelog\n\nIntro line.\n\n## 1.25.0 \xe2\x80\x94 2026-12-03\n\n### Added\n\n- old (#538)\n' > "$T/CHANGELOG.md"; }
+cl() { out="$(bash "$CL" --file "$T/CHANGELOG.md" --date 2026-12-04 "$@" 2>/dev/null)"; rc=$?; }
+ok_() { n=$((n + 1)); if [ "$2" = "$3" ]; then echo "ok $n - $1"; else echo "not ok $n - $1 (got '$2' want '$3')"; fail=1; fi; }
+mkcl; cl --version 1.25.1 --labels bug --title "Fix the thing" --pr 600 --issues "590,591"
+ok_ "changelog bug: applied" "$rc $(printf '%s' "$out" | tr '\n' ' ')" "0 OUTCOME=applied CHANGED=yes SECTION=Fixed"
+grep -q '^## 1.25.1 .* 2026-12-04$' "$T/CHANGELOG.md"; ok_ "changelog bug: heading" "$?" 0
+sed -n '/^## 1.25.1/,/^## 1.25.0/p' "$T/CHANGELOG.md" | grep -q '^### Fixed'; ok_ "changelog bug: Fixed section" "$?" 0
+grep -q '^- Fix the thing (#600; closes #590, #591)$' "$T/CHANGELOG.md"; ok_ "changelog bug: line" "$?" 0
+[ "$(grep -n '^## 1.25.1' "$T/CHANGELOG.md" | cut -d: -f1)" -lt "$(grep -n '^## 1.25.0' "$T/CHANGELOG.md" | cut -d: -f1)" ]; ok_ "changelog: newest first" "$?" 0
+grep -q '^Intro line.$' "$T/CHANGELOG.md"; ok_ "changelog: intro kept" "$?" 0
+mkcl; cl --version 1.26.0 --labels "documentation,enhancement" --title "Add x" --pr 601
+ok_ "changelog enhancement: Added" "$(printf '%s' "$out" | tr '\n' ' ')" "OUTCOME=applied CHANGED=yes SECTION=Added"
+grep -q '^- Add x (#601)$' "$T/CHANGELOG.md"; ok_ "changelog enhancement: line without issues" "$?" 0
+mkcl; cl --version 2.0.0 --labels "bug,breaking-change" --title "Drop y" --pr 602 --issues 5
+ok_ "changelog breaking: Changed" "$(printf '%s' "$out" | tr '\n' ' ')" "OUTCOME=applied CHANGED=yes SECTION=Changed"
+grep -q '^- \*\*Breaking:\*\* Drop y (#602; closes #5)$' "$T/CHANGELOG.md"; ok_ "changelog breaking: marked" "$?" 0
+mkcl; printf '\n## 1.25.1 \xe2\x80\x94 2026-12-04\n\nhand written\n' >> "$T/CHANGELOG.md"; cp "$T/CHANGELOG.md" "$T/before"
+cl --version 1.25.1 --labels bug --title "Fix" --pr 603
+ok_ "changelog existing heading: unchanged" "$(printf '%s' "$out" | tr '\n' ' ')" "OUTCOME=unchanged CHANGED=no SECTION="
+cmp -s "$T/CHANGELOG.md" "$T/before"; ok_ "changelog existing heading: file identical" "$?" 0
+mkcl; cp "$T/CHANGELOG.md" "$T/before"; cl --version 1.25.1 --labels documentation --title "Docs" --pr 604
+ok_ "changelog no label: unchanged" "$(printf '%s' "$out" | tr '\n' ' ')" "OUTCOME=unchanged CHANGED=no SECTION="
+cmp -s "$T/CHANGELOG.md" "$T/before"; ok_ "changelog no label: file identical" "$?" 0
+cl --version 1.25.1 --labels bug --title Fix; ok_ "changelog missing --pr: usage" "$rc" 2
+cl --version 1.x --labels bug --title Fix --pr 1; ok_ "changelog malformed version" "$rc" 10
+bash "$CL" --file "$T/nope.md" --date d --version 1.0.1 --labels bug --title t --pr 1 >/dev/null 2>&1; ok_ "changelog missing file" "$?" 10
 exit "$fail"

@@ -48,10 +48,17 @@ config shape):
 | L9 | Out of review rounds, or second `INCOMPLETE` (PR open) | Ralph | `squad-labels.sh needs-review` | connected | **+ add** (exit 10 if not configured) | — | untouched (must be present unless `review_label` is already present, else exit 10) | — |
 | L10 | Block (unresolved readiness blocker) | Chisel / apply verb | `squad-labels.sh blocked` | connected | untouched | untouched | — | **+ add** (idempotent) |
 | L11 | Unblock (blockers resolved) | Apply verb / human | `squad-labels.sh unblocked` | connected | untouched | untouched | untouched | **− remove** (idempotent) |
+| L12 | Create (apply bump label from `Kind:` / `Breaking:`) | Chisel | not script-performed (`create-ticket` verb; `CT-9` tests in `scripts/test-create-ticket.sh`) | connected | — | — | — | — |
 | D | Every step | Ralph / Cody | `squad-labels.sh` with `--handoff` (tests prefixed `D-`) | detached | n/a — `review_label` is a connected-only config field | simulated via handoff checklist line | simulated via handoff checklist line | simulated via handoff checklist line |
 
 L1 ensures the label definitions exist in the repo; L5 is the separate act of
 attaching `review_label` to a new issue, which Chisel still does itself.
+
+L12 attaches the bump label `plugin-version.yml` reads after merge, at creation, through the
+`create-ticket` verb (the mapping lives in that one place): `Kind: behaviour` -> `enhancement`,
+`hardening` / `fix` -> `bug`, `enabler` / `refactor` -> none, and a `Breaking: yes` line adds
+`breaking-change`. Detached mode writes the same labels as a `Labels:` line in the batch entry.
+The `CT-9` tests in `scripts/test-create-ticket.sh` pin it.
 
 L10 is the same kind of act for `blocked`, now performed by `squad-labels.sh blocked`
 (it touches only `blocked`, never `in_progress`; L4 `escalate` stays the retry-budget

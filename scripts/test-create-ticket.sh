@@ -148,5 +148,26 @@ run --preflight --batch-dir "$B"
 check "CT-9 old gh: exit 20" 20 "$RC"; check "CT-9 old gh: REASON" gh-version "$(kv REASON "$OUT")"
 PATH="$OLDPATH"
 
+# CT-9 bump label from Kind: / Breaking: (#579)
+bumpcase() { # <name> <Kind line or -> <extra body line or -> ; leaves the gh log in place
+  fresh "$1" true; mkdraft D1 "Slice" "$(printf 'Body\n%s\n%s\n' "$([ "$2" = - ] || echo "$2")" "$([ "$3" = - ] || echo "$3")")" - - -
+  run --draft "$B/D1.json" --batch-dir "$B"
+}
+bumpcase a9a "Kind: behaviour" -; check "CT-9 exit" 0 "$RC"
+grep -q -- '--label enhancement' "$GH_SHIM_LOG"; check "CT-9 behaviour -> enhancement" 0 $?
+grep -q -- 'breaking-change' "$GH_SHIM_LOG"; check "CT-9 behaviour: no breaking-change" 1 $?
+bumpcase a9b "Kind: hardening" -
+grep -q -- '--label bug' "$GH_SHIM_LOG"; check "CT-9 hardening -> bug" 0 $?
+bumpcase a9c "Kind: fix" -
+grep -q -- '--label bug' "$GH_SHIM_LOG"; check "CT-9 fix -> bug" 0 $?
+bumpcase a9d "Kind: refactor" -
+grep -qE -- '--label (bug|enhancement|breaking-change)' "$GH_SHIM_LOG"; check "CT-9 refactor -> no bump label" 1 $?
+bumpcase a9e "Kind: enabler" -
+grep -qE -- '--label (bug|enhancement|breaking-change)' "$GH_SHIM_LOG"; check "CT-9 enabler -> no bump label" 1 $?
+bumpcase a9f "Kind: behaviour" "Breaking: yes"
+grep -q -- '--label enhancement --label breaking-change' "$GH_SHIM_LOG" || grep -q -- '--label enhancement.*--label breaking-change' "$GH_SHIM_LOG"; check "CT-9 Breaking: yes adds breaking-change" 0 $?
+bumpcase a9g - -
+grep -qE -- '--label (bug|enhancement|breaking-change)' "$GH_SHIM_LOG"; check "CT-9 no Kind -> no bump label" 1 $?
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

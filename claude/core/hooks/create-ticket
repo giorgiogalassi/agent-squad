@@ -19,7 +19,9 @@
 #      not-connected); trackers/<tracker>/create-ticket.sh exists (else 10 no-create-verb)
 #   4. meta.parent and every meta.blocked_by draft key map to a real key through created.json;
 #      one missing exits 10 REASON=dependency-not-created
-#   5. labels = meta.labels, meta.review_label (unless empty or `none`) and, when the readiness
+#   5. labels = meta.labels, the bump label from the description's `Kind:` line (behaviour ->
+#      enhancement, hardening|fix -> bug, enabler|refactor -> none; `Breaking: yes` adds
+#      breaking-change), meta.review_label (unless empty or `none`) and, when the readiness
 #      result next to the draft (<draft dir>/<draft basename without .json>.readiness.json) has
 #      verdict `blocked`, the blocked state label (--blocked-label, else `blocked`; core reads no
 #      module config, Chisel passes the label from its own). That file
@@ -145,6 +147,18 @@ if [ -f "$RES" ] && python3 "$SQUAD_HOOKS_DIR/squad-validate.py" --schema readin
   READINESS="$(jq -r '.verdict' "$RES")"
 fi
 LABELS="$(jq -r '.meta.labels[]' "$DRAFT")"
+# Bump label from the description's `Kind:` line (#579), the one place the mapping lives:
+# behaviour -> enhancement, hardening|fix -> bug, enabler|refactor -> none; `Breaking: yes`
+# adds breaking-change. plugin-version.yml reads these labels to bump and write the changelog.
+KIND="$(printf '%s\n' "$(jq -r '.description' "$DRAFT")" | sed -n 's/^[Kk]ind:[[:space:]]*\([a-z]*\).*/\1/p' | head -n 1)"
+case "$KIND" in
+  behaviour) LABELS="$LABELS
+enhancement" ;;
+  hardening|fix) LABELS="$LABELS
+bug" ;;
+esac
+if printf '%s\n' "$(jq -r '.description' "$DRAFT")" | grep -qi '^Breaking:[[:space:]]*yes'; then LABELS="$LABELS
+breaking-change"; fi
 RV="$(jq -r '.meta.review_label // empty' "$DRAFT")"
 if [ -n "$RV" ] && [ "$RV" != none ]; then LABELS="$LABELS
 $RV"; fi
