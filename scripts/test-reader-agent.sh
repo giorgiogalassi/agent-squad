@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests for claude/agents/reader.md: frontmatter, contract headings, lint.
+# Tests for claude/modules/readiness/agents/reader.md: frontmatter, contract headings, lint.
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-F="$REPO_ROOT/claude/agents/reader.md"
+F="$REPO_ROOT/claude/modules/readiness/agents/reader.md"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }

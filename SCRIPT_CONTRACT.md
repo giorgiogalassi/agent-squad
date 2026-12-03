@@ -206,6 +206,44 @@ code through. The tracker writes a temp file; the dispatcher validates it with
   Tests: `scripts/test-read-ticket-jira.sh` with `scripts/curl-shim/`.
 - No credential value is ever written under `.squad/` or the vault.
 
+## The `ready.sh` verbs
+
+`claude/modules/readiness/hooks/ready.sh` holds the deterministic steps of the
+`/ready` skill (the skill orchestrates, ADR-0002: tracker reads only through
+verbs). It never writes to a tracker. Exit codes: 0 done, 2 usage, 10 ticket not
+found, project not configured or invalid result, 20 tool failure; failures print
+`REASON=`.
+
+- `init [--tracker github|jira] [--site <url>]`: project root from
+  `path-resolve.sh --project-root`; writes `<root>/.squad/config.json`
+  (`schema_version` 0, `memory` repo, `tracker`, `apply` false, `glossary`
+  `glossary.md`, `jira.site` when given) and an empty `glossary.md` (an existing one
+  stays). A config already present: exit 10 (`already-initialised`), nothing changed.
+  `--tracker jira` without `--site`, and `--site` without jira: exit 2.
+  Emits `CONFIG_FILE`, `GLOSSARY_FILE`, `OUTCOME=initialised`, `CHANGED=yes`.
+- `prepare <key>`: `read-ticket <key>` with `<SQUAD_DIR>/config.json` when it
+  exists. Path resolution failure: exit 10, `REASON=not-configured`, the hint
+  (`run /ready --init`) on stderr. Other `read-ticket` exits and `REASON=` lines pass
+  through (10 not found, 20 failure). Emits `TICKET_FILE`, `STATE_DIR`, `OUT_DIR`
+  (`<STATE_DIR>/readiness/<key>`), `GLOSSARY` (path or `none`), `WORK_DIR` (a temp
+  directory named `ready-work.*`), `OUTCOME=prepared`.
+- `lint --file <path>`: `ste-lint.py` with `--glossary` set to the `glossary` key of
+  `<SQUAD_DIR>/config.json` (relative to `SQUAD_DIR`; default `glossary.md`); the flag
+  is left out when the file is missing. Its stdout and exit code (0, 10, 2, 20) pass through.
+- `write <key> --reader <f> --clarifications <f> [--challenge <f>] [--work-dir <d>]`:
+  `squad-readiness.sh result`, then `patch` (one `append` op on `description`, the
+  clarifications wrapped in `<!-- squad:readiness -->` and `<!-- /squad:readiness -->`;
+  `[]` with no blocker and no guess), `ste_findings` (the lint of the clarifications,
+  then of the Reader text; `line` counts in the linted text), the
+  `readiness-result` validation, and only then `<OUT_DIR>/result.json` and `patch.md`
+  (`# Patch for <key>`, verdict, `op:` and `path:` lines, the section; `--challenge` adds
+  `## Challenge`). Exit 10 with nothing written: no ticket file, no `## Issue <key>`
+  block, clarifications without `## Proposed clarifications` or a `- ` statement, invalid
+  result. Emits `VERDICT`, `BLOCKERS`, `GUESSES`, `INFERRED`, `STE_FINDINGS`,
+  `RESULT_FILE`, `PATCH_FILE`, `OUTCOME=written`, `CHANGED=yes`.
+- Tests: `scripts/test-ready.sh` (gh shim, repo mode). Lint check 18 keeps module skills
+  and agents off tracker CLIs and MCP tools: `scripts/test-squad-lint-tracker.sh`.
+
 ## Contract schemas v0
 
 `claude/core/schemas/` holds the JSON documents Readiness exchanges
