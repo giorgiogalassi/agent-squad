@@ -75,5 +75,13 @@ EOP
 )"
 case "$PYOUT" in "$PR"/claude/modules/readiness/skills/chisel/SKILL.md) ok "validator: module path" ;; *) bad "validator: module path ([$PYOUT])" ;; esac
 
+# 5. the readiness suite itself, run against a fresh copy (no hooks/, no stubs from above)
+F="$TMP/fresh/claude"; mkdir -p "$F/modules"
+cp -R "$REPO_ROOT/claude/core" "$F/core"; cp -R "$REPO_ROOT/claude/modules/readiness" "$F/modules/readiness"
+OUT="$(cd "$TMP" && READY_TEST_TREE="$TMP/fresh" bash "$REPO_ROOT/scripts/test-ready.sh" 2>&1)"; RC=$?
+check "readiness suite passes in the copy" 0 "$RC"
+[ "$RC" -eq 0 ] || printf '%s\n' "$OUT" | grep '^FAIL' | head
+printf '%s\n' "$OUT" | grep -q "^passed=[1-9]"; check "readiness suite ran checks" 0 $?
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
