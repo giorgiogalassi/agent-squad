@@ -8,6 +8,13 @@ name: Plugin version
 # The computation lives in scripts/plugin-version-bump.sh (tested by
 # scripts/test-plugin-version-bump.sh).
 #
+# Changelog (#579): the same bump PR also adds an entry to CHANGELOG.md, computed by
+# scripts/plugin-changelog.sh: a `## X.Y.Z - <date>` heading (left alone when one
+# already exists) with one line holding the source PR title, its number and the
+# closing issue numbers, under Changed (breaking-change), Added (enhancement) or
+# Fixed (bug). No qualifying label: no bump and no changelog entry. Chisel puts the
+# label on each issue at creation from its `Kind:` line.
+#
 # Post-merge on purpose: PRs never touch plugin.json (plugin-version-guard.yml
 # reports hand edits; it is not a required check, since bump PRs run no
 # workflows), so parallel PRs cannot conflict on it. Each run checks out the
@@ -77,6 +84,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
 
@@ -89,9 +97,11 @@ jobs:
           fi
 
           labels="$PR_LABELS"
+          issue_nums=""
           for issue in $(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[].number'); do
             issue_labels="$(gh issue view "$issue" --json labels --jq '[.labels[].name] | join(",")')"
             labels="$labels,$issue_labels"
+            issue_nums="${issue_nums:+$issue_nums,}$issue"
           done
 
           manifest=claude/.claude-plugin/plugin.json
@@ -106,7 +116,7 @@ jobs:
           outcome="$(printf '%s\n' "$out" | sed -n 's/^OUTCOME=//p')"
 
           if [ "$outcome" != applied ]; then
-            echo "::notice::PR #$PR has no bump-worthy label (labels: ${labels:-none}): plugin stays at $current"
+            echo "::notice::PR #$PR has no bump-worthy label (labels: ${labels:-none}): no bump, no changelog entry (plugin stays at $current)"
             exit 0
           fi
 
@@ -145,6 +155,12 @@ jobs:
               # Targeted edit keeps the diff to the one version line.
               sed -i -E "s/(\"version\": *\")[^\"]*(\")/\1$new\2/" "$manifest"
               files="$manifest"
+              if [ -f CHANGELOG.md ]; then
+                bash scripts/plugin-changelog.sh --file CHANGELOG.md --version "$new" \
+                  --date "$(date -u +%Y-%m-%d)" --labels "$labels" --title "$PR_TITLE" \
+                  --pr "$PR" --issues "$issue_nums"
+                files="$files CHANGELOG.md"
+              fi
               if jq -e '.. | objects | select(has("version"))' .claude-plugin/marketplace.json >/dev/null 2>&1; then
                 sed -i -E "s/(\"version\": *\")[^\"]*(\")/\1$new\2/" .claude-plugin/marketplace.json
                 files="$files .claude-plugin/marketplace.json"
