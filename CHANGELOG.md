@@ -1,0 +1,74 @@
+# Changelog
+
+What changed in the agent-squad plugin, release by release, for the people who use it.
+The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
+
+## 1.25.0 — 2026-12-03
+
+The first module ships: **Readiness**, which checks whether a ticket can be built as
+written before anyone builds it. The plugin is still one install (ADR-0006): shared
+scripts now live in `claude/core/`, and Readiness lives in `claude/modules/readiness/`.
+Skill and command names are the same as before.
+
+### Added
+
+- **`/ready <key>`** reads an existing GitHub or Jira ticket and returns a typed verdict,
+  `ready` or `blocked`. It also returns a patch that proposes the clarifications the ticket
+  needs. It never writes to the tracker: the patch is a file, and you decide what happens
+  to it. Add `--challenge` to get a Challenge review of the ticket as well. (#538)
+- **`/ready --init`** sets up a repo with no vault. It writes `.squad/config.json` (tracker,
+  `apply: false`, glossary) and an empty `glossary.md`. Use `--tracker jira --site <url>`
+  for Jira. (#532, #538)
+- **`/ready --measure <key>`** runs the Reader three times on the raw ticket and three
+  times on the patched ticket, and reports the median and range of each. This shows
+  whether the patch really makes the ticket clearer. (#540)
+- **Opt-in apply.** `apply-readiness --result <file>` writes a readiness patch back to the
+  ticket. It runs only when `apply` is on in the config. It refuses if the ticket changed
+  since it was read, and it reads the ticket back afterwards to check the write.
+  `--dry-run` lists the operations without writing. (#539)
+- **Ticket reading through scripts.** `read-ticket` reads GitHub issues (with sub-issues,
+  paginated) and Jira tickets. Agents never call a tracker directly, and lint check 18
+  enforces this. Jira refuses `http://` sites (except localhost) and credentials that
+  contain line breaks. (#536, #537, #560, #561, #562)
+- **Plain-English linter.** `ste-lint.py` checks sentences against five ASD-STE100 rules
+  and the project glossary. Only the sentences that fail are rewritten. (#535)
+- **Typed Reader results.** Reader now returns counts (guesses, inferred, blockers) and a
+  readiness result that is validated against a schema. (#534)
+- **Contract schemas.** Version 0 JSON schemas for drafts, readiness results and measures,
+  checked by `squad-validate.py`. An unsupported schema type exits 20 with
+  `REASON=unsupported-schema` and no Python traceback. (#533, #566)
+- **ADR stubs from Archy.** Archy writes one `Status: Proposed` ADR stub per architectural
+  decision in its PRD to `<SQUAD_DIR>/adr/`. (#543)
+- **`blocked` and `unblocked` label verbs** in `squad-labels.sh`, so every label change
+  goes through a script. (#531)
+- **Lint check 20** fails when a tracked file still points at a path that moved to
+  `core/` or `modules/`. (#565)
+
+### Changed
+
+- **Forge, Archy, Challenge, Chisel and the Reader agent moved** into the Readiness
+  module. You call them the same way as before. (#541, #542)
+- **Chisel drafts first, then creates.** Chisel writes issue drafts as local files.
+  Issues are then created by the `create-ticket` verb, which can resume after a failure
+  and takes the blocked label with `--blocked-label`. (#542, #564)
+- **Repo-mode memory.** A repo with `.squad/config.json` and `memory: repo` keeps its
+  state in the repo, with no vault needed. `SQUAD_ALLOW_UNMAPPED` is documented in
+  PATH_RESOLUTION.md. (#532, #565)
+- **`claude/core/` works on its own.** Without the rest of the plugin, incident recording
+  becomes a no-op, and paths that need `lore` exit 10 with `REASON=lore-missing`. (#564)
+- **Quieter hooks.** `lore-orient.sh` and `lore-checkpoint.sh` print at most one line in a
+  repo that is not mapped to a vault. (#565)
+- **The code graph sees module units.** Skills, agents and hooks under `core/` and
+  `modules/<module>/` are graph units again, one per skill and one per agent. (#574)
+
+### Fixed
+
+- **`worktree.sh` works without a vault again.** Since #532 it failed in any repo on a
+  machine with no vault and no mapping. (#576)
+- **`/ready` writes clarifications only.** It no longer rewrites the Reader output, and it
+  cleans up its temp files on failure. (#563)
+
+## Earlier releases
+
+Versions 1.0.0 to 1.24.0 have no changelog. See [JOURNAL.md](JOURNAL.md) and the merged
+pull requests.
