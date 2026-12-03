@@ -51,7 +51,9 @@ squad_resolve || squad_fail 20 "path resolution failed"
 V="$VAULT_PATH"; PROJ="${DISPLAY_NAME:-$(basename "$PROJECT_ROOT")}"
 # No project (#441): exit 10, never a usage error from a writer further down.
 [ -n "$PROJ" ] || squad_fail 10 "no project mapped for ${PROJECT_ROOT:-$PWD}; run /seed or /lore start"
-LORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../hooks" && pwd)/lore"
+LORE="$(squad_lore_path)" || LORE=""
+# A verb that goes through lore needs it (core used alone has none): exit 10, never a missing-file error.
+need_lore() { [ -n "$LORE" ] || { squad_emit REASON lore-missing; squad_fail 10 "lore not installed beside core; this verb needs it"; }; }
 REL_DIR="projects/$PROJ/$(squad_state_name "$V")"
 
 # W: where working state lives (squad_vault_wroot). A PR-mode vault: this project's
@@ -130,6 +132,7 @@ case "$VERB" in
         git -C "${PROJECT_ROOT:-$PWD}" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
           || LINE="${LINE/branch: detached/branch: none}" ;;
     esac
+    need_lore
     _rc=0
     SECOND_BRAIN_PATH="$V" bash "$LORE" event --vault "$V" --project "$PROJ" --source "$SOURCE" --kind log --line "$LINE" >/dev/null || _rc=$?
     [ "$_rc" = 0 ] || squad_fail "$([ "$_rc" = 10 ] && echo 10 || echo 20)" "log event not written (lore event exit $_rc)"

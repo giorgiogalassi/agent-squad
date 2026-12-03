@@ -4,6 +4,9 @@
 # Writes only under a temp dir. Bash 3.2.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# TREE_ROOT: the directory whose claude/ is under test. Default the repo; test-core-standalone.sh
+# points READY_TEST_TREE at a copy of core/ + modules/readiness/ with no hooks/ (#564).
+TREE_ROOT="${READY_TEST_TREE:-$REPO_ROOT}"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-ready TMP
 PASS=0; FAIL=0
@@ -15,8 +18,8 @@ for _v in $(env | sed -n -E 's/^((SQUAD|LORE|GH_SHIM)_[A-Z_]*)=.*/\1/p'); do uns
 export SQUAD_INCIDENTS=off HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export SECOND_BRAIN_PATH="$TMP/novault"
-R="$REPO_ROOT/claude/modules/readiness/hooks/ready.sh"
-VAL="$REPO_ROOT/claude/core/hooks/squad-validate.py"
+R="$TREE_ROOT/claude/modules/readiness/hooks/ready.sh"
+VAL="$TREE_ROOT/claude/core/hooks/squad-validate.py"
 export PATH="$REPO_ROOT/scripts/gh-shim:$PATH"
 export GH_SHIM_FIXTURES="$REPO_ROOT/scripts/fixtures/read-ticket"
 export GH_SHIM_LOG="$TMP/gh.log"; : > "$GH_SHIM_LOG"
@@ -216,7 +219,7 @@ run prepare PROJ-1
 check "R-12 key rejected by the tracker exits 2" 2 "$RC"
 
 # R-13 SKILL.md: the STE rewrite step changes clarifications.md only; reader.md stays as returned (#563)
-SKILL="$REPO_ROOT/claude/modules/readiness/skills/ready/SKILL.md"
+SKILL="$TREE_ROOT/claude/modules/readiness/skills/ready/SKILL.md"
 STEP4="$(grep -E '^4\. \*\*STE lint' "$SKILL")"
 [ -n "$STEP4" ]; check "R-13 step 4 found" 0 $?
 printf '%s\n' "$STEP4" | grep -q 'clarifications\.md'; check "R-13 step 4 names clarifications.md" 0 $?

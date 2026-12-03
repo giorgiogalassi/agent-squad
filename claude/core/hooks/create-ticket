@@ -4,7 +4,7 @@
 # Contract: SCRIPT_CONTRACT.md "The create-ticket verb". Bash 3.2; needs jq, python3.
 #
 # Usage:
-#   create-ticket --draft <file> --batch-dir <dir> [--config <file>]
+#   create-ticket --draft <file> --batch-dir <dir> [--config <file>] [--blocked-label <label>]
 #   create-ticket --preflight --batch-dir <dir> [--config <file>]
 #
 # Config: --config, else <SQUAD_DIR>/config.json; no file means tracker `github`. `tracker`
@@ -21,8 +21,8 @@
 #      one missing exits 10 REASON=dependency-not-created
 #   5. labels = meta.labels, meta.review_label (unless empty or `none`) and, when the readiness
 #      result next to the draft (<draft dir>/<draft basename without .json>.readiness.json) has
-#      verdict `blocked`, the blocked state label (`state_labels.blocked` of the config, else of
-#      <STATE_DIR>/chisel-config.json `chisel.state_labels.blocked`, else `blocked`). That file
+#      verdict `blocked`, the blocked state label (--blocked-label, else `blocked`; core reads no
+#      module config, Chisel passes the label from its own). That file
 #      missing or unreadable: no label, READINESS=missing
 #   6. the tracker script creates the ticket; created.json is rewritten (temp file, then mv) right
 #      after, so a partial run leaves it consistent
@@ -38,12 +38,12 @@
 
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
 
-DRAFT=""; BATCH=""; CONFIG=""; HAVE_CONFIG=0; PRE=0
+DRAFT=""; BATCH=""; CONFIG=""; HAVE_CONFIG=0; PRE=0; BLOCKED_LABEL=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --draft|--batch-dir|--config)
+    --draft|--batch-dir|--config|--blocked-label)
       [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
-      case "$1" in --draft) DRAFT="$2" ;; --batch-dir) BATCH="$2" ;; --config) CONFIG="$2"; HAVE_CONFIG=1 ;; esac
+      case "$1" in --draft) DRAFT="$2" ;; --batch-dir) BATCH="$2" ;; --config) CONFIG="$2"; HAVE_CONFIG=1 ;; --blocked-label) BLOCKED_LABEL="$2" ;; esac
       shift 2 ;;
     --preflight) PRE=1; shift ;;
     *) squad_fail 2 "unknown argument '$1'" ;;
@@ -149,10 +149,7 @@ RV="$(jq -r '.meta.review_label // empty' "$DRAFT")"
 if [ -n "$RV" ] && [ "$RV" != none ]; then LABELS="$LABELS
 $RV"; fi
 if [ "$READINESS" = blocked ]; then
-  BL=""
-  [ -n "$CONFIG" ] && BL="$(jq -r '(.state_labels.blocked // empty) | strings' "$CONFIG" 2>/dev/null)"
-  [ -z "$BL" ] && [ -f "$STATE_DIR/chisel-config.json" ] \
-    && BL="$(jq -r '(.chisel.state_labels.blocked // empty) | strings' "$STATE_DIR/chisel-config.json" 2>/dev/null)"
+  BL="$BLOCKED_LABEL"   # from --blocked-label (Chisel passes its config's); core opens no module config
   [ -n "$BL" ] || BL=blocked
   LABELS="$LABELS
 $BL"

@@ -116,11 +116,12 @@ def find_skill_md(project_root):
     """
     candidates = []
     if project_root:
+        # Chisel lives in the readiness module (ADR-0006); the old root path is a fallback.
+        candidates.append(Path(project_root) / "claude" / "modules" / "readiness" / Path(*SKILL_MD_PARTS))
         candidates.append(Path(project_root) / "claude" / Path(*SKILL_MD_PARTS))
-    # Plugin layout: Chisel's skill under the plugin root (or, once Chisel joins
-    # the readiness module, under modules/readiness).
-    candidates.append(PLUGIN_ROOT / Path(*SKILL_MD_PARTS))
+    # Plugin layout: the module path first, then the plugin root.
     candidates.append(PLUGIN_ROOT / "modules" / "readiness" / Path(*SKILL_MD_PARTS))
+    candidates.append(PLUGIN_ROOT / Path(*SKILL_MD_PARTS))
     # Legacy copy-install layouts: skill under ~/.claude/skills or ~/.agents/skills.
     candidates.append(Path.home() / ".claude" / "skills" / "chisel" / "SKILL.md")
     candidates.append(Path.home() / ".agents" / "skills" / "chisel" / "SKILL.md")

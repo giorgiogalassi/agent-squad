@@ -329,7 +329,7 @@ accepts `issue edit` only with `GH_SHIM_WRITES=1` and a fixture dir (see its hea
 
 ## The `create-ticket` verb
 
-`claude/core/hooks/create-ticket --draft <file> --batch-dir <dir> [--config <file>]` creates one
+`claude/core/hooks/create-ticket --draft <file> --batch-dir <dir> [--config <file>] [--blocked-label <label>]` creates one
 ticket from a draft (#542; ADR-0002, ADR-0003). Chisel writes drafts and calls it per draft in
 topological order; Chisel itself runs no tracker CLI. The tracker comes from the config
 (`--config`, else `<SQUAD_DIR>/config.json`, default `github`) and selects
@@ -346,8 +346,8 @@ topological order; Chisel itself runs no tracker CLI. The tracker comes from the
   cut); `meta.parent` and each `meta.blocked_by` draft key is in `created.json` (exit 10
   `dependency-not-created`).
 - Labels at creation: `meta.labels`, `meta.review_label` (unless empty or `none`) and, when the
-  readiness verdict is `blocked`, the blocked state label (`state_labels.blocked` of the config, else
-  of `<STATE_DIR>/chisel-config.json` `chisel.state_labels.blocked`, else `blocked`). The issue does
+  readiness verdict is `blocked`, the blocked state label (`--blocked-label`, else `blocked`; Chisel passes
+  `state_labels.blocked` from its config, core opens no module config, ADR-0006). The issue does
   not exist yet, so `squad-labels.sh` cannot apply it. File missing or invalid: no label,
   `READINESS=missing`.
 - GitHub: `gh issue create --title --body [--parent <n>] [--blocked-by <n>,...] [--label <l>]...`
