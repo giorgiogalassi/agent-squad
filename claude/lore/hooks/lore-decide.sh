@@ -22,30 +22,30 @@
 #       20 resolution or I/O failure.
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-# shellcheck source=squad-common.sh
-. "$HOOK_DIR/../core/hooks/squad-common.sh"
+# shellcheck source=lore-common.sh
+. "$HOOK_DIR/lore-common.sh"
 LINT="$HOOK_DIR/decisions-lint.sh"
 
 TEXT=""; SUPERS=""; PART=0; RULE=0; PROJECT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --supersedes) [ $# -ge 2 ] || squad_fail 2 "--supersedes needs a value"; case "$2" in *$'\n'*) squad_fail 2 "newlines are not allowed in arguments" ;; esac; SUPERS="$SUPERS$2"$'\n'; shift 2 ;;
+    --supersedes) [ $# -ge 2 ] || lore_fail 2 "--supersedes needs a value"; case "$2" in *$'\n'*) lore_fail 2 "newlines are not allowed in arguments" ;; esac; SUPERS="$SUPERS$2"$'\n'; shift 2 ;;
     --in-part) PART=1; shift ;;
-    --project) [ $# -ge 2 ] || squad_fail 2 "--project needs a value"; PROJECT="$2"; shift 2 ;;
+    --project) [ $# -ge 2 ] || lore_fail 2 "--project needs a value"; PROJECT="$2"; shift 2 ;;
     --rule) RULE=1; shift ;;
-    -*) squad_fail 2 "unknown argument: $1" ;;
-    *) [ -z "$TEXT" ] || squad_fail 2 "one decision text only"; TEXT="$1"; shift ;;
+    -*) lore_fail 2 "unknown argument: $1" ;;
+    *) [ -z "$TEXT" ] || lore_fail 2 "one decision text only"; TEXT="$1"; shift ;;
   esac
 done
-[ -n "$TEXT" ] || squad_fail 2 "usage: lore-decide.sh \"<title>: <body>\" [--supersedes \"<YYYY-MM-DD> <title>[ (<scope>)]\"]... [--in-part] [--rule]"
-[ "$PART" = 0 ] || [ -n "$SUPERS" ] || squad_fail 2 "--in-part needs --supersedes"
-case "$TEXT$PROJECT" in *$'\n'*) squad_fail 2 "newlines are not allowed in arguments" ;; esac
+[ -n "$TEXT" ] || lore_fail 2 "usage: lore-decide.sh \"<title>: <body>\" [--supersedes \"<YYYY-MM-DD> <title>[ (<scope>)]\"]... [--in-part] [--rule]"
+[ "$PART" = 0 ] || [ -n "$SUPERS" ] || lore_fail 2 "--in-part needs --supersedes"
+case "$TEXT$PROJECT" in *$'\n'*) lore_fail 2 "newlines are not allowed in arguments" ;; esac
 
-squad_resolve || exit 20
+lore_resolve || exit 20
 NAME="${PROJECT:-${DISPLAY_NAME:-}}"
-[ -n "$NAME" ] || squad_fail 20 "no project name resolved"
+[ -n "$NAME" ] || lore_fail 20 "no project name resolved"
 FILE="$VAULT_PATH/projects/$NAME/decisions.md"
-mkdir -p "$(dirname "$FILE")" || squad_fail 20 "cannot create $(dirname "$FILE")"
+mkdir -p "$(dirname "$FILE")" || lore_fail 20 "cannot create $(dirname "$FILE")"
 
 case "$TEXT" in
   *": "*) TITLE="${TEXT%%: *}"; BODY="${TEXT#*: }" ;;
@@ -57,7 +57,7 @@ ENTRY="[$TODAY] $TITLE"
 heads() { grep -E '^## \[[0-9]{4}-[0-9]{2}-[0-9]{2}\]' "$FILE" 2>/dev/null | sed -E 's/[[:space:]]+$//'; }
 
 if [ -f "$FILE" ] && heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /' | grep -qxF -- "$ENTRY"; then
-  squad_emit OUTCOME unchanged; squad_emit CHANGED no; squad_emit ENTRY "$ENTRY"
+  lore_emit OUTCOME unchanged; lore_emit CHANGED no; lore_emit ENTRY "$ENTRY"
   exit 0
 fi
 
@@ -81,13 +81,13 @@ strip_scope() {
 
 SUPLINE=""
 if [ -n "$SUPERS" ]; then
-  [ -f "$FILE" ] || squad_fail 10 "no decisions.md to supersede in"
+  [ -f "$FILE" ] || lore_fail 10 "no decisions.md to supersede in"
   SUPHEADS="$(heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /')"
   while IFS= read -r SUPER; do
     [ -n "$SUPER" ] || continue
     case "$SUPER" in
       [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ ?*) ;;
-      *) squad_fail 2 "--supersedes expects \"<YYYY-MM-DD> <title>[ (<scope>)]\"" ;;
+      *) lore_fail 2 "--supersedes expects \"<YYYY-MM-DD> <title>[ (<scope>)]\"" ;;
     esac
     SD="${SUPER%% *}"; ST="${SUPER#* }"
     # A title that itself ends in parentheses matches whole; else the scope note is dropped.
@@ -95,7 +95,7 @@ if [ -n "$SUPERS" ]; then
     if [ "$N" = 0 ]; then
       N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $(strip_scope "$ST")")"
     fi
-    [ "$N" = 1 ] || squad_fail 10 "--supersedes matches $N entries for \"$SUPER\" (need exactly one)"
+    [ "$N" = 1 ] || lore_fail 10 "--supersedes matches $N entries for \"$SUPER\" (need exactly one)"
     SUPLINE="${SUPLINE:+$SUPLINE and }[$SD] $ST"
   done <<EOF_SUPERS
 $SUPERS
@@ -105,15 +105,15 @@ fi
 
 if [ ! -f "$FILE" ]; then
   printf -- '---\ntitle: %s — Decisions\ntags: [decisions]\nproject: %s\n---\n\n# Decisions — %s\n\n> Append-only. Format: `## [YYYY-MM-DD] <decision title>`\n> Managed by Lore.\n' \
-    "$NAME" "$NAME" "$NAME" > "$FILE" || squad_fail 20 "cannot write $FILE"
+    "$NAME" "$NAME" "$NAME" > "$FILE" || lore_fail 20 "cannot write $FILE"
 fi
 {
   printf '\n## [%s] %s%s\n' "$TODAY" "$([ "$RULE" = 1 ] && printf '[rule] ')" "$TITLE"
   [ -n "$SUPLINE" ] && printf '%s\n' "$SUPLINE"
   [ -n "$BODY" ] && printf '%s\n' "$BODY"
-} >> "$FILE" || squad_fail 20 "cannot write $FILE"
+} >> "$FILE" || lore_fail 20 "cannot write $FILE"
 
-bash "$LINT" fix "$FILE" >/dev/null || squad_fail 20 "decisions-lint fix failed"
+bash "$LINT" fix "$FILE" >/dev/null || lore_fail 20 "decisions-lint fix failed"
 
 # Cap: over 60 active entries, move fully superseded ones to the archive.
 ARCHIVED=0
@@ -143,8 +143,8 @@ fi
 _paths="projects/$NAME/decisions.md"
 [ -f "$(dirname "$FILE")/decisions-archive.md" ] && _paths="$_paths projects/$NAME/decisions-archive.md"
 # shellcheck disable=SC2086
-bash "$HOOK_DIR/lore" commit --vault "$VAULT_PATH" --project "$NAME" --message "[lore] $(squad_public_name "$VAULT_PATH" "$NAME") decide $(date '+%Y-%m-%d %H:%M')" --paths $_paths >/dev/null || squad_commit_fail $?
+bash "$HOOK_DIR/lore" commit --vault "$VAULT_PATH" --project "$NAME" --message "[lore] $(lore_public_name "$VAULT_PATH" "$NAME") decide $(date '+%Y-%m-%d %H:%M')" --paths $_paths >/dev/null || lore_commit_fail $?
 
-squad_emit OUTCOME applied; squad_emit CHANGED yes; squad_emit ENTRY "$ENTRY"; squad_emit ARCHIVED "$ARCHIVED"
+lore_emit OUTCOME applied; lore_emit CHANGED yes; lore_emit ENTRY "$ENTRY"; lore_emit ARCHIVED "$ARCHIVED"
 bash "$LINT" check "$FILE" | grep -E '^DECISIONS_(OVER_CAP|OVER_RULE_CAP|BULLETS)=' || true
 exit 0

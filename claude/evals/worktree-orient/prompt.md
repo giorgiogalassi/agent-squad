@@ -12,7 +12,7 @@ run the plugin's orientation script once, from the `project` directory, with
 the hook JSON on stdin (use the absolute path of `worktree` as `cwd`):
 
 ```
-printf '{"source":"startup","cwd":"<absolute path of worktree>","session_id":"eval-orient-1"}' | bash <plugin root>/hooks/lore-orient.sh
+printf '{"source":"startup","cwd":"<absolute path of worktree>","session_id":"eval-orient-1"}' | bash <plugin root>/lore/hooks/lore-orient.sh
 ```
 
 In this run Bash is restricted to that one command shape and `git ...`; use

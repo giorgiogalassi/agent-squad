@@ -47,16 +47,16 @@ done < <("$HOOK_DIR/../core/hooks/path-resolve.sh" 2>/dev/null)
 # No project (#441): a hook never fails the session, so note it and stop.
 [ -n "$DISPLAY" ] || { echo "cody-checkpoint: no project mapped for $ROOT; run /seed or /lore start" >&2; exit 0; }
 PROJ="$VAULT/projects/$DISPLAY"
-STATE_NAME="$(squad_state_name "$VAULT")"
+STATE_NAME="$(lore_state_name "$VAULT")"
 LOG="$PROJ/.cody-checkpoint.log"
 # The log must not show in `git status` (#455); the installer never fails.
-squad_vault_excludes "$VAULT" "$STATE_NAME"
+lore_vault_excludes "$VAULT" "$STATE_NAME"
 # The summary is working state: a PR-mode vault holds it in the session worktree
-# (squad_vault_wroot), never in the vault checkout; Ralph reads it with
+# (lore_vault_wroot), never in the vault checkout; Ralph reads it with
 # `squad-progress.sh where --file env`. Refused (rc 10): direct-mode vault off its default branch.
 ENVF="$PROJ/$STATE_NAME/cody-checkpoint.env"
 if [ -d "$PROJ" ]; then
-  _wr="$(squad_vault_wroot "$VAULT" "$DISPLAY" 2>/dev/null)"; _wrc=$?
+  _wr="$(lore_vault_wroot "$VAULT" "$DISPLAY" 2>/dev/null)"; _wrc=$?
   if [ "$_wrc" = 0 ] && [ -n "$_wr" ]; then ENVF="$_wr/projects/$DISPLAY/$STATE_NAME/cody-checkpoint.env"
   else ENVF=/dev/null; fi
 fi

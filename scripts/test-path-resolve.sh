@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests TRACKER_MODE resolution in claude/core/hooks/path-resolve.sh.
+# Tests TRACKER_MODE resolution in claude/lore/hooks/path-resolve.sh.
 # Plain bash + git + coreutils; no bats. Fixtures live under one mktemp root.
 set -u
 # Never write the real vault incident store.
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
+PR="$REPO_ROOT/claude/lore/hooks/path-resolve.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-path-resolve
 
@@ -96,16 +96,17 @@ fi
 if command -v jq >/dev/null 2>&1; then
   H="$TMPROOT/hooks440"; mkdir -p "$H"
   mkdir -p "$H/" "$H/../core/hooks"
-  cp "$REPO_ROOT"/claude/hooks/{lore,lore-map.sh,squad-incidents.sh} "$H/"
-  cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-env.sh,squad-common.sh,lore-core} "$H/../core/hooks"
+  cp "$REPO_ROOT"/claude/hooks/squad-incidents.sh "$H/"
+  mkdir -p "$H/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$H/../lore/hooks/"
+  cp "$REPO_ROOT"/claude/core/hooks/{squad-env.sh,squad-common.sh,path-resolve.sh} "$H/../core/hooks"
   V4="$TMPROOT/v440"; R4="$TMPROOT/r440"; git init -q "$R4"
   mkdir -p "$V4"
   printf '{"projects":{},"vault_main":"pr"}\n' > "$V4/lore-config.json"
   git -C "$V4" init -q -b main
   git -C "$V4" add -A && git -C "$V4" -c user.email=t@t -c user.name=t commit -qm init
   CK="$(cat "$V4/lore-config.json")"
-  bash "$H/lore-map.sh" set --vault "$V4" --root "$R4" --name pr-named >/dev/null 2>&1
-  r440() { (cd "$R4" && SECOND_BRAIN_PATH="$V4" bash "$H/../core/hooks/path-resolve.sh" 2>"$TMPROOT/err440"); }
+  bash "$H/../lore/hooks/lore-map.sh" set --vault "$V4" --root "$R4" --name pr-named >/dev/null 2>&1
+  r440() { (cd "$R4" && SECOND_BRAIN_PATH="$V4" bash "$H/../lore/hooks/path-resolve.sh" 2>"$TMPROOT/err440"); }
   O="$(r440)"
   case "$O" in *"PROJECT_ROOT=$R4"*) ok "#440: PROJECT_ROOT kept" ;; *) bad "#440 root: $O" ;; esac
   case "$O" in *"DISPLAY_NAME=pr-named"*) ok "#440: mapping resolved from session worktree" ;; *) bad "#440 name: $O" ;; esac
@@ -138,9 +139,9 @@ if command -v jq >/dev/null 2>&1; then
   printf '{"projects":{},"vault_main":"pr"}\n' > "$V5/lore-config.json"
   git -C "$V5" init -q -b main
   git -C "$V5" add -A && git -C "$V5" -c user.email=t@t -c user.name=t commit -qm init
-  r5() { (cd "$1" && SECOND_BRAIN_PATH="$V5" bash "$H/../core/hooks/path-resolve.sh" 2>/dev/null); }
+  r5() { (cd "$1" && SECOND_BRAIN_PATH="$V5" bash "$H/../lore/hooks/path-resolve.sh" 2>/dev/null); }
   P5="$(cd "$N5" && pwd -P)"
-  bash "$H/lore-map.sh" set --vault "$V5" --root "$N5" --name nongit-name >/dev/null 2>&1
+  bash "$H/../lore/hooks/lore-map.sh" set --vault "$V5" --root "$N5" --name nongit-name >/dev/null 2>&1
   O="$(r5 "$N5")"
   case "$O" in *"PROJECT_ROOT=$P5"*"DISPLAY_NAME=nongit-name"*) ok "#440: non-git root resolves from session worktree (vault path with space)" ;; *) bad "#440 non-git session: $O" ;; esac
   case "$O" in *"SQUAD_DIR=$V5/projects/nongit-name/.squad"*) ok "#440: non-git SQUAD_DIR uses mapped name" ;; *) bad "#440 non-git dir: $O" ;; esac
@@ -157,7 +158,7 @@ if command -v jq >/dev/null 2>&1; then
   case "$O" in *"PROJECT_ROOT=$P5"*"DISPLAY_NAME=nongit-name"*) ok "#440: symlinked root matches canonical key" ;; *) bad "#440 symlink: $O" ;; esac
   # lore map given a symlinked root stores the physical path.
   N6="$TMPROOT/nongit440b"; mkdir -p "$N6"; ln -s "$N6" "$TMPROOT/link440b"
-  bash "$H/lore-map.sh" set --vault "$V5" --root "$TMPROOT/link440b" --name viaLink >/dev/null 2>&1
+  bash "$H/../lore/hooks/lore-map.sh" set --vault "$V5" --root "$TMPROOT/link440b" --name viaLink >/dev/null 2>&1
   W6="$(ls -d "$V5"/.claude/worktrees/lore-* | head -1)"
   [ "$(jq -r --arg r "$(cd "$N6" && pwd -P)" '.projects[$r]' "$W6/lore-config.json")" = viaLink ] \
     && ok "#440: lore map stores the physical root" || bad "#440 map canonical"
@@ -167,7 +168,7 @@ fi
 if command -v jq >/dev/null 2>&1; then
   V7="$TMPROOT/v441"; U7="$TMPROOT/unmapped441"; mkdir -p "$V7" "$U7"
   printf '{"projects":{}}\n' > "$V7/lore-config.json"
-  O="$(cd "$U7" && SECOND_BRAIN_PATH="$V7" bash "$H/../core/hooks/path-resolve.sh" 2>"$TMPROOT/err441")"
+  O="$(cd "$U7" && SECOND_BRAIN_PATH="$V7" bash "$H/../lore/hooks/path-resolve.sh" 2>"$TMPROOT/err441")"
   case "$O" in *"projects//"*) bad "#441: output has projects//: $O" ;; *) ok "#441: no output line contains projects//" ;; esac
   case "$O" in *"SQUAD_DIR="$'\n'*"STATE_DIR=") ok "#441: SQUAD_DIR and STATE_DIR empty with no project" ;; *) bad "#441 empty dirs: $O" ;; esac
   case "$O" in *"TRACKER_MODE=detached"*) ok "#441: TRACKER_MODE detached" ;; *) bad "#441 mode: $O" ;; esac

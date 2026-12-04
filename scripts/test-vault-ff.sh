@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests #460: SessionStart fast-forwards a PR-mode vault checkout (squad_vault_ff via
+# Tests #460: SessionStart fast-forwards a PR-mode vault checkout (lore_vault_ff via
 # lore-orient.sh), and vault-check.sh reads INDEX.md and the mapping through the read
 # owners. Plain bash 3.2; every vault is a fixture under the test temp dir.
 set -u
@@ -18,7 +18,8 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 unset SECOND_BRAIN_PATH SQUAD_VAULT_PATH SQUAD_PROJECT_ROOT
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,vault-check.sh,decisions-lint.sh,lore-orient.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 H="$TMPROOT/hooks"
 
@@ -46,7 +47,7 @@ advance() {
 }
 # session <fixdir>: run the SessionStart orientation; stderr goes to $d/err.
 session() {
-  ( cd "$TMPROOT" && SECOND_BRAIN_PATH="$1/vault" bash "$H/lore-orient.sh" >/dev/null 2>"$1/err" </dev/null )
+  ( cd "$TMPROOT" && SECOND_BRAIN_PATH="$1/vault" bash "$H/../lore/hooks/lore-orient.sh" >/dev/null 2>"$1/err" </dev/null )
 }
 
 # 1. clean checkout on main, origin ahead: fast-forwarded.
@@ -112,12 +113,12 @@ git -C "$v" fetch -q origin
 mkdir -p "$v/.claude/worktrees"
 git -C "$v" worktree add -q -b lore/p-2026-11-04 "$v/.claude/worktrees/lore-p-2026-11-04" origin/main
 check "vc fixture: checkout is behind and lacks INDEX.md" "no" "$([ -f "$v/INDEX.md" ] && echo yes || echo no)"
-out="$(bash "$H/vault-check.sh" check --vault "$v" --project p --vault-wide 2>&1)"
+out="$(bash "$H/../lore/hooks/vault-check.sh" check --vault "$v" --project p --vault-wide 2>&1)"
 lacks "vault-check: no INDEX_FILE=missing" "INDEX_FILE=missing" "$out"
 lacks "vault-check: no VAULT_PROJECT_UNMAPPED" "VAULT_PROJECT_UNMAPPED" "$out"
 # Without the session worktree the same checkout does report both (the check is real).
 git -C "$v" worktree remove --force "$v/.claude/worktrees/lore-p-2026-11-04"
-out="$(bash "$H/vault-check.sh" check --vault "$v" --project p --vault-wide 2>&1)"
+out="$(bash "$H/../lore/hooks/vault-check.sh" check --vault "$v" --project p --vault-wide 2>&1)"
 has "vault-check: stale checkout alone reports INDEX_FILE=missing" "INDEX_FILE=missing" "$out"
 
 echo "passed=$PASS failed=$FAIL"

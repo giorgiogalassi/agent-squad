@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests STATE_DIR resolution (claude/core/hooks/path-resolve.sh), its SessionStart
+# Tests STATE_DIR resolution (claude/lore/hooks/path-resolve.sh), its SessionStart
 # export (squad-env.sh) and lint check 12 (no literal state dir in hooks).
 # Plain bash + git + coreutils; fixtures under one mktemp root, synthetic names.
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
+PR="$REPO_ROOT/claude/lore/hooks/path-resolve.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-state-dir TMP
 # squad-env.sh installs the lore shim under HOME/XDG_DATA_HOME: keep it in the temp dir.

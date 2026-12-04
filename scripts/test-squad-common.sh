@@ -16,7 +16,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 # Hooks dir copy: library and path-resolve.sh side by side, as installed.
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/realbin" "$TMPROOT/shimbin"
 mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/hooks"
-cp "$REPO_ROOT"/claude/core/hooks/path-resolve.sh "$COMMON" "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT"/claude/lore/hooks/path-resolve.sh "$COMMON" "$TMPROOT/core/hooks/"
 # Recording gh stub: one argv element per line, so exact argv is checkable.
 cat > "$TMPROOT/realbin/gh" <<'EOP'
 #!/usr/bin/env bash

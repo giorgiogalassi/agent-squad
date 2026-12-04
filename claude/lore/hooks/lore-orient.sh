@@ -36,15 +36,15 @@ fi
 # state_name <vault>: the vault's state directory name (path-resolve.sh decides).
 state_name() {
   local n
-  n="$(SECOND_BRAIN_PATH="$1" bash "$(dirname "${BASH_SOURCE[0]:-$0}")/../core/hooks/path-resolve.sh" --state-name 2>/dev/null)"
+  n="$(SECOND_BRAIN_PATH="$1" bash "$(dirname "${BASH_SOURCE[0]:-$0}")/path-resolve.sh" --state-name 2>/dev/null)"
   printf '%s' "${n:-.lore}"
 }
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-# squad-common.sh is sourced once, here (each source costs ~13 ms; SessionStart
+# lore-common.sh is sourced once, here (each source costs ~13 ms; SessionStart
 # used it a dozen times), before the resume path, which needs it too. Every use
 # checks SQUAD_COMMON_OK: without the file the hook still orients, with less.
 SQUAD_COMMON_OK=""
-[ -f "$HOOK_DIR/../core/hooks/squad-common.sh" ] && . "$HOOK_DIR/../core/hooks/squad-common.sh" >/dev/null 2>&1 && SQUAD_COMMON_OK=1
+[ -f "$HOOK_DIR/lore-common.sh" ] && . "$HOOK_DIR/lore-common.sh" >/dev/null 2>&1 && SQUAD_COMMON_OK=1
 
 # record_start_head <proj-dir>: first write wins, so a compact or clear in the
 # same session (same session_id) never moves the starting HEAD that SessionEnd
@@ -53,7 +53,7 @@ record_start_head() {
   [ -n "$HOOK_SESSION" ] || return 0
   local _sd; _sd="$1/$(state_name "${1%/projects/*}")"
   [ -f "$_sd/sessions/$HOOK_SESSION" ] && return 0
-  [ -n "$SQUAD_COMMON_OK" ] && ( squad_vault_excludes "$1" "${_sd##*/}" ) 2>/dev/null
+  [ -n "$SQUAD_COMMON_OK" ] && ( lore_vault_excludes "$1" "${_sd##*/}" ) 2>/dev/null
   mkdir -p "$_sd/sessions" 2>/dev/null \
     && git rev-parse HEAD > "$_sd/sessions/$HOOK_SESSION" 2>/dev/null
 }
@@ -67,11 +67,11 @@ record_vault_head() {
   [ -n "$HOOK_SESSION" ] && [ -n "$2" ] || return 0
   # A session that started unmapped (#473) keeps its oldest HEAD in the vault-level record;
   # a project record written later (compact/clear after mapping) would be newer, so skip it.
-  [ -n "$SQUAD_COMMON_OK" ] && [ -f "$(squad_vault_level_rec "$1" "$HOOK_SESSION")" ] && return 0
+  [ -n "$SQUAD_COMMON_OK" ] && [ -f "$(lore_vault_level_rec "$1" "$HOOK_SESSION")" ] && return 0
   local _f="$1/projects/$2/$4/sessions/$HOOK_SESSION.vault" _h
   [ -f "$_f" ] && return 0
   _h="$(git -C "$3" rev-parse HEAD 2>/dev/null)"; [ -n "$_h" ] || return 0
-  [ -n "$SQUAD_COMMON_OK" ] && ( squad_vault_excludes "$1" "$4" ) 2>/dev/null
+  [ -n "$SQUAD_COMMON_OK" ] && ( lore_vault_excludes "$1" "$4" ) 2>/dev/null
   mkdir -p "${_f%/*}" 2>/dev/null && printf '%s\n' "$_h" > "$_f" 2>/dev/null
 }
 # record_vault_level_head <vault>: the vault HEAD at the start of a session with no mapped
@@ -79,7 +79,7 @@ record_vault_head() {
 # vault scan sees it). A vault that is not a git repository has nothing to compare.
 record_vault_level_head() {
   [ -n "$HOOK_SESSION" ] || return 0
-  local _f _h; _f="$(squad_vault_level_rec "$1" "$HOOK_SESSION")"; [ -n "$_f" ] || return 0
+  local _f _h; _f="$(lore_vault_level_rec "$1" "$HOOK_SESSION")"; [ -n "$_f" ] || return 0
   [ -f "$_f" ] && return 0
   _h="$(git -C "$1" rev-parse HEAD 2>/dev/null)"; [ -n "$_h" ] || return 0
   mkdir -p "${_f%/*}" 2>/dev/null && printf '%s\n' "$_h" > "$_f" 2>/dev/null
@@ -89,10 +89,10 @@ if [ "$HOOK_SOURCE" = "resume" ]; then
   # still needs a starting HEAD: SessionEnd deletes the previous record.
   _rv="$HOME/second-brain"; [ -n "${SECOND_BRAIN_PATH:-}" ] && _rv="$SECOND_BRAIN_PATH"
   _rd=""; _rr=""
-  if [ -x "$(dirname "${BASH_SOURCE[0]:-$0}")/../core/hooks/path-resolve.sh" ]; then
+  if [ -x "$(dirname "${BASH_SOURCE[0]:-$0}")/path-resolve.sh" ]; then
     while IFS='=' read -r _k _v; do
       case "$_k" in VAULT_PATH) _rv="$_v" ;; PROJECT_ROOT) _rr="$_v" ;; DISPLAY_NAME) _rd="$_v" ;; esac
-    done < <("$(dirname "${BASH_SOURCE[0]:-$0}")/../core/hooks/path-resolve.sh" 2>/dev/null)
+    done < <("$(dirname "${BASH_SOURCE[0]:-$0}")/path-resolve.sh" 2>/dev/null)
   fi
   [ -z "$_rd" ] && [ -n "$_rr" ] && [ -d "$_rv/projects/${_rr##*/}" ] && _rd="${_rr##*/}"
   _rt="$(git rev-parse --show-toplevel 2>/dev/null)"
@@ -104,7 +104,7 @@ if [ "$HOOK_SOURCE" = "resume" ]; then
   fi
   if [ -n "$_rd" ]; then
     _rw="$_rv"
-    [ -n "$SQUAD_COMMON_OK" ] && _rw="$(squad_vault_rroot "$_rv" "$_rd")"
+    [ -n "$SQUAD_COMMON_OK" ] && _rw="$(lore_vault_rroot "$_rv" "$_rd")"
     record_vault_head "$_rv" "$_rd" "${_rw:-$_rv}" "$(state_name "$_rv")"
   fi
   echo "{}"
@@ -123,7 +123,7 @@ if [ -n "${SQUAD_PROJECT_ROOT:-}" ] && [ -n "${SQUAD_VAULT_PATH:-}" ]; then
   # compact): reuse them instead of resolving a second time.
   VAULT="$SQUAD_VAULT_PATH"; ROOT="$SQUAD_PROJECT_ROOT"; DISPLAY="${SQUAD_DISPLAY_NAME:-}"
   SQUAD_DIR="${SQUAD_DIR:-}"; TRACKER_MODE="${SQUAD_TRACKER_MODE:-}"; STATE_DIR="${SQUAD_STATE_DIR:-}"
-elif [ -x "$HOOK_DIR/../core/hooks/path-resolve.sh" ]; then
+elif [ -x "$HOOK_DIR/path-resolve.sh" ]; then
   while IFS='=' read -r _key _value; do
     case "$_key" in
       VAULT_PATH) VAULT="$_value" ;;
@@ -133,7 +133,7 @@ elif [ -x "$HOOK_DIR/../core/hooks/path-resolve.sh" ]; then
       TRACKER_MODE) TRACKER_MODE="$_value" ;;
       STATE_DIR) STATE_DIR="$_value" ;;
     esac
-  done < <("$HOOK_DIR/../core/hooks/path-resolve.sh" 2>/dev/null)  # exit 10 (unmapped repo) and its notes stay silent: a hook never prints stderr noise
+  done < <("$HOOK_DIR/path-resolve.sh" 2>/dev/null)  # exit 10 (unmapped repo) and its notes stay silent: a hook never prints stderr noise
 else
   # path-resolve.sh not installed alongside this hook — degrade to
   # resolving inline rather than failing the whole orientation.
@@ -195,7 +195,7 @@ NL=$'\n'
 vault_signals() {
 # Vault checkout on another session's branch (#422): say so; nothing is changed here.
 if [ -n "$SQUAD_COMMON_OK" ] && git -C "$VAULT" rev-parse --git-dir >/dev/null 2>&1; then
-  _vdef="$( [ -n "$SQUAD_COMMON_OK" ] && squad_vault_offdefault "$VAULT" && squad_vault_default_branch "$VAULT" )"
+  _vdef="$( [ -n "$SQUAD_COMMON_OK" ] && lore_vault_offdefault "$VAULT" && lore_vault_default_branch "$VAULT" )"
   if [ -n "$_vdef" ]; then
     _vcur="$(git -C "$VAULT" symbolic-ref -q --short HEAD 2>/dev/null)"
     SIGNALS="${SIGNALS}Vault checkout is on ${_vcur:-a detached HEAD}, not $_vdef: vault writes are refused until it is back on $_vdef${NL}"
@@ -211,7 +211,7 @@ if [ -n "$SQUAD_COMMON_OK" ] && git -C "$VAULT" rev-parse --git-dir >/dev/null 2
     _vfail="Last vault push failed${_vreason:+: $_vreason}"
   else _vfail=""
   fi
-  if ( [ -n "$SQUAD_COMMON_OK" ] && squad_vault_push_pending "$VAULT" && squad_vault_push_detached "$VAULT" ) >/dev/null 2>&1; then
+  if ( [ -n "$SQUAD_COMMON_OK" ] && lore_vault_push_pending "$VAULT" && lore_vault_push_detached "$VAULT" ) >/dev/null 2>&1; then
     [ -n "$_vfail" ] && SIGNALS="${SIGNALS}${_vfail}; retrying in the background (lore push)${NL}"
   else
     [ -n "$_vfail" ] && SIGNALS="${SIGNALS}${_vfail}${NL}"
@@ -222,14 +222,14 @@ fi
 # First-contact command: /seed when the squad skills ship beside these hooks,
 # else /lore start (a Lore-only install has no Seed).
 FIRST_CONTACT="/lore start"
-[ -d "$HOOK_DIR/../skills/seed" ] && FIRST_CONTACT="/seed"
+lore_squad_has_skill seed && FIRST_CONTACT="/seed"
 if [ ! -d "$VAULT" ]; then
   emit_json "Lore: no vault at $VAULT. Run $FIRST_CONTACT to initialize." msg-only
   exit 0
 fi
 # PR-mode vault: bring the checkout level with origin (ff-only, clean default branch
 # only) so its INDEX.md, mapping and Obsidian view match what merged (#460).
-[ -n "$SQUAD_COMMON_OK" ] && ( squad_vault_ff "$VAULT" </dev/null ) >/dev/null || true
+[ -n "$SQUAD_COMMON_OK" ] && ( lore_vault_ff "$VAULT" </dev/null ) >/dev/null || true
 # No project (no root, or an unmapped one) but a vault: skip the per-project work,
 # still flush pending vault branches and print the vault-level signals, if any.
 # $1: message for an unmapped project (printed even without signals), empty for no root.
@@ -279,8 +279,8 @@ PROJ="$VAULT/projects/$DISPLAY"
 # Short lock wait: a busy vault must not delay session start.
 LORE_LOCK_WAIT=3 SECOND_BRAIN_PATH="$VAULT" bash "$(dirname "${BASH_SOURCE[0]:-$0}")/lore" fold --project "$DISPLAY" >/dev/null 2>&1 </dev/null || true
 # Project files (status.md, progress.txt, session.log, context refs) are read where a
-# PR-mode vault holds them until its PR merges: the session worktree (#453, squad_vault_rroot).
-RROOT="$( [ -n "$SQUAD_COMMON_OK" ] && squad_vault_rroot "$VAULT" "$DISPLAY" )"
+# PR-mode vault holds them until its PR merges: the session worktree (#453, lore_vault_rroot).
+RROOT="$( [ -n "$SQUAD_COMMON_OK" ] && lore_vault_rroot "$VAULT" "$DISPLAY" )"
 [ -n "$RROOT" ] || RROOT="$VAULT"
 RPROJ="$RROOT/projects/$DISPLAY"
 STATE="$RPROJ/$(state_name "$VAULT")"
@@ -299,7 +299,7 @@ OUTPUT="## Lore orientation — $DISPLAY (read-only, auto-injected)${NL}${NL}"
 
 if [ -f "$STATUS" ]; then
   # Third-party lines (notes, checkpoints from other plugins) come out as one fenced data block (#426).
-  OUTPUT="${OUTPUT}### Last recorded status${NL}$( [ -n "$SQUAD_COMMON_OK" ] && squad_fence_render status "$STATUS" || echo "(status withheld: squad-common.sh missing, cannot fence third-party text)" )${NL}"
+  OUTPUT="${OUTPUT}### Last recorded status${NL}$( [ -n "$SQUAD_COMMON_OK" ] && lore_fence_render status "$STATUS" || echo "(status withheld: lore-common.sh missing, cannot fence third-party text)" )${NL}"
   # Older versions live in the vault's git history (the checkpoints commit them).
   OUTPUT="${OUTPUT}Previous versions: git -C $VAULT log --oneline -- projects/$DISPLAY/status.md${NL}"
 else
@@ -350,7 +350,7 @@ fi
 # JOURNAL tail (#330): a `context: repo` project keeps its decisions in the
 # repository's JOURNAL.md, so show the last 40 lines (at most 2400 chars, the
 # same budget as the context refs). Silent when the file is absent.
-if ( [ -n "$SQUAD_COMMON_OK" ] && squad_dir_is_repo "$VAULT" "$DISPLAY" "$SQUAD_DIR" ) && [ -f "$ROOT/JOURNAL.md" ]; then
+if ( [ -n "$SQUAD_COMMON_OK" ] && lore_dir_is_repo "$VAULT" "$DISPLAY" "$SQUAD_DIR" ) && [ -f "$ROOT/JOURNAL.md" ]; then
   _jt="$(tail -n 40 "$ROOT/JOURNAL.md" | tail -c 2400)"
   [ -n "$_jt" ] && OUTPUT="${OUTPUT}${NL}### JOURNAL.md (tail, context: repo)${NL}${_jt}${NL}"
 fi
@@ -433,7 +433,7 @@ if [ -n "$WT_TOP" ] && [ "$WT_TOP" != "$ROOT" ] && [ -f "$WT_TOP/.git" ]; then
     # (SessionStart) because this hook sees the session environment and can
     # write CLAUDE_ENV_FILE, which reaches the session's and subagents' Bash.
     # Nothing is written to the source checkout or shared git config.
-    if [ -x "$HOOK_DIR/worktree.sh" ]; then
+    if [ -n "$SQUAD_COMMON_OK" ] && lore_squad_path worktree.sh >/dev/null; then
       while IFS= read -r _l; do
         case "$_l" in ENV=*) ;; *) continue ;; esac
         IFS='|' read -r _en _es _ew <<< "${_l#ENV=}"
@@ -443,16 +443,15 @@ if [ -n "$WT_TOP" ] && [ "$WT_TOP" != "$ROOT" ] && [ -f "$WT_TOP/.git" ]; then
         else
           OUTPUT="${OUTPUT}Env override: WARNING - $_en points at the source checkout ($_es), so tools may act on it instead of this worktree. Run: $_ex${NL}"
         fi
-      done < <(cd "$WT_TOP" && "$HOOK_DIR/worktree.sh" env "$WT_TOP" 2>/dev/null)
+      done < <(cd "$WT_TOP" && lore_squad_optional worktree.sh env "$WT_TOP" 2>/dev/null)
     fi
     # Per-session resources (#281). Owner = worktree name: stable across
     # resume and compaction (session ids change), so the claim is idempotent;
     # released by worktree.sh hook-remove, never at SessionEnd (resume).
-    _wtn="$(bash "$HOOK_DIR/squad-session.sh" owner --worktree "$WT_TOP" 2>/dev/null | sed -n 's/^OWNER=//p')"
+    _wtn="$(lore_squad_optional squad-session.sh owner --worktree "$WT_TOP" 2>/dev/null | sed -n 's/^OWNER=//p')"
     [ -n "$_wtn" ] || _wtn="$(basename "$WT_TOP")"
-    _ss="$HOOK_DIR/squad-session.sh"
-    _port="$(bash "$_ss" port --owner "$_wtn" --worktrees "$(dirname "$WT_TOP")" 2>/dev/null | sed -n 's/^PORT=//p')"
-    _prof="$(bash "$_ss" profile --owner "$_wtn" --scratch "$(git rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null | sed -n 's/^PROFILE_DIR=//p')"
+    _port="$(lore_squad_optional squad-session.sh port --owner "$_wtn" --worktrees "$(dirname "$WT_TOP")" 2>/dev/null | sed -n 's/^PORT=//p')"
+    _prof="$(lore_squad_optional squad-session.sh profile --owner "$_wtn" --scratch "$(git rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null | sed -n 's/^PROFILE_DIR=//p')"
     if [ -n "$_port" ]; then
       OUTPUT="${OUTPUT}Port: $_port (serve your dev server on it; also exported as SQUAD_PORT)${NL}"
       if [ -n "${CLAUDE_ENV_FILE:-}" ] && ! grep -qx "export SQUAD_PORT=$_port" "$CLAUDE_ENV_FILE" 2>/dev/null; then
@@ -584,7 +583,7 @@ if [ -f "$STATE/ralph-run.md" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null
 fi
 
 if [ -f "$STATE/session.log" ]; then
-  OUTPUT="${OUTPUT}session.log (tail):${NL}$( [ -n "$SQUAD_COMMON_OK" ] && { tail -n 5 "$STATE/session.log" | squad_fence_render log -; } || echo "(session.log withheld: squad-common.sh missing, cannot fence third-party text)" )${NL}"
+  OUTPUT="${OUTPUT}session.log (tail):${NL}$( [ -n "$SQUAD_COMMON_OK" ] && { tail -n 5 "$STATE/session.log" | lore_fence_render log -; } || echo "(session.log withheld: lore-common.sh missing, cannot fence third-party text)" )${NL}"
 fi
 
 # Staleness and budget signals. Each line is omitted when not applicable.
@@ -611,7 +610,7 @@ fi
 HEALTH=""
 if [ -x "$HOOK_DIR/vault-check.sh" ]; then
   _vc_args=(check --vault "$VAULT" --project "$DISPLAY")
-  ( [ -n "$SQUAD_COMMON_OK" ] && squad_dir_is_repo "$VAULT" "$DISPLAY" "$SQUAD_DIR" ) && _vc_args+=(--context repo)
+  ( [ -n "$SQUAD_COMMON_OK" ] && lore_dir_is_repo "$VAULT" "$DISPLAY" "$SQUAD_DIR" ) && _vc_args+=(--context repo)
   [ -n "$ROOT" ] && _vc_args+=(--repo "$ROOT")
   _projs=("$VAULT"/projects/*/)
   [ "${#_projs[@]}" -le 60 ] && _vc_args+=(--vault-wide)
@@ -622,10 +621,11 @@ if [ -z "$HEALTH" ] && [ ! -x "$HOOK_DIR/vault-check.sh" ] && [ -f "$STATUS" ] &
 fi
 # Recurring squad incidents (one awk pass inside the store script). Silent
 # when the script or store is missing.
-if [ -x "$HOOK_DIR/squad-incidents.sh" ]; then
-  _rec="$("$HOOK_DIR/squad-incidents.sh" summary 2>/dev/null | sed -n 's/^RECURRING=//p')"
+_si="$(lore_squad_path squad-incidents.sh)" || _si=""
+if [ -n "$_si" ]; then
+  _rec="$(bash "$_si" summary 2>/dev/null | sed -n 's/^RECURRING=//p')"
   case "$_rec" in ''|*[!0-9]*|0) ;; *)
-    SIGNALS="${SIGNALS}${_rec} recurring squad incidents: run $HOOK_DIR/squad-incidents.sh summary${NL}" ;;
+    SIGNALS="${SIGNALS}${_rec} recurring squad incidents: run $_si summary${NL}" ;;
   esac
 fi
 # Decisions lint findings left by the last SessionEnd (read-only here; the

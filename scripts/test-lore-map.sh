@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/lore-map.sh (#372). Plain bash 3.2; fixture vaults only.
+# Tests claude/lore/hooks/lore-map.sh (#372). Plain bash 3.2; fixture vaults only.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
@@ -13,9 +13,10 @@ has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1 (missing [$2] in [$3])" ;; es
 export SQUAD_INCIDENTS=off
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-map.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-LM="$TMPROOT/hooks/lore-map.sh"
+LM="$TMPROOT/lore/hooks/lore-map.sh"
 
 mkvault() {  # mkvault <dir>: git vault, tracked config, ignore rule for projects/secret/
   mkdir -p "$1/projects/shared" "$1/projects/secret"
@@ -151,8 +152,8 @@ check "leak: tracked .gitignore name-free" 0 "$(grep -c zzname "$V/.gitignore")"
 git -C "$V" ls-files | grep -q zzname && bad "leak: tracked paths" || ok "leak: tracked paths name-free"
 EXC="$(git -C "$V" rev-parse --git-path info/exclude)"; case "$EXC" in /*) ;; *) EXC="$V/$EXC" ;; esac
 check "exclude: entry present" 1 "$(grep -cxF 'projects/zzname/' "$EXC")"
-. "$TMPROOT/core/hooks/squad-common.sh"
-squad_local_only "$V" zzname && ok "local_only true after --local" || bad "local_only true after --local"
+. "$TMPROOT/lore/hooks/lore-common.sh"
+lore_local_only "$V" zzname && ok "local_only true after --local" || bad "local_only true after --local"
 bash "$LM" set --vault "$V" --root /w/zzname --name zzname --local >/dev/null 2>&1
 check "exclude: entry not duplicated" 1 "$(grep -cxF 'projects/zzname/' "$EXC")"
 
@@ -178,7 +179,7 @@ bash "$LM" set --vault "$V" --root /w/nl --name nl --local >/dev/null 2>&1; rc=$
 check "no-newline: exit 0" 0 "$rc"
 check "no-newline: entry on its own line" 1 "$(grep -cxF 'projects/nl/' "$EXC")"
 check "no-newline: old line intact" 1 "$(grep -cxF 'abc' "$EXC")"
-squad_local_only "$V" nl && ok "no-newline: local_only true" || bad "no-newline: local_only true"
+lore_local_only "$V" nl && ok "no-newline: local_only true" || bad "no-newline: local_only true"
 
 # 15. Post-check: a .gitignore negation defeats the exclude entry; exit 20, no success.
 V="$TMPROOT/v15"; mkvault "$V"

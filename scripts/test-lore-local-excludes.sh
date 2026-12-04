@@ -20,15 +20,15 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 
 # Hooks copy whose `lore` records `push` and delegates everything else to the real one.
 H="$TMP/hooks"; mkdir -p "$H" "$TMP/fakebin"
-cp "$REPO_ROOT"/claude/hooks/* "$H/" 2>/dev/null; mkdir -p "$H/../core/hooks"; cp "$REPO_ROOT"/claude/core/hooks/* "$H/../core/hooks/" 2>/dev/null
-mv "$H/lore" "$H/lore-real"
+cp "$REPO_ROOT"/claude/hooks/* "$H/" 2>/dev/null; mkdir -p "$H/../core/hooks"; cp "$REPO_ROOT"/claude/core/hooks/* "$H/../core/hooks/" 2>/dev/null; mkdir -p "$H/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$H/../lore/hooks/"
+mv "$H/../lore/hooks/lore" "$H/../lore/hooks/lore-real"
 CALLS="$TMP/lore-calls"
-cat > "$H/lore" <<STUB
+cat > "$H/../lore/hooks/lore" <<STUB
 #!/bin/sh
 if [ "\$1" = push ]; then echo "\$*" >> "$CALLS"; exit 0; fi
-exec bash "$H/lore-real" "\$@"
+exec bash "$H/../lore/hooks/lore-real" "\$@"
 STUB
-chmod +x "$H/lore"
+chmod +x "$H/../lore/hooks/lore"
 printf '#!/bin/sh\nexit 1\n' > "$TMP/fakebin/claude"; chmod +x "$TMP/fakebin/claude"
 export PATH="$TMP/fakebin:$PATH"
 
@@ -41,17 +41,17 @@ mkenv() {  # mkenv <name> <with-status:0|1>: PR-mode vault + origin + mapped pro
   echo seed > "$V/seed.md"; git -C "$V" add -A; git -C "$V" commit -qm init; git -C "$V" push -q origin main
   git -C "$P" init -q -b main; git -C "$P" commit -q --allow-empty -m init
   export SECOND_BRAIN_PATH="$V"
-  ( cd "$P" && bash "$H/lore-real" map --name roma ) >/dev/null 2>&1
-  WT="$(cd "$P" && bash "$H/lore-real" root | sed -n 's/^ROOT=//p')"
+  ( cd "$P" && bash "$H/../lore/hooks/lore-real" map --name roma ) >/dev/null 2>&1
+  WT="$(cd "$P" && bash "$H/../lore/hooks/lore-real" root | sed -n 's/^ROOT=//p')"
   mkdir -p "$WT/projects/roma"
   echo "decisions" > "$WT/projects/roma/decisions.md"
   if [ "$ws" = 1 ]; then
     printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2099-01-01 00:00 by x\n\n## Goal\nWorktree goal\n\n## Last checkpoint\n\n## Context refs\n' > "$WT/projects/roma/status.md"
   fi
-  ( cd "$P" && bash "$H/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma ) >/dev/null 2>&1
+  ( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma ) >/dev/null 2>&1
   rm -f "$CALLS"
 }
-session_end() { printf '{"cwd":"%s"}' "$P" | bash "$H/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
+session_end() { printf '{"cwd":"%s"}' "$P" | bash "$H/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
 
 # a run that skips (no status.md) leaves the log; the checkout still shows nothing
 mkenv zero 0
@@ -83,11 +83,11 @@ printf '{"cwd":"%s","agent_type":"cody"}' "$P" | bash "$H/cody-checkpoint.sh" >/
 check "checkout status empty after cody-checkpoint" "" "$(git -C "$V" status --porcelain)"
 
 # <state> substitution: custom state_dir and legacy .squad
-. "$H/../core/hooks/squad-common.sh"; SQUAD_HOOKS_DIR="$H/../core/hooks"
+. "$H/../lore/hooks/lore-common.sh"; LORE_HOOKS_DIR="$H/../lore/hooks"
 for sd in custom-state .squad; do
   X="$TMP/sub-$sd"; mkdir -p "$X"; git -C "$X" init -q -b main
   printf '{"state_dir": "%s"}\n' "$sd" > "$X/lore-config.json"
-  squad_vault_excludes "$X"; squad_vault_excludes "$X"
+  lore_vault_excludes "$X"; lore_vault_excludes "$X"
   mkdir -p "$X/projects/p/$sd/sessions" "$X/projects/p/$sd/inbox/.claimed-1"
   echo c > "$X/projects/p/$sd/graph-cache.json"; echo c > "$X/projects/p/$sd/sessions/s"
   echo c > "$X/projects/p/$sd/inbox/.claimed-1/a.ev"; echo c > "$X/projects/p/.cody-checkpoint.log"

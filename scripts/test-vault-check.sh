@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/vault-check.sh and its SessionStart wiring (#333).
+# Tests claude/lore/hooks/vault-check.sh and its SessionStart wiring (#333).
 # Plain bash 3.2; every vault is a fixture, nothing touches ~/second-brain.
 set -u
 # The caller's session env must not steer the hooks under test (BSD sed has no \| so use -E).
@@ -19,9 +19,10 @@ export SQUAD_INCIDENTS=off
 export VAULT_CHECK_NOW="2026-10-26 12:00"
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,vault-check.sh,decisions-lint.sh,lore-orient.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-VC="$TMPROOT/hooks/vault-check.sh"
+VC="$TMPROOT/lore/hooks/vault-check.sh"
 
 # mkvault <dir>: clean vault with project "clean" (everything consistent).
 mkvault() {
@@ -91,7 +92,7 @@ has "index row behind" "INDEX_ROW_BEHIND=2026-10-05 < 2026-10-10" "$out"
 lacks "another active project is not reported (#333)" "INDEX_ACTIVE_OTHER" "$out"
 has "session unclosed count and oldest" "SESSION_UNCLOSED=2 oldest 2026-10-21 sidecar" "$out"
 # decisions lines come from decisions-lint.sh, not reimplemented
-want="$(bash "$TMPROOT/hooks/decisions-lint.sh" check "$P/decisions.md")"
+want="$(bash "$TMPROOT/lore/hooks/decisions-lint.sh" check "$P/decisions.md")"
 dl="$(printf '%s\n' "$out" | grep '^DECISIONS_')"
 check "decisions lines identical to decisions-lint.sh check" "$want" "$dl"
 txt="$(printf '%s\n' "$out" | bash "$VC" render)"
@@ -223,7 +224,7 @@ printf '# Status\nLast updated: 2026-10-10 09:00 by claude-code\n' > "$V7/projec
 sed -i.bak 's/| active | 2026-10-25 |/| active | 2026-10-05 |/' "$V7/INDEX.md"; rm -f "$V7/INDEX.md.bak"
 printf -- '- [2026-10-01] bullet\n' > "$V7/projects/clean/decisions.md"
 printf 'DECISIONS_BULLETS=1\n' > "$V7/projects/clean/.decisions-lint"
-o="$(cd "$PROJ7" && SECOND_BRAIN_PATH="$V7" bash "$TMPROOT/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
+o="$(cd "$PROJ7" && SECOND_BRAIN_PATH="$V7" bash "$TMPROOT/lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 if command -v jq >/dev/null 2>&1; then ctx="$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext')"; else ctx="$o"; fi
 has "orientation prints the health block" "### Vault health (clean)" "$ctx"
 has "orientation INDEX line" "INDEX.md: row says 2026-10-05, status.md says 2026-10-10" "$ctx"
@@ -232,7 +233,7 @@ check "decisions bullets line printed once (saved findings folded in)" "1" "$(pr
 # clean project: no block
 V8="$TMPROOT/v8"; mkvault "$V8"
 printf '{"projects":{"%s":"clean"}}\n' "$PROJ7" > "$V8/lore-config.json"
-o="$(cd "$PROJ7" && SECOND_BRAIN_PATH="$V8" bash "$TMPROOT/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
+o="$(cd "$PROJ7" && SECOND_BRAIN_PATH="$V8" bash "$TMPROOT/lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 lacks "clean project: orientation has no Vault health block" "Vault health" "$o"
 
 # ---- budget: 400 files, guard against a 10x slowdown (see bounds below)
@@ -275,7 +276,7 @@ mkdir -p "$TMPROOT/proj9"; git -C "$TMPROOT/proj9" init -q >/dev/null 2>&1
 PROJ9="$(cd "$TMPROOT/proj9" && pwd -P)"
 printf '{"projects":{"%s":"clean"}}\n' "$PROJ9" > "$V9/lore-config.json"
 printf '[2026-10-21 11:55] [sidecar] start — A\n' > "$V9/projects/clean/.squad/session.log"
-orient9() { (cd "$PROJ9" && SECOND_BRAIN_PATH="$V9" bash "$TMPROOT/hooks/lore-orient.sh" </dev/null); }
+orient9() { (cd "$PROJ9" && SECOND_BRAIN_PATH="$V9" bash "$TMPROOT/lore/hooks/lore-orient.sh" </dev/null); }
 budget "400-file full orientation" "$ORIENT_BUDGET_MS" orient9
 
 # ---- unmapped project folders (#355)
