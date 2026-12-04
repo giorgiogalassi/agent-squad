@@ -259,7 +259,7 @@ check "off main: our line on the session branch" 1 "$(git -C "$V" show "lore/pro
 check "off main: our line not in the checkout" 0 "$(grep -c '^\[#30\]' "$V/projects/proj/.squad/progress.txt")"
 check "off main: other branch has no new commit" "run" "$(git -C "$V" log -1 --format=%s lore/other-2026-11-03)"
 # finish pushes the session branch although the checkout is off main
-(PATH="$TMPROOT/bin:$PATH"; . "$TMPROOT/core/hooks/squad-common.sh"; squad_vault_finish "$V" >/dev/null 2>&1)
+(PATH="$TMPROOT/bin:$PATH"; . "$TMPROOT/lore/hooks/lore-common.sh"; lore_vault_finish "$V" >/dev/null 2>&1)
 check "off main: finish pushed the session branch" 1 "$(git -C "$TMPROOT/o-origin.git" branch --list "lore/proj-$D" | wc -l | tr -d ' ')"
 # direct mode off main: exit 10, never "applied"
 mkvault od '{"vault_main": "direct"}'; V="$TMPROOT/od"; git -C "$V" switch -qc feature/x

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the public name of a local-only project (#401): squad_public_name, the
+# Tests the public name of a local-only project (#401): lore_public_name, the
 # INDEX row, squad-stats rows (project + empty branch, collect --fix) and the
 # LOCAL_LEAK finding of vault-check. Fixture vaults in a temp dir only, made-up
 # names. Plain bash 3.2.
@@ -20,7 +20,7 @@ HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS"
 mkdir -p "$HOOKS/" "$HOOKS/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-stats.py,lore} "$HOOKS/"
 cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,path-resolve.sh,squad_pylib.py,lore-core} "$HOOKS/../core/hooks"; mkdir -p "$HOOKS/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$HOOKS/../lore/hooks/"
-. "$HOOKS/../core/hooks/squad-common.sh"
+. "$HOOKS/../lore/hooks/lore-common.sh"
 
 V="$TMPROOT/vault"; mkdir -p "$V/projects/zzcorp" "$V/projects/open-app" "$V/squad-stats"
 ROOT="$TMPROOT/work/zzcorp-checkout"; mkdir -p "$ROOT"
@@ -44,14 +44,14 @@ IDX
 G="git -c user.name=T -c user.email=t@example.com"
 $G -C "$V" add INDEX.md projects/open-app && $G -C "$V" commit -q -m seed
 
-# ---- squad_public_name ----
-check "open project keeps its name" "open-app" "$(squad_public_name "$V" open-app)"
-check "local-only without a public name is local" "local" "$(squad_public_name "$V" zzcorp)"
+# ---- lore_public_name ----
+check "open project keeps its name" "open-app" "$(lore_public_name "$V" open-app)"
+check "local-only without a public name is local" "local" "$(lore_public_name "$V" zzcorp)"
 printf '{"projects":{"%s":"zzcorp"},"public":{"%s":"client-1"}}\n' "$ROOT" "$ROOT" > "$V/lore-config.local.json"
-check "local-only with a public name" "client-1" "$(squad_public_name "$V" zzcorp)"
+check "local-only with a public name" "client-1" "$(lore_public_name "$V" zzcorp)"
 
 # ---- INDEX row ----
-. "$HOOKS/vault-check.sh"
+. "$HOOKS/../lore/hooks/vault-check.sh"
 check "local row added" "added" "$(index_set_local_row "$V/INDEX.md" zzcorp 2026-12-01)"
 row="$(grep 'client-1' "$V/INDEX.md")"
 check "row has public name, local status, date, no link" "| client-1 | local | 2026-12-01 |" "$row"
@@ -62,7 +62,7 @@ check "row updated in place" "| client-1 | local | 2026-12-05 |" "$(grep 'client
 check "one row only" "1" "$(grep -c 'client-1' "$V/INDEX.md")"
 check "open project row untouched" "| [[projects/open-app/status\\|open-app]] | active | 2026-11-01 |" "$(grep 'open-app' "$V/INDEX.md")"
 check "index_set_row still skips a local-only project" "" "$(index_set_row "$V/INDEX.md" zzcorp active 2026-12-09)"
-fixout="$(bash "$HOOKS/vault-check.sh" check --fix --vault "$V" --project zzcorp)"
+fixout="$(bash "$HOOKS/../lore/hooks/vault-check.sh" check --fix --vault "$V" --project zzcorp)"
 lacks "check --fix: no row-added churn when row is current" "FIXED_INDEX_ROW_ADDED" "$fixout"
 
 # ---- stats ----
@@ -94,19 +94,19 @@ lacks "report has no real name" "zzcorp" "$(cat "$V"/squad-stats/reports/*.md 2>
 
 # ---- LOCAL_LEAK ----
 $G -C "$V" add -f squad-stats && $G -C "$V" commit -q -m stats
-check "clean vault: no LOCAL_LEAK" "" "$(bash "$HOOKS/vault-check.sh" check --all --vault "$V" | grep LOCAL_LEAK)"
+check "clean vault: no LOCAL_LEAK" "" "$(bash "$HOOKS/../lore/hooks/vault-check.sh" check --all --vault "$V" | grep LOCAL_LEAK)"
 printf '2026-12-01T09:00:00Z\ts0\tzzcorp\tmain\t\topus\t1\t0\t0\t0\t1\tleak1\t\t\t\t\n' >> "$V/squad-stats/usage.tsv"
 $G -C "$V" add squad-stats && $G -C "$V" commit -q -m planted
-lk="$(bash "$HOOKS/vault-check.sh" check --all --vault "$V" | grep LOCAL_LEAK)"
+lk="$(bash "$HOOKS/../lore/hooks/vault-check.sh" check --all --vault "$V" | grep LOCAL_LEAK)"
 check "planted real name in usage.tsv is caught" "LOCAL_LEAK=squad-stats/usage.tsv client-1" "$lk"
 lacks "the finding does not repeat the real name" "zzcorp" "$lk"
-rend="$(printf '%s\n' "VAULT_SCOPE=vault" "$lk" | bash "$HOOKS/vault-check.sh" render)"
+rend="$(printf '%s\n' "VAULT_SCOPE=vault" "$lk" | bash "$HOOKS/../lore/hooks/vault-check.sh" render)"
 has "render explains it" "client-1" "$rend"
 lacks "render does not repeat the real name" "zzcorp" "$rend"
 # A tracked path that carries the real name is not repeated in the finding.
 mkdir -p "$V/projects/other/zzcorp" && echo "notes on zzcorp_x" > "$V/projects/other/zzcorp/f.md"
 $G -C "$V" add -f projects/other && $G -C "$V" commit -q -m pathleak
-lk2="$(bash "$HOOKS/vault-check.sh" check --all --vault "$V" | grep 'LOCAL_LEAK=projects/other')"
+lk2="$(bash "$HOOKS/../lore/hooks/vault-check.sh" check --all --vault "$V" | grep 'LOCAL_LEAK=projects/other')"
 check "path with the name shows the public name" "LOCAL_LEAK=projects/other/client-1/f.md client-1" "$lk2"
 lacks "path finding has no real name" "zzcorp" "$lk2"
 

@@ -178,7 +178,7 @@ setup connected
 jq '. + {vault_main: "pr"}' "$F_VAULT/lore-config.json" > "$TMPROOT/cfg.json" && cp "$TMPROOT/cfg.json" "$F_VAULT/lore-config.json"; git -C "$F_VAULT" add lore-config.json; $GIT -C "$F_VAULT" commit -q -m cfg
 commit_on 296-w "[#296] add thing"
 mkdir -p "$(dirname "$PROGRESS")"
-_wt="$( . "$TMPROOT/core/hooks/squad-common.sh"; squad_vault_wt "$F_VAULT" fixture )"; [ -n "$_wt" ] && [ "$_wt" != "$REPO_ROOT" ] || { echo "FATAL: no lore worktree"; exit 2; }
+_wt="$( . "$TMPROOT/lore/hooks/lore-common.sh"; lore_vault_wt "$F_VAULT" fixture )"; [ -n "$_wt" ] && [ "$_wt" != "$REPO_ROOT" ] || { echo "FATAL: no lore worktree"; exit 2; }
 mkdir -p "$_wt/projects/fixture/.squad"
 echo "[#296] 2026-10-28 resolved. PR: #7 (base: main). Notes: from lore branch" >> "$_wt/projects/fixture/.squad/progress.txt"
 git -C "$_wt" add -A; $GIT -C "$_wt" commit -q -m "lore: progress"
@@ -207,7 +207,7 @@ git -C "$F_VAULT" rm -q --cached projects/fixture/status.md; $GIT -C "$F_VAULT" 
 printf 'projects/fixture/status.md\n' >> "$F_VAULT/.git/info/exclude"
 commit_on 296-o "[#296] add thing"
 mkdir -p "$(dirname "$PROGRESS")"
-_wt="$( . "$TMPROOT/core/hooks/squad-common.sh"; squad_vault_wt "$F_VAULT" fixture )"; [ -n "$_wt" ] && [ "$_wt" != "$REPO_ROOT" ] || { echo "FATAL: no lore worktree"; exit 2; }
+_wt="$( . "$TMPROOT/lore/hooks/lore-common.sh"; lore_vault_wt "$F_VAULT" fixture )"; [ -n "$_wt" ] && [ "$_wt" != "$REPO_ROOT" ] || { echo "FATAL: no lore worktree"; exit 2; }
 mkdir -p "$_wt/projects/fixture/.squad"
 echo "[#296] 2026-10-28 resolved. PR: #7 (base: main). Notes: from lore branch" >> "$_wt/projects/fixture/.squad/progress.txt"
 FAKE_PR="7 main" run_hook
@@ -217,7 +217,7 @@ check "local-only: worktree copy not consulted" 1 "$(grep -c '^\[#296\]' "$PROGR
 setup connected
 jq '. + {vault_main: "pr"}' "$F_VAULT/lore-config.json" > "$TMPROOT/cfg.json" && cp "$TMPROOT/cfg.json" "$F_VAULT/lore-config.json"; git -C "$F_VAULT" add lore-config.json; $GIT -C "$F_VAULT" commit -q -m cfg
 commit_on 296-m "[#296] add thing"
-_wt="$( . "$TMPROOT/core/hooks/squad-common.sh"; squad_vault_wt "$F_VAULT" fixture )"; [ -n "$_wt" ] && [ "$_wt" != "$REPO_ROOT" ] || { echo "FATAL: no lore worktree"; exit 2; }
+_wt="$( . "$TMPROOT/lore/hooks/lore-common.sh"; lore_vault_wt "$F_VAULT" fixture )"; [ -n "$_wt" ] && [ "$_wt" != "$REPO_ROOT" ] || { echo "FATAL: no lore worktree"; exit 2; }
 mkdir -p "$(dirname "$PROGRESS")"
 echo "[#296] 2026-10-28 resolved. PR: #7 (base: main). Notes: uncommitted on main" > "$PROGRESS"
 FAKE_PR="7 main" run_hook_nofold

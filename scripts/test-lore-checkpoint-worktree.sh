@@ -21,14 +21,14 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 # Hooks copy whose `lore` records `push` and delegates everything else to the real one.
 H="$TMP/hooks"; mkdir -p "$H" "$TMP/fakebin"
 cp "$REPO_ROOT"/claude/hooks/* "$H/" 2>/dev/null; mkdir -p "$H/../core/hooks"; cp "$REPO_ROOT"/claude/core/hooks/* "$H/../core/hooks/" 2>/dev/null; mkdir -p "$H/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$H/../lore/hooks/"
-mv "$H/lore" "$H/lore-real"
+mv "$H/lore" "$H/../lore/hooks/lore-real"
 CALLS="$TMP/lore-calls"
-cat > "$H/lore" <<STUB
+cat > "$H/../lore/hooks/lore" <<STUB
 #!/bin/sh
 if [ "\$1" = push ]; then echo "\$*" >> "$CALLS"; exit 0; fi
-exec bash "$H/lore-real" "\$@"
+exec bash "$H/../lore/hooks/lore-real" "\$@"
 STUB
-chmod +x "$H/lore"
+chmod +x "$H/../lore/hooks/lore"
 printf '#!/bin/sh\nexit 1\n' > "$TMP/fakebin/claude"; chmod +x "$TMP/fakebin/claude"
 export PATH="$TMP/fakebin:$PATH"
 
@@ -42,17 +42,17 @@ mkenv() {  # mkenv <name> <with-status:0|1>: PR-mode vault + origin + mapped pro
   echo seed > "$V/seed.md"; git -C "$V" add -A; git -C "$V" commit -qm init; git -C "$V" push -q origin main
   git -C "$P" init -q -b main; git -C "$P" commit -q --allow-empty -m init
   export SECOND_BRAIN_PATH="$V"
-  ( cd "$P" && bash "$H/lore-real" map --name roma ) >/dev/null 2>&1
-  WT="$(cd "$P" && bash "$H/lore-real" root | sed -n 's/^ROOT=//p')"
+  ( cd "$P" && bash "$H/../lore/hooks/lore-real" map --name roma ) >/dev/null 2>&1
+  WT="$(cd "$P" && bash "$H/../lore/hooks/lore-real" root | sed -n 's/^ROOT=//p')"
   mkdir -p "$WT/projects/roma"
   echo "decisions" > "$WT/projects/roma/decisions.md"
   if [ "$ws" = 1 ]; then
     printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2099-01-01 00:00 by x\n\n## Goal\nWorktree goal\n\n## Last checkpoint\n\n## Context refs\n' > "$WT/projects/roma/status.md"
   fi
-  ( cd "$P" && bash "$H/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma ) >/dev/null 2>&1
+  ( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma ) >/dev/null 2>&1
   rm -f "$CALLS"
 }
-session_end() { printf '{"cwd":"%s"}' "$P" | bash "$H/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
+session_end() { printf '{"cwd":"%s"}' "$P" | bash "$H/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
 
 # 1. status.md only in the session worktree: checkpointed there, no skip, push started
 mkenv one 1
@@ -75,7 +75,7 @@ has "pending push still started" "push --vault $V" "$(cat "$CALLS" 2>/dev/null)"
 
 # 3. orientation shows the worktree's status.md before the vault PR merges
 mkenv three 1
-out="$(cd "$P" && printf '{"cwd":"%s","source":"startup"}' "$P" | bash "$H/lore-orient.sh" 2>/dev/null)"
+out="$(cd "$P" && printf '{"cwd":"%s","source":"startup"}' "$P" | bash "$H/../lore/hooks/lore-orient.sh" 2>/dev/null)"
 has "orientation has the worktree status" "Worktree goal" "$out"
 
 # 4. #461: non-git mapped root -> bare checkpoint line, no empty Branch/Recent commits
@@ -95,15 +95,15 @@ has "non-git: bare checkpoint line" "] [claude-code] Session ended.
 " "$(cat "$WT/projects/roma/status.md" "$V/projects/roma/status.md" 2>/dev/null)"
 hasnt "non-git: no branch fragment" "worktree branch" "$(cat "$WT/projects/roma/status.md" "$V/projects/roma/status.md" 2>/dev/null)"
 hasnt "non-git: no double space" "  @" "$(cat "$WT/projects/roma/status.md" "$V/projects/roma/status.md" 2>/dev/null)"
-out="$(cd "$P" && printf '{"cwd":"%s","source":"startup"}' "$P" | bash "$H/lore-orient.sh" 2>/dev/null)"
+out="$(cd "$P" && printf '{"cwd":"%s","source":"startup"}' "$P" | bash "$H/../lore/hooks/lore-orient.sh" 2>/dev/null)"
 hasnt "non-git: orientation has no Branch: line" "Branch:" "$out"
 hasnt "non-git: orientation has no Recent commits" "Recent commits:" "$out"
 
 # 6. #464: writes committed through `lore commit` during the session, clean at SessionEnd -> one line
 mkenv six 1
 rm -rf "$P/.git"
-sid_end() { printf '{"cwd":"%s","session_id":"%s"}' "$P" "$1" | bash "$H/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
-sid_start() { ( cd "$P" && printf '{"cwd":"%s","source":"startup","session_id":"%s"}' "$P" "$1" | bash "$H/lore-orient.sh" >/dev/null 2>&1 ); }
+sid_end() { printf '{"cwd":"%s","session_id":"%s"}' "$P" "$1" | bash "$H/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
+sid_start() { ( cd "$P" && printf '{"cwd":"%s","source":"startup","session_id":"%s"}' "$P" "$1" | bash "$H/../lore/hooks/lore-orient.sh" >/dev/null 2>&1 ); }
 sid_start s-noop
 before="$(cat "$WT/projects/roma/status.md")"; head0="$(git -C "$WT" rev-parse HEAD)"
 sid_end s-noop
@@ -111,7 +111,7 @@ check "non-git session-record no-op: status.md untouched" "$before" "$(cat "$WT/
 check "non-git session-record no-op: no commit" "$head0" "$(git -C "$WT" rev-parse HEAD)"
 sid_start s-work
 echo "note" >> "$WT/projects/roma/decisions.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[work] roma" --paths projects/roma ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[work] roma" --paths projects/roma ) >/dev/null 2>&1
 check "committed-writes fixture: clean tree" "" "$(git -C "$WT" status --porcelain -- projects/roma)"
 sid_end s-work
 check "non-git committed writes: one checkpoint line" "1" "$(grep -c '\] \[claude-code\] Session ended\.$' "$WT/projects/roma/status.md")"
@@ -120,12 +120,12 @@ check "non-git committed writes: checkpoint committed" "" "$(git -C "$WT" status
 # 7. #464 r3: resume start (no startup record) + committed writes -> one line
 mkenv seven 1
 rm -rf "$P/.git"
-sid_start_src() { ( cd "$P" && printf '{"cwd":"%s","source":"%s","session_id":"%s"}' "$P" "$2" "$1" | bash "$H/lore-orient.sh" >/dev/null 2>&1 ); }
+sid_start_src() { ( cd "$P" && printf '{"cwd":"%s","source":"%s","session_id":"%s"}' "$P" "$2" "$1" | bash "$H/../lore/hooks/lore-orient.sh" >/dev/null 2>&1 ); }
 sid_start_src s-res resume
 SD7="$(ls -d "$V"/projects/roma/.*/sessions 2>/dev/null | head -n 1)"
 [ -f "$SD7/s-res.vault" ] && ok "resume writes the vault HEAD record" || bad "resume writes the vault HEAD record"
 echo "note" >> "$WT/projects/roma/decisions.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[work] roma" --paths projects/roma ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[work] roma" --paths projects/roma ) >/dev/null 2>&1
 sid_end s-res
 check "resume + committed writes: one checkpoint line" "1" "$(grep -c '\] \[claude-code\] Session ended\.$' "$WT/projects/roma/status.md")"
 [ ! -f "$SD7/s-res.vault" ] && ok "record removed at SessionEnd" || bad "record removed at SessionEnd"
@@ -145,7 +145,7 @@ rm -rf "$P/.git"
 sid_start s-bail
 SD9="$(ls -d "$V"/projects/roma/.*/sessions 2>/dev/null | head -n 1)"
 [ -f "$SD9/s-bail.vault" ] && ok "bail fixture: record present" || bad "bail fixture: record present"
-( cd "$P" && bash "$H/lore-checkpoint.sh" --note "mid-session" >/dev/null 2>&1 )
+( cd "$P" && bash "$H/../lore/hooks/lore-checkpoint.sh" --note "mid-session" >/dev/null 2>&1 )
 [ -f "$SD9/s-bail.vault" ] && ok "--note keeps the record" || bad "--note keeps the record"
 sid_end s-bail
 [ ! -f "$SD9/s-bail.vault" ] && ok "early bail removes the record" || bad "early bail removes the record"
@@ -162,12 +162,12 @@ mkfirst() {  # mkfirst <name>: PR-mode vault + origin, non-git unmapped project 
   export SECOND_BRAIN_PATH="$V"; rm -f "$CALLS"
 }
 seed_work() {  # map the project and write through lore commit; sets WT
-  ( cd "$P" && bash "$H/lore-real" map --name roma ) >/dev/null 2>&1
-  WT="$(cd "$P" && bash "$H/lore-real" root | sed -n 's/^ROOT=//p')"
+  ( cd "$P" && bash "$H/../lore/hooks/lore-real" map --name roma ) >/dev/null 2>&1
+  WT="$(cd "$P" && bash "$H/../lore/hooks/lore-real" root | sed -n 's/^ROOT=//p')"
   mkdir -p "$WT/projects/roma"
   printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2099-01-01 00:00 by x\n\n## Goal\ng\n\n## Last checkpoint\n\n## Context refs\n' > "$WT/projects/roma/status.md"
   echo "ctx" > "$WT/projects/roma/decisions.md"
-  ( cd "$P" && bash "$H/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma ) >/dev/null 2>&1
+  ( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma ) >/dev/null 2>&1
 }
 mkfirst ten
 sid_start s-first
@@ -184,7 +184,7 @@ sid_start s-never
 sid_end s-never
 check "unmapped no-op: no vault-level record left" "" "$(find "$V/.git/lore-sessions" -name '*.vault' 2>/dev/null)"
 [ ! -e "$V/projects/_vault" ] && ok "unmapped no-op: projects/_vault does not exist" || bad "unmapped no-op: projects/_vault exists"
-vc="$(SECOND_BRAIN_PATH="$V" bash "$H/vault-check.sh" check --all --vault "$V" 2>&1)"
+vc="$(SECOND_BRAIN_PATH="$V" bash "$H/../lore/hooks/vault-check.sh" check --all --vault "$V" 2>&1)"
 hasnt "unmapped no-op: vault-check sees no _vault scope" "_vault" "$vc"
 check "unmapped no-op: no worktree created" "" "$(ls -d "$V"/.claude/worktrees/lore-* 2>/dev/null)"
 
@@ -193,7 +193,7 @@ check "unmapped no-op: no worktree created" "" "$(ls -d "$V"/.claude/worktrees/l
 mkfirst tenc
 sid_start s-cmp
 seed_work
-sid_start_src() { ( cd "$P" && printf '{"cwd":"%s","source":"%s","session_id":"%s"}' "$P" "$2" "$1" | bash "$H/lore-orient.sh" >/dev/null 2>&1 ); }
+sid_start_src() { ( cd "$P" && printf '{"cwd":"%s","source":"%s","session_id":"%s"}' "$P" "$2" "$1" | bash "$H/../lore/hooks/lore-orient.sh" >/dev/null 2>&1 ); }
 sid_start_src s-cmp compact
 sid_end s-cmp
 check "first contact + compact: one checkpoint line" "1" "$(grep -c '\] \[claude-code\] Session ended\.$' "$WT/projects/roma/status.md")"
@@ -218,21 +218,21 @@ mkenv five 1
 git -C "$P" worktree add -q -b feat "$TMP/five/wt" >/dev/null 2>&1
 git -C "$TMP/five/wt" commit -q --allow-empty -m w
 sha="$(git -C "$TMP/five/wt" rev-parse --short HEAD)"
-printf '{"cwd":"%s"}' "$TMP/five/wt" | bash "$H/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5
+printf '{"cwd":"%s"}' "$TMP/five/wt" | bash "$H/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5
 has "git: line names branch @ sha" "Session ended on worktree branch feat @ $sha." "$(cat "$WT/projects/roma/status.md" "$V/projects/roma/status.md" 2>/dev/null)"
 
 # 12. #476: a session that wrote status.md itself must not end with STATUS_CHECKPOINT_NEWER.
-vcheck() { SECOND_BRAIN_PATH="$V" bash "$H/vault-check.sh" check --project roma --vault "$V" 2>&1; }
+vcheck() { SECOND_BRAIN_PATH="$V" bash "$H/../lore/hooks/vault-check.sh" check --project roma --vault "$V" 2>&1; }
 OLD_STATUS='---\ntitle: s\n---\n# Status\nLast updated: 2000-01-01 00:00 by x\n\n## Goal\ng\n\n## Last checkpoint\n\n## Context refs\n'
 # 12a. first-contact /seed, status.md committed through lore commit, then SessionEnd.
 mkfirst tw1
 sid_start s-seed
-( cd "$P" && bash "$H/lore-real" map --name roma ) >/dev/null 2>&1
-WT="$(cd "$P" && bash "$H/lore-real" root | sed -n 's/^ROOT=//p')"
-SECOND_BRAIN_PATH="$V" bash "$H/lore-status-seed.sh" --vault "$V" --project roma --goal g >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" map --name roma ) >/dev/null 2>&1
+WT="$(cd "$P" && bash "$H/../lore/hooks/lore-real" root | sed -n 's/^ROOT=//p')"
+SECOND_BRAIN_PATH="$V" bash "$H/../lore/hooks/lore-status-seed.sh" --vault "$V" --project roma --goal g >/dev/null 2>&1
 # The real gap is minutes (seed early, SessionEnd later): age the seed stamp so the test does not depend on the clock minute.
 sed -i.bak 's/^Last updated: [0-9-]* [0-9:]* by seed/Last updated: 2000-01-01 00:00 by seed/' "$WT/projects/roma/status.md"; rm -f "$WT/projects/roma/status.md.bak"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
 sid_end s-seed
 has "seed: checkpoint line added" "Session ended." "$(cat "$WT/projects/roma/status.md")"
 has "seed: Last updated moved, keeps by seed" " by seed" "$(sed -n '/^Last updated/p' "$WT/projects/roma/status.md")"
@@ -241,9 +241,9 @@ hasnt "seed: no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER" "$(vcheck)"
 # 12b. same, status.md still uncommitted at SessionEnd (dirty signal).
 mkfirst tw2
 sid_start s-seed2
-( cd "$P" && bash "$H/lore-real" map --name roma ) >/dev/null 2>&1
-WT="$(cd "$P" && bash "$H/lore-real" root | sed -n 's/^ROOT=//p')"
-SECOND_BRAIN_PATH="$V" bash "$H/lore-status-seed.sh" --vault "$V" --project roma --goal g >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" map --name roma ) >/dev/null 2>&1
+WT="$(cd "$P" && bash "$H/../lore/hooks/lore-real" root | sed -n 's/^ROOT=//p')"
+SECOND_BRAIN_PATH="$V" bash "$H/../lore/hooks/lore-status-seed.sh" --vault "$V" --project roma --goal g >/dev/null 2>&1
 # The real gap is minutes (seed early, SessionEnd later): age the seed stamp so the test does not depend on the clock minute.
 sed -i.bak 's/^Last updated: [0-9-]* [0-9:]* by seed/Last updated: 2000-01-01 00:00 by seed/' "$WT/projects/roma/status.md"; rm -f "$WT/projects/roma/status.md.bak"
 sid_end s-seed2
@@ -253,10 +253,10 @@ hasnt "seed (uncommitted): no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER"
 mkenv tw3 1
 rm -rf "$P/.git"
 printf -- "$OLD_STATUS" > "$WT/projects/roma/status.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[old] roma" --paths projects/roma ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[old] roma" --paths projects/roma ) >/dev/null 2>&1
 sid_start s-nostatus
 echo "note" >> "$WT/projects/roma/decisions.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[work] roma" --paths projects/roma ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[work] roma" --paths projects/roma ) >/dev/null 2>&1
 sid_end s-nostatus
 has "no status rewrite: Last updated unchanged" "Last updated: 2000-01-01 00:00 by x" "$(cat "$WT/projects/roma/status.md")"
 has "no status rewrite: STATUS_CHECKPOINT_NEWER fires" "STATUS_CHECKPOINT_NEWER=" "$(vcheck)"
@@ -264,10 +264,10 @@ has "no status rewrite: STATUS_CHECKPOINT_NEWER fires" "STATUS_CHECKPOINT_NEWER=
 mkenv tw4 1
 rm -rf "$P/.git"
 printf -- "$OLD_STATUS" > "$WT/projects/roma/status.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[old] roma" --paths projects/roma ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[old] roma" --paths projects/roma ) >/dev/null 2>&1
 sid_start s-rewrite
 printf -- "$OLD_STATUS" | sed 's/^g$/new goal/' > "$WT/projects/roma/status.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[status] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[status] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
 sid_end s-rewrite
 hasnt "status rewrite: Last updated moved" "2000-01-01" "$(sed -n '/^Last updated/p' "$WT/projects/roma/status.md")"
 has "status rewrite: by kept" " by x" "$(sed -n '/^Last updated/p' "$WT/projects/roma/status.md")"
@@ -275,21 +275,21 @@ hasnt "status rewrite: no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER" "$(
 # 12e. git-root path (branch @ sha): status.md rewritten in the session -> bumped; otherwise flagged.
 mkenv tw5 1
 printf -- "$OLD_STATUS" > "$WT/projects/roma/status.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[old] roma" --paths projects/roma ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[old] roma" --paths projects/roma ) >/dev/null 2>&1
 git -C "$P" worktree add -q -b feat "$TMP/tw5/wt" >/dev/null 2>&1
 git -C "$TMP/tw5/wt" commit -q --allow-empty -m w
-gstart() { ( cd "$TMP/tw5/wt" && printf '{"cwd":"%s","source":"startup","session_id":"%s"}' "$TMP/tw5/wt" "$1" | bash "$H/lore-orient.sh" >/dev/null 2>&1 ); }
-gend() { printf '{"cwd":"%s","session_id":"%s"}' "$TMP/tw5/wt" "$1" | bash "$H/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
+gstart() { ( cd "$TMP/tw5/wt" && printf '{"cwd":"%s","source":"startup","session_id":"%s"}' "$TMP/tw5/wt" "$1" | bash "$H/../lore/hooks/lore-orient.sh" >/dev/null 2>&1 ); }
+gend() { printf '{"cwd":"%s","session_id":"%s"}' "$TMP/tw5/wt" "$1" | bash "$H/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1.5; }
 gstart g-no
 git -C "$TMP/tw5/wt" commit -q --allow-empty -m w2
 gend g-no
 has "git root, no status rewrite: flagged" "STATUS_CHECKPOINT_NEWER=" "$(vcheck)"
 printf -- "$OLD_STATUS" > "$WT/projects/roma/status.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[old2] roma" --paths projects/roma ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[old2] roma" --paths projects/roma ) >/dev/null 2>&1
 gstart g-yes
 git -C "$TMP/tw5/wt" commit -q --allow-empty -m w3
 printf -- "$OLD_STATUS" | sed 's/^g$/g2/' > "$WT/projects/roma/status.md"
-( cd "$P" && bash "$H/lore-real" commit --project roma --message "[status] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[status] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
 gend g-yes
 has "git root: line names branch @ sha" "worktree branch feat @" "$(cat "$WT/projects/roma/status.md")"
 hasnt "git root, status rewritten: no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER" "$(vcheck)"

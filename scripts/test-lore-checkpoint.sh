@@ -162,7 +162,7 @@ CONTEXT: i"
 grep -q 'rebuilt' "$STATUS" && bad "added Next item bails" || ok "added Next item bails"
 
 # Vault checkout off its default branch (#422): no fold, no write; the skip reason is logged.
-printf '#!/bin/sh\necho "$@" >> "%s/fold.log"\nexit 0\n' "$TMPROOT" > "$TMPROOT/hooks/lore"; chmod +x "$TMPROOT/hooks/lore"
+printf '#!/bin/sh\necho "$@" >> "%s/fold.log"\nexit 0\n' "$TMPROOT" > "$TMPROOT/lore/hooks/lore"; chmod +x "$TMPROOT/lore/hooks/lore"
 rm -f "$TMPROOT/fold.log"; run_hook
 check "on default branch: fold is called" 1 "$(grep -c '^fold' "$TMPROOT/fold.log" 2>/dev/null)"
 DEF="$(git -C "$F_VAULT" symbolic-ref --short HEAD)"

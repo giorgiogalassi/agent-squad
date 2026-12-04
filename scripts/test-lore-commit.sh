@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/lore (#422): the lore dispatcher and its single vault
+# Tests claude/lore/hooks/lore (#422): the lore dispatcher and its single vault
 # committer, plus lint check 13 (nobody else commits to the vault).
 # Plain bash 3.2; fixture vaults only.
 set -u
@@ -15,7 +15,7 @@ has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1 (missing [$2] in [$3])" ;; es
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off
 LORE="$REPO_ROOT/claude/lore/hooks/lore"
-[ -f "$LORE" ] || { bad "claude/hooks/lore exists"; echo "$PASS passed, $FAIL failed"; exit 1; }
+[ -f "$LORE" ] || { bad "claude/lore/hooks/lore exists"; echo "$PASS passed, $FAIL failed"; exit 1; }
 
 mkvault() {  # mkvault <dir>
   mkdir -p "$1/projects/p"
@@ -140,9 +140,10 @@ check "release keeps a newer holder's lock" "PID=424242" "$(sed -n 1p "$V/.git/l
 
 # writers commit through lore: no direct commit in the scripts
 for s in lore-decide lore-map vault-check batch-audit lore-journal-pointer vault-pr; do
-  n="$(grep -v '^[[:space:]]*#' "$REPO_ROOT/claude/hooks/$s.sh" | grep -cE 'squad_vault_commit|git .*(commit|push)')"
+  sf="$REPO_ROOT/claude/lore/hooks/$s.sh"; [ -f "$sf" ] || sf="$REPO_ROOT/claude/hooks/$s.sh"
+  n="$(grep -v '^[[:space:]]*#' "$sf" | grep -cE 'lore_vault_commit|git .*(commit|push)')"
   check "$s.sh has no direct vault commit" 0 "$n"
-  has "$s.sh calls lore commit" "lore" "$(grep -E 'lore" commit|LORE.* commit' "$REPO_ROOT/claude/hooks/$s.sh" | head -1)"
+  has "$s.sh calls lore commit" "lore" "$(grep -E 'lore" commit|LORE.* commit' "$sf" | head -1)"
 done
 
 # lint check 13
@@ -222,7 +223,7 @@ check "on main direct vault: commit on main" "[lore] on main direct" "$(git -C "
 V="$TMP/o6"; mkvault_pr "$V" lore/other-2026-11-03
 echo "other wip" >> "$V/projects/p/progress.txt"        # other session's uncommitted edit
 mkdir -p "$V/.claude/worktrees"
-wt="$(. "$REPO_ROOT/claude/core/hooks/squad-common.sh"; squad_vault_wroot "$V" p)"
+wt="$(. "$REPO_ROOT/claude/lore/hooks/lore-common.sh"; lore_vault_wroot "$V" p)"
 echo "ours" >> "$wt/projects/p/progress.txt"
 bash "$LORE" commit --vault "$V" --project p --message "[lore] dirty" --paths projects/p/progress.txt >/dev/null 2>&1
 check "dirty off-main: other session's edit survives" "other wip" "$(tail -1 "$V/projects/p/progress.txt")"
@@ -240,14 +241,14 @@ check "trunk default: commit on trunk" "[lore] on trunk" "$(git -C "$V" log -1 -
 
 # session worktree passed as --vault (#586): resolves to the main checkout
 V="$TMP/s1"; mkvault_pr "$V" main-tmp; git -C "$V" switch -q main
-wt="$(. "$REPO_ROOT/claude/core/hooks/squad-common.sh"; squad_vault_wroot "$V" p)"
+wt="$(. "$REPO_ROOT/claude/lore/hooks/lore-common.sh"; lore_vault_wroot "$V" p)"
 echo "sess" >> "$wt/projects/p/progress.txt"
 out="$(bash "$LORE" commit --vault "$wt" --project p --message "[lore] via wt" --paths projects/p/progress.txt 2>&1)"; rc=$?
 check "session worktree as --vault: exit 0" 0 "$rc"
 has "session worktree as --vault: applied" "OUTCOME=applied" "$out"
 check "session worktree as --vault: commit on session branch" "[lore] via wt" "$(git -C "$V" log -1 --format=%s "lore/p-$D")"
 V="$TMP/s2"; mkvault_pr "$V" main-tmp; git -C "$V" switch -q main
-wt="$(. "$REPO_ROOT/claude/core/hooks/squad-common.sh"; squad_vault_wroot "$V" p)"
+wt="$(. "$REPO_ROOT/claude/lore/hooks/lore-common.sh"; lore_vault_wroot "$V" p)"
 echo "sess" >> "$wt/projects/p/progress.txt"
 out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] no vault" --paths projects/p/progress.txt 2>&1)"
 has "main checkout as --vault: applied (regression)" "OUTCOME=applied" "$out"

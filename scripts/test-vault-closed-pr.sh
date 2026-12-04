@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests #467: squad_vault_wt skips a lore/* branch whose PR was closed
+# Tests #467: lore_vault_wt skips a lore/* branch whose PR was closed
 # without merging (next suffix, based on origin/main), keeps an open-PR branch, and
 # behaves as before without gh. Fixture vault + bare origin, fake `gh` by PR state.
 set -u
@@ -47,7 +47,7 @@ mkenv() {  # mkenv <n>: vault with origin and a session worktree for project p h
 }
 resolve() {  # resolve <gh-on-path:0|1>
   local pth="$SAFE_PATH"; [ "$1" = 1 ] && pth="$TMP/gh:$SAFE_PATH"
-  PATH="$pth" bash -c '. "$1/claude/core/hooks/squad-common.sh"; squad_public_name() { printf p; }; squad_vault_level() { :; }; squad_vault_wt "$2" p' _ "$REPO_ROOT" "$V" 2>"$TMP/err"
+  PATH="$pth" bash -c '. "$1/claude/lore/hooks/lore-common.sh"; lore_public_name() { printf p; }; lore_vault_level() { :; }; lore_vault_wt "$2" p' _ "$REPO_ROOT" "$V" 2>"$TMP/err"
 }
 
 mkenv closed; export GHSTATE=closed
@@ -66,14 +66,14 @@ mkenv nogh; export GHSTATE=closed
 check "no gh: branch reused, no error" "$V/.claude/worktrees/lore-p-$D" "$(resolve 0)"
 [ ! -s "$TMP/err" ] && ok "no gh: nothing on stderr" || bad "no gh: stderr [$(cat "$TMP/err")]"
 
-# squad_vault_finish after a closed-PR resolve: b is neither pushed nor re-PR'd nor
+# lore_vault_finish after a closed-PR resolve: b is neither pushed nor re-PR'd nor
 # dropped; b-2 (with a commit) is pushed and gets its PR. The notice appears once.
 mkenv fin; export GHSTATE=closed
 printf '{"vault_main": "pr"}\n' > "$V/lore-config.json"
 resolve 1 >/dev/null
 ( cd "$V/.claude/worktrees/lore-p-$D-2" && echo new > n.md && git add n.md && git commit -qm new )
 : > "$GHLOG"
-fin() { PATH="$TMP/gh:$SAFE_PATH" bash -c '. "$1/claude/core/hooks/squad-common.sh"; squad_vault_finish "$2"' _ "$REPO_ROOT" "$V" 2>"$TMP/ferr"; }
+fin() { PATH="$TMP/gh:$SAFE_PATH" bash -c '. "$1/claude/lore/hooks/lore-common.sh"; lore_vault_finish "$2"' _ "$REPO_ROOT" "$V" 2>"$TMP/ferr"; }
 fin
 check "finish: no PR create for the closed branch" "0" "$(grep -c "pr create --head lore/p-$D --" "$GHLOG")"
 check "finish: PR create for the new branch" "1" "$(grep -c "pr create --head lore/p-$D-2 " "$GHLOG")"
@@ -88,7 +88,7 @@ check "later resolve is silent" "0" "$(grep -c 'closed without merging' "$TMP/er
 # (the unpushed branch counts as pending), nothing on stderr.
 mkenv slow; export GHSTATE=closed
 printf '{"vault_main": "pr"}\n' > "$V/lore-config.json"
-pp() { PATH="$TMP/gh:$SAFE_PATH" bash -c '. "$1/claude/core/hooks/squad-common.sh"; squad_vault_push_pending "$2"; echo "rc=$?"' _ "$REPO_ROOT" "$V" 2>"$TMP/perr"; }
+pp() { PATH="$TMP/gh:$SAFE_PATH" bash -c '. "$1/claude/lore/hooks/lore-common.sh"; lore_vault_push_pending "$2"; echo "rc=$?"' _ "$REPO_ROOT" "$V" 2>"$TMP/perr"; }
 check "push_pending, gh fast: closed branch not pending" "rc=1" "$(GHSLEEP= pp)"
 t0=$(date +%s); o="$(GHSLEEP=5 SQUAD_FETCH_TIMEOUT=1 pp)"; t1=$(date +%s)
 check "push_pending, gh hangs: pending as before #467" "rc=0" "$o"

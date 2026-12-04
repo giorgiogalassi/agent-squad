@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests vault writes on a branch + PR when the vault's main takes PRs only (#350):
-# claude/core/hooks/squad-common.sh (squad_vault_*), vault-pr.sh, lore-decide.sh.
+# claude/lore/hooks/lore-common.sh (lore_vault_*), vault-pr.sh, lore-decide.sh.
 # Plain bash 3.2; fixture vaults with a bare origin and a fake gh; never touches
 # ~/second-brain.
 set -u
