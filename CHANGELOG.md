@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.27.1 — 2026-12-04
+
+### Fixed
+
+- [#586] lore commit: accept a session worktree as --vault; correct exit-10 mode message (#603; closes #586)
+
 ## 1.27.0 — 2026-12-04
 
 ### Added
