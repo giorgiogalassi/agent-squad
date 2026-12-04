@@ -32,13 +32,13 @@ resolve_paths() {
   if ! out="$(bash "$HOOKS_CORE/path-resolve.sh" 2>"$err")"; then
     local hint; hint="$(tr '\n' ' ' < "$err")"; rm -f "$err"
     squad_emit REASON not-configured
-    squad_fail 10 "${hint:-path resolution failed; run /lore start}"
+    squad_fail 10 "${hint:-path resolution failed; run /lore start (vault), or create .squad/config.json with {\"schema_version\":0,\"memory\":\"repo\"} (repo mode)}"
   fi
   rm -f "$err"
   SQUAD_DIR_R="$(printf '%s\n' "$out" | sed -n 's/^SQUAD_DIR=//p' | head -n 1)"
   if [ -z "$SQUAD_DIR_R" ]; then
     squad_emit REASON not-configured
-    squad_fail 10 "no project directory resolved; run /lore start"
+    squad_fail 10 "no project directory resolved; run /lore start (vault), or create .squad/config.json with {\"schema_version\":0,\"memory\":\"repo\"} (repo mode)"
   fi
 }
 

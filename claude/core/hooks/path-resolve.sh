@@ -81,7 +81,8 @@
 # true, and a seventh line CONTEXT=repo. `memory: vault` needs the usual vault
 # mapping (else exit 10, `run /lore start`) and resolves exactly as before. Invalid
 # JSON or a missing/invalid `memory`: exit 10 naming the file or key. No repo config,
-# no mapping and no vault directory: exit 10, `run /lore start` (the vault default
+# no mapping and no vault directory: exit 10, naming `/lore start` or a hand-written
+# repo config (the vault default
 # is never invented). `--project-root` prints only PROJECT_ROOT, no mapping lookup.
 #
 # Output: six KEY=VALUE lines on stdout, always in this order (repo mode adds CONTEXT=repo). Read
@@ -272,7 +273,7 @@ fi
 # SQUAD_ALLOW_UNMAPPED=1 (first-contact callers: `lore map`, `lore need`) skips this exit.
 if [ -z "$REPO_CFG" ] && [ -z "$DISPLAY" ] && [ -z "${SQUAD_ALLOW_UNMAPPED:-}" ] \
    && [ -z "${SECOND_BRAIN_PATH:-}" ] && [ ! -d "$VAULT" ]; then
-  die 10 "no .squad/config.json and no vault mapping for ${ROOT:-$CAND}; run /lore start"
+  die 10 "no .squad/config.json and no vault mapping for ${ROOT:-$CAND}; run /lore start (vault), or create .squad/config.json with {\"schema_version\":0,\"memory\":\"repo\"} (repo mode)"
 fi
 
 CONTEXT=""
