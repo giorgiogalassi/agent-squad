@@ -17,7 +17,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh} "$TMPROOT/hooks/../core/hooks"
 SUT="$TMPROOT/lore/hooks/lore-checkpoint.sh"

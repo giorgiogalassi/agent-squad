@@ -20,13 +20,19 @@
 LORE_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # lore_squad_path <script>: print the path of a squad script installed beside the plugin
-# (claude/hooks/<script>) and return 0; return 1 when it is not there (Lore used alone).
+# (claude/hooks/<script>, or claude/core/hooks/<script> for squad-progress.sh) and return 0;
+# return 1 when it is not there (Lore used alone).
 # The single place Lore looks outside its own directory; allowlisted by squad-lint.sh
 # check 22 for squad-incidents.sh, squad-progress.sh and squad-session.sh. D11 removes it.
 lore_squad_path() {
-  local p="$LORE_HOOKS_DIR/../../hooks/$1" # lint:lore-isolation-ok #590
-  [ -f "$p" ] || return 1
-  printf '%s' "$(cd "$(dirname "$p")" && pwd)/$1"
+  local d p
+  for d in hooks core/hooks; do
+    p="$LORE_HOOKS_DIR/../../$d/$1" # lint:lore-isolation-ok #590
+    [ -f "$p" ] || continue
+    printf '%s' "$(cd "$(dirname "$p")" && pwd)/$1"
+    return 0
+  done
+  return 1
 }
 
 # lore_squad_optional <script> [args...]: run the squad script with bash when it exists,

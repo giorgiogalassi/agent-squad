@@ -17,8 +17,11 @@ G() { git -c user.name=T -c user.email=t@example.com "$@"; }
 # Plugin-like hooks dir copy: the hook finds path-resolve.sh next to itself.
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/core/hooks"
-cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/lore/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/lore/hooks/lore-core" "$TMPROOT/core/hooks/"
-cp "$REPO_ROOT/claude/lore/hooks/lore" "$TMPROOT/hooks/"
+# The installed layout of step 1 (#590): core/hooks/{path-resolve.sh,lore-core} and
+# hooks/lore are forwarding stubs into lore/hooks/, so the shim runs Lore through the stub.
+cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/core/hooks/lore-core" "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 mkdir -p "$TMPROOT/.claude-plugin"
 cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
 PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/.claude-plugin/plugin.json" | head -n 1)"
@@ -107,6 +110,12 @@ wait "$LP"
 [ "$(cat "$TMPROOT/loop-fails")" = 0 ] && ok "shim: replacement during concurrent execution, no failed run" || bad "shim: $(cat "$TMPROOT/loop-fails") failed runs during replace"
 grep -q "^LORE_VERSION='$PLUGIN_VERSION'$" "$SHIM" && ok "shim: replacement completed" || bad "shim: replacement incomplete"
 ls "$XDG_DATA_HOME/lore/bin" | grep -qv '^lore$' && bad "shim: temp file left behind" || ok "shim: no temp file left behind"
+
+# The shim reaches Lore through the hooks/lore stub (#590): `event` lands in the inbox.
+out="$("$SHIM" event --project proj --source test --kind note --line "via the stub" --vault "$VAULT" 2>&1; echo "rc=$?")"
+case "$out" in *"rc=0") ok "shim: event through the stub exits 0" ;; *) bad "shim: event through the stub '$out'" ;; esac
+grep -lq 'via the stub' "$VAULT"/projects/proj/.squad/inbox/*.ev 2>/dev/null \
+  && ok "shim: event through the stub written to the inbox" || bad "shim: event through the stub not in the inbox"
 
 # Shim whose plugin dir is gone: `event` exits 0 silently, other verbs exit 20.
 mv "$TMPROOT/hooks/lore" "$TMPROOT/hooks/lore.off"

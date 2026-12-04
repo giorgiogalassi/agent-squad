@@ -19,7 +19,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 # Hooks dir copy with path-resolve.sh alongside, as installed.
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq"
 cp "$REPO_ROOT/claude/hooks/worktree.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$TMPROOT/hooks/"
-mkdir -p "$TMPROOT/lore/hooks" "$TMPROOT/core/hooks"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" "$TMPROOT/core/hooks"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/"; rm -f "$TMPROOT/lore/hooks/vault-check.sh"
 mkdir -p "$TMPROOT/skills/seed"   # the squad skills ship beside the hooks, as installed
 export SQUAD_SESSION_DIR="$TMPROOT/session-state"
 # PATH without jq: symlink the tools the hook needs, minus jq.
@@ -69,7 +69,7 @@ for mode in jq nojq; do
 done
 
 # Incidents line (#244). Repo copies of squad-incidents.sh sit next to the hook.
-cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$TMPROOT/hooks/"; mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$TMPROOT/hooks/"; mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/"; rm -f "$TMPROOT/lore/hooks/vault-check.sh"
 INC="$TMPROOT/hooks/squad-incidents.sh"
 run_orient() {  # run_orient <store> [hooks-dir]
   (cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$1" SECOND_BRAIN_PATH="$F_VAULT" bash "${2:-$TMPROOT/lore/hooks}/lore-orient.sh" 2>/dev/null)

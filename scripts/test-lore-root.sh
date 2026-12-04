@@ -178,10 +178,10 @@ check "landed: new dated worktree" "$V/.claude/worktrees/lore-dayproj-$D" "$(kv 
 check "landed: new branch exists" 1 "$(git -C "$V" branch --list "lore/dayproj-$D" | wc -l | tr -d ' ')"
 
 # --- worktree SQUAD_DIR is not context: repo ------------------------------------------
-. "$REPO_ROOT/claude/core/hooks/squad-common.sh"
-squad_dir_is_repo /v n /v/projects/n/.squad && bad "vault dir is not repo" || ok "vault SQUAD_DIR is not repo"
-squad_dir_is_repo /v n /v/.claude/worktrees/lore-n-2026-11-04/projects/n/.squad && bad "worktree dir is not repo" || ok "worktree SQUAD_DIR is not repo"
-squad_dir_is_repo /v n /code/n/.squad && ok "repo SQUAD_DIR is repo" || bad "repo dir is repo"
+. "$REPO_ROOT/claude/lore/hooks/lore-common.sh"
+lore_dir_is_repo /v n /v/projects/n/.squad && bad "vault dir is not repo" || ok "vault SQUAD_DIR is not repo"
+lore_dir_is_repo /v n /v/.claude/worktrees/lore-n-2026-11-04/projects/n/.squad && bad "worktree dir is not repo" || ok "worktree SQUAD_DIR is not repo"
+lore_dir_is_repo /v n /code/n/.squad && ok "repo SQUAD_DIR is repo" || bad "repo dir is repo"
 V="$TMP/vctx"; mkvault "$V" pr; P="$TMP/ctxproj"; mkproj "$P"; echo "j" > "$P/JOURNAL.md"
 export SECOND_BRAIN_PATH="$V"
 ( cd "$P" && bash "$LORE" map --name ctxproj ) >/dev/null 2>&1

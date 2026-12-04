@@ -47,6 +47,9 @@ while [ $# -gt 0 ]; do
 done
 case "$VERB" in append|log|run-write|run-row|run-rename|run-status|where) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
 
+# Every verb reads the vault layout through lore-common.sh (#590, temporary until D6). Core
+# used alone has no lore/ beside it: exit 10 REASON=lore-missing, never a missing-function error.
+[ -f "$SQUAD_LORE_COMMON" ] || { squad_emit REASON lore-missing; squad_fail 10 "lore not installed beside core; squad-progress.sh needs it"; }
 squad_resolve || squad_fail 20 "path resolution failed"
 V="$VAULT_PATH"; PROJ="${DISPLAY_NAME:-$(basename "$PROJECT_ROOT")}"
 # No project (#441): exit 10, never a usage error from a writer further down.
