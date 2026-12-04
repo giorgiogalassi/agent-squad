@@ -207,53 +207,21 @@ evals), run `${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and read its
 `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`; parse by key, not position). `squad-lint.sh`
 forbids the full block and requires the fallback.
 
-## Repo mode (#532)
+## No repo mode (#590)
 
-Resolution order: the repo config first, then the vault mapping.
+Project state always lives in the vault. `path-resolve.sh` does not read
+`<PROJECT_ROOT>/.squad/config.json` (the removed `memory: repo` mode, whose only writer
+`/ready --init` was removed in #587). A project with that file and no vault mapping exits
+10 with `run /lore start`; no repo-mode `SQUAD_DIR` is ever emitted.
 
-1. `<PROJECT_ROOT>/.squad/config.json` (v0; `PROJECT_ROOT` as above, never
-   `--show-toplevel`). Read with `jq`; invalid JSON, or a missing or invalid `memory`,
-   exits 10 naming the file or key. Keys: `schema_version` (0), `memory`
-   (`repo`|`vault`, required), `project` (default: the repo directory name), `tracker`
-   (`github`|`jira`, default `github`), `apply` (default false in repo mode), `glossary`
-   (default `glossary.md`), `github.repo`, `jira.site`, `jira.custom_fields`,
-   `state_labels` (`in_progress`, `in_review`, `blocked`; defaults `in-progress`,
-   `in-review`, `blocked`; read by `squad-labels.sh` in repo mode). Unknown keys are ignored.
-2. `memory: repo`: the config is the mapping and wins over any vault mapping. Output:
-   `VAULT_PATH` empty, `DISPLAY_NAME` = `project`, `SQUAD_DIR` = `STATE_DIR` =
-   `<PROJECT_ROOT>/.squad`, `TRACKER_MODE` `connected` only when `apply` is true, and a
-   seventh line `CONTEXT=repo`. No vault file is read or written.
-3. `memory: vault`: needs the vault mapping (else exit 10, `run /lore start`) and then
-   resolves exactly as without a config; `TRACKER_MODE` still comes from
-   `chisel-config.json`, the config file never changes it.
-4. No repo config, no mapping, `SECOND_BRAIN_PATH` unset and no `$HOME/second-brain`:
-   exit 10, naming both options: `run /lore start` (vault) or create `.squad/config.json`
-   by hand (repo mode, see the minimal file below). The vault default is never invented. First-contact
-   callers (`lore map`, `lore need`) set `SQUAD_ALLOW_UNMAPPED=1` to skip this exit.
+`SQUAD_ALLOW_UNMAPPED` (any non-empty value) turns off the exit 10 for an unmapped repo:
+`path-resolve.sh` then resolves it against the default vault instead of stopping. It is
+set by first-contact callers (`lore map`, `lore need`) and is not an operator switch. The
+SessionStart and SessionEnd hooks (`lore-orient.sh`, `lore-checkpoint.sh`) do not set it:
+they call `path-resolve.sh` with stderr discarded, so an unmapped repo (exit 10) leaves
+them exit 0 with at most one line of output.
 
-No command writes the repo config since `/ready --init` was removed (#587). Create it by
-hand at `<PROJECT_ROOT>/.squad/config.json`. The minimal file is:
-
-```json
-{"schema_version": 0, "memory": "repo"}
-```
-
-Add `tracker`, `apply`, `glossary` or the other keys above only when needed. An empty
-`<PROJECT_ROOT>/.squad/glossary.md` is optional; without it the STE lint skips glossary checks.
-
-`SQUAD_ALLOW_UNMAPPED` (any non-empty value) turns off only the exit 10 of case 4 above:
-`path-resolve.sh` then resolves an unmapped repo against the default vault instead of
-stopping. It is set by first-contact callers (`lore map`, `lore need`) and is not an
-operator switch. It does not change cases 2 and 3 (repo config, `memory: vault` without a
-mapping). The SessionStart and SessionEnd hooks (`lore-orient.sh`, `lore-checkpoint.sh`)
-do not set it: they call `path-resolve.sh` with stderr discarded, so an unmapped repo
-(exit 10) leaves them exit 0 with at most one line of output.
-
-Without a repo config the output is byte-identical to before (six lines).
 `path-resolve.sh --project-root` prints only `PROJECT_ROOT=` (no mapping lookup, exit 0).
-In repo mode `lore-core root` appends `.squad/` to `<project>/.gitignore` when no line
-equals `.squad/` or `.squad` (creating the file), and `lore-core commit` exits 0 with
-`OUTCOME=unchanged`, `CHANGED=no`, `REASON=repo-mode`.
 
 ## What does NOT change
 
@@ -300,8 +268,8 @@ Grep for `path-resolve.sh` to verify:
 
 - `claude/modules/readiness/skills/{forge,archy,chisel}/SKILL.md`, `claude/skills/{ralph,seed}/SKILL.md`
 - `claude/agents/{cody,reven,lore}.md`
-- `claude/hooks/lore-orient.sh`
-- `claude/core/hooks/path-resolve.sh` — the actual implementation; everything
+- `claude/lore/hooks/lore-orient.sh`
+- `claude/lore/hooks/path-resolve.sh` — the actual implementation; everything
   else calls it.
 
 ## No project (#441)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the main-checkout staleness rule of claude/hooks/lore-checkpoint.sh:
+# Tests the main-checkout staleness rule of claude/lore/hooks/lore-checkpoint.sh:
 # only commits on LOCAL branches (refs/heads) after "Last updated" make status
 # stale. Remote-tracking refs moving, or nothing moving, must neither write
 # nor call the model. Plain bash 3.2; the vault is a fixture, claude is a fake
@@ -17,9 +17,10 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,squad-incidents.sh,lore} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-SUT="$TMPROOT/hooks/lore-checkpoint.sh"
+SUT="$TMPROOT/lore/hooks/lore-checkpoint.sh"
 EVIDENCE="$TMPROOT/evidence"
 printf '#!/bin/sh\ncat > "%s"\nexit 1\n' "$EVIDENCE" > "$TMPROOT/fakebin/claude"
 chmod +x "$TMPROOT/fakebin/claude"
@@ -79,7 +80,7 @@ grep -q "fixture-wt @ $TIP worktree-only work" "$EVIDENCE" 2>/dev/null \
 grep -q "remote-only" "$EVIDENCE" 2>/dev/null && bad "evidence omits remote-only branches" || ok "evidence omits remote-only branches"
 
 # 5. async hook rebuilds inline and commits the vault (no detach, lock or alarm layer)
-grep -qE 'setsid|nohup|\.lore-rebuild\.lock|alarm\(|timeout 90' "$REPO_ROOT/claude/hooks/lore-checkpoint.sh" \
+grep -qE 'setsid|nohup|\.lore-rebuild\.lock|alarm\(|timeout 90' "$REPO_ROOT/claude/lore/hooks/lore-checkpoint.sh" \
   && bad "no detach/lock/alarm code left" || ok "no detach/lock/alarm code left"
 git -C "$F_VAULT" init -q 2>/dev/null; git -C "$F_VAULT" add -A; $GIT -C "$F_VAULT" commit -q -m seed
 OLD="$(date -v-9d "+%Y-%m-%d %H:%M" 2>/dev/null || date -d "9 days ago" "+%Y-%m-%d %H:%M")"

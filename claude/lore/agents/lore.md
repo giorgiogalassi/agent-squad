@@ -206,7 +206,7 @@ only; project-only → `projects/<n>/decisions.md` only. Never both.
    projects/<n>/status.md` succeeds): never its real name. When
    `lore-config.local.json` gives it a public name (#401), write
    `[global, from <publicName>]`, reading the name from
-   `bash -c '. "${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-common.sh"; squad_public_name <vault> <n>'`
+   `bash -c '. "${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-common.sh"; lore_public_name <vault> <n>'`
    (it prints `local` when none is set: then write `[global]`). Never a `[<project>]`-only tag. Write nothing to decisions.md.
 3. **Project-only.** Write through `lore decide` (same entry and caps as below). Append exactly one `[rule]` entry to
    `projects/<n>/decisions.md` (see Decision format), with project

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/lore-orient.sh output shape. Plain bash 3.2; needs jq to validate.
+# Tests claude/lore/hooks/lore-orient.sh output shape. Plain bash 3.2; needs jq to validate.
 set -u
 # The caller's session env must not steer the hooks under test (BSD sed has no \| so use -E).
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
@@ -18,8 +18,8 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 
 # Hooks dir copy with path-resolve.sh alongside, as installed.
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq"
-cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/worktree.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$TMPROOT/hooks/"
-mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT/claude/lore/hooks/lore-orient.sh" "$REPO_ROOT/claude/hooks/worktree.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/lore/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
 mkdir -p "$TMPROOT/skills/seed"   # the squad skills ship beside the hooks, as installed
 export SQUAD_SESSION_DIR="$TMPROOT/session-state"
 # PATH without jq: symlink the tools the hook needs, minus jq.
@@ -38,7 +38,7 @@ printf '# Status\nquote " backslash \\ tab\tend\n' > "$F_VAULT/projects/fixture/
 # Without jq the real path-resolve.sh cannot read the mapping, so the full
 # output is only reachable via a stub that supplies it; this exercises the printf branch.
 mkdir -p "$TMPROOT/nj/hooks" "$TMPROOT/nj/core/hooks"
-cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$TMPROOT/nj/hooks/"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/nj/core/hooks/"
+cp "$REPO_ROOT/claude/lore/hooks/lore-orient.sh" "$TMPROOT/nj/hooks/"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/nj/core/hooks/"
 cat > "$TMPROOT/nj/core/hooks/path-resolve.sh" <<EOP
 #!/usr/bin/env bash
 echo "VAULT_PATH=$F_VAULT"; echo "PROJECT_ROOT=$F_PROJECT"; echo "DISPLAY_NAME=fixture"; echo "SQUAD_DIR=$F_VAULT/projects/fixture/.squad"
@@ -55,7 +55,7 @@ check_shape() {  # check_shape <label> <json>
   if printf '%s' "$2" | "$JQ" -e --arg m "$MARK" '.hookSpecificOutput.additionalContext | contains($m)' >/dev/null 2>&1; then ok "$1 escaping round-trips"; else bad "$1 escaping"; fi
 }
 
-j="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+j="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 check_shape "jq" "$j"
 n="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" PATH="$TMPROOT/nojq" bash "$TMPROOT/nj/hooks/lore-orient.sh" 2>/dev/null)"
 check_shape "no-jq" "$n"
@@ -63,7 +63,7 @@ check_shape "no-jq" "$n"
 # msg-only path (no vault): systemMessage only, both branches.
 for mode in jq nojq; do
   if [ "$mode" = jq ]; then P="$PATH"; else P="$TMPROOT/nojq"; fi
-  m="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$TMPROOT/missing" PATH="$P" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+  m="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$TMPROOT/missing" PATH="$P" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
   if printf '%s' "$m" | "$JQ" -e '(keys == ["systemMessage"]) and (.systemMessage | length > 0)' >/dev/null 2>&1; then
     ok "msg-only $mode"; else bad "msg-only $mode: $m"; fi
 done
@@ -114,7 +114,7 @@ printf '%s\n' "$c" | grep -q 'clean-wt' && bad "worktrees: clean one listed" || 
 # The main-checkout session emits no sessionTitle.
 printf 'DEP=node_modules|cloned|clonefile|2\nSTALE=node_modules|branch-drift\nHOOKS=missing|/x/.husky/_|npm run prepare\n' > "$(git -C "$TMPROOT/clean-wt" rev-parse --absolute-git-dir)/squad-deps"
 wt_orient() {  # wt_orient <cwd> <session-id>
-  (cd "$F_PROJECT" && printf '{"source":"startup","cwd":"%s","session_id":"%s"}' "$1" "$2" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)
+  (cd "$F_PROJECT" && printf '{"source":"startup","cwd":"%s","session_id":"%s"}' "$1" "$2" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)
 }
 o="$(wt_orient "$TMPROOT/clean-wt" sess-wt1)"
 [ "$(printf '%s' "$o" | "$JQ" -r '.hookSpecificOutput.sessionTitle')" = "clean-wt" ] && ok "worktree: sessionTitle is the branch" || bad "worktree: sessionTitle: $o"
@@ -126,11 +126,11 @@ printf '%s\n' "$c" | grep -q 'Dependencies check: WARNING.*node_modules' && ok "
 printf '%s\n' "$c" | grep -q 'Git hooks: core.hooksPath points at /x/.husky/_.*npm run prepare' && ok "worktree: missing hooks folder and command" || bad "worktree: hooks line: $c"
 # Env override (#278): scanned at SessionStart, applied through CLAUDE_ENV_FILE.
 ENVF="$TMPROOT/claude-env"; : > "$ENVF"
-o="$(cd "$F_PROJECT" && printf '{"source":"startup","cwd":"%s","session_id":"sess-env"}' "$TMPROOT/clean-wt" | NX_WORKSPACE_ROOT_PATH="$F_PROJECT" CLAUDE_ENV_FILE="$ENVF" SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$F_PROJECT" && printf '{"source":"startup","cwd":"%s","session_id":"sess-env"}' "$TMPROOT/clean-wt" | NX_WORKSPACE_ROOT_PATH="$F_PROJECT" CLAUDE_ENV_FILE="$ENVF" SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 c="$(ctx "$o")"
 printf '%s\n' "$c" | grep -qF 'export NX_WORKSPACE_ROOT_PATH="$PWD"' && ok "worktree: override line shown" || bad "worktree: override line: $c"
 grep -q "^export NX_WORKSPACE_ROOT_PATH='.*clean-wt'$" "$ENVF" && ok "worktree: override written to CLAUDE_ENV_FILE" || bad "worktree: env file: $(cat "$ENVF")"
-o="$(cd "$F_PROJECT" && printf '{"source":"startup","cwd":"%s","session_id":"sess-env2"}' "$TMPROOT/clean-wt" | NX_WORKSPACE_ROOT_PATH="$F_PROJECT" SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$F_PROJECT" && printf '{"source":"startup","cwd":"%s","session_id":"sess-env2"}' "$TMPROOT/clean-wt" | NX_WORKSPACE_ROOT_PATH="$F_PROJECT" SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 printf '%s\n' "$(ctx "$o")" | grep -q 'Env override: WARNING.*Run: export NX_WORKSPACE_ROOT_PATH' && ok "worktree: no env file, manual line" || bad "worktree: manual line"
 [ "$(cat "$F_VAULT/projects/fixture/.squad/sessions/sess-wt1" 2>/dev/null)" = "$(git -C "$TMPROOT/clean-wt" rev-parse HEAD)" ] && ok "worktree: starting HEAD recorded" || bad "worktree: starting HEAD record"
 # Per-session resources (#281): owner = worktree name, idempotent across resume.
@@ -156,19 +156,19 @@ REC_DIR="$F_VAULT/projects/fixture/.squad/sessions"
 FIRST_HEAD="$(git -C "$TMPROOT/clean-wt" rev-parse HEAD)"
 echo c > "$TMPROOT/clean-wt/pre-compact.txt"; git -C "$TMPROOT/clean-wt" add pre-compact.txt
 git -C "$TMPROOT/clean-wt" -c user.name=T -c user.email=t@example.com commit -q -m "before compact"
-(cd "$F_PROJECT" && printf '{"source":"compact","cwd":"%s","session_id":"sess-wt1"}' "$TMPROOT/clean-wt" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" >/dev/null 2>&1)
+(cd "$F_PROJECT" && printf '{"source":"compact","cwd":"%s","session_id":"sess-wt1"}' "$TMPROOT/clean-wt" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" >/dev/null 2>&1)
 [ "$(cat "$REC_DIR/sess-wt1")" = "$FIRST_HEAD" ] && ok "compact keeps the first starting HEAD" || bad "compact moved the starting HEAD: $(cat "$REC_DIR/sess-wt1")"
 [ "$(git -C "$TMPROOT/clean-wt" rev-list --count "$(cat "$REC_DIR/sess-wt1")..HEAD")" = 1 ] && ok "commits before compact stay in the count" || bad "count after compact"
 rm -f "$REC_DIR/sess-res"
-o="$(cd "$F_PROJECT" && printf '{"source":"resume","cwd":"%s","session_id":"sess-res"}' "$TMPROOT/clean-wt" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$F_PROJECT" && printf '{"source":"resume","cwd":"%s","session_id":"sess-res"}' "$TMPROOT/clean-wt" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 [ "$o" = "{}" ] && ok "resume still emits {}" || bad "resume output: $o"
 [ "$(cat "$REC_DIR/sess-res" 2>/dev/null)" = "$(git -C "$TMPROOT/clean-wt" rev-parse HEAD)" ] && ok "resume in a worktree records the starting HEAD" || bad "resume record missing"
-(cd "$F_PROJECT" && printf '{"source":"resume","cwd":"%s","session_id":"sess-res-main"}' "$F_PROJECT" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" >/dev/null 2>&1)
+(cd "$F_PROJECT" && printf '{"source":"resume","cwd":"%s","session_id":"sess-res-main"}' "$F_PROJECT" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" >/dev/null 2>&1)
 [ -e "$REC_DIR/sess-res-main" ] && bad "resume on main checkout wrote a record" || ok "resume on main checkout writes no record"
 
 # SessionStart source (#289): resume skips, everything else orients.
 run_src() {  # run_src <stdin-json> [path]
-  (cd "$F_PROJECT" && printf '%s' "$1" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" PATH="${2:-$PATH}" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)
+  (cd "$F_PROJECT" && printf '%s' "$1" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" PATH="${2:-$PATH}" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)
 }
 o="$(run_src '{"source":"resume"}')"
 [ "$o" = "{}" ] && ok "source: resume emits {}" || bad "source: resume: $o"
@@ -199,7 +199,7 @@ for t in bash git cat sed awk grep dirname basename tr wc head tail sort date st
   p="$(command -v "$t" 2>/dev/null)" && [ -x "$p" ] && ln -sf "$p" "$TMPROOT/ghnone/$t"
 done
 run_pr() {  # run_pr <path-prefix> [vault]
-  (cd "$F_PROJECT" && SQUAD_ORIENT_PR_TIMEOUT=1 SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="${2:-$F_VAULT}" PATH="$1:$PATH" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null </dev/null)
+  (cd "$F_PROJECT" && SQUAD_ORIENT_PR_TIMEOUT=1 SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="${2:-$F_VAULT}" PATH="$1:$PATH" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null </dev/null)
 }
 c="$(ctx "$(run_pr "$TMPROOT/ghok")")"
 printf '%s\n' "$c" | grep -q '^Open PRs:' && printf '%s\n' "$c" | grep -q '#7 Add thing (feat -> main)' && ok "open PRs: connected lists them" || bad "open PRs listed: $c"
@@ -209,7 +209,7 @@ t0=$SECONDS
 c="$(ctx "$(run_pr "$TMPROOT/ghslow")")"
 printf '%s\n' "$c" | grep -q 'Open PRs: unavailable (gh timed out' && [ $((SECONDS - t0)) -lt 10 ] && ok "open PRs: timeout is bounded" || bad "open PRs timeout: $c"
 printf '%s\n' "$c" | grep -q 'Lore orientation' && ok "open PRs: orientation survives a hang" || bad "orientation lost on hang"
-c="$(ctx "$(cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" PATH="$TMPROOT/ghnone" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null </dev/null)")"
+c="$(ctx "$(cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" PATH="$TMPROOT/ghnone" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null </dev/null)")"
 printf '%s\n' "$c" | grep -q 'Open PRs: unavailable (gh not found)' && ok "open PRs: gh missing one-liner" || bad "open PRs no gh: $c"
 # Detached: same vault with chisel.mode flipped, gh would succeed, nothing printed.
 sed -i.bak 's/"mode": "connected"/"mode": "detached"/' "$F_VAULT/projects/fixture/.squad/chisel-config.json"
@@ -219,9 +219,9 @@ mv "$F_VAULT/projects/fixture/.squad/chisel-config.json.bak" "$F_VAULT/projects/
 c="$(ctx "$(run_pr "$TMPROOT/ghok")")"
 printf '%s\n' "$c" | grep -q 'Previous versions: git -C '"$F_VAULT"' log --oneline -- projects/fixture/status.md' && ok "previous versions line names the git command" || bad "previous versions: $c"
 # A squad-hook child session (SQUAD_LORE_HOOK=1) gets no orientation; a normal one does.
-q="$(cd "$F_PROJECT" && SQUAD_LORE_HOOK=1 SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null </dev/null)"
+q="$(cd "$F_PROJECT" && SQUAD_LORE_HOOK=1 SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null </dev/null)"
 if [ -z "$q" ]; then ok "SQUAD_LORE_HOOK=1: silent"; else bad "SQUAD_LORE_HOOK=1: not silent"; fi
-q="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null </dev/null)"
+q="$(cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null </dev/null)"
 if [ -n "$q" ]; then ok "unset SQUAD_LORE_HOOK: still orients"; else bad "normal session lost orientation"; fi
 
 # JOURNAL tail (#330): context: repo only, last 40 lines, silent when absent.
@@ -245,24 +245,24 @@ mkdir -p "$LV/projects/clientx" "$LP"; git init -q "$LP"; LP="$(cd "$LP" && pwd 
 printf '# Status\nLOCALMARK-clientx\n' > "$LV/projects/clientx/status.md"
 printf '{"projects":{}}\n' > "$LV/lore-config.json"
 printf '{"projects":{"%s":"clientx"}}\n' "$LP" > "$LV/lore-config.local.json"
-o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$(ctx "$o")" in *LOCALMARK-clientx*) ok "local-only mapping orients with status.md" ;; *) bad "local-only mapping: $o" ;; esac
 case "$(ctx "$o")" in *"run /seed"*) bad "local-only mapping asks for /seed" ;; *) ok "local-only mapping does not ask for /seed" ;; esac
 # No mapping anywhere, but projects/<basename>/ exists: orient from it with a hint.
 rm -f "$LV/lore-config.local.json"
 mkdir -p "$LV/projects/${LP##*/}"; printf '# Status\nBASENAMEMARK\n' > "$LV/projects/${LP##*/}/status.md"
-o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$(ctx "$o")" in *BASENAMEMARK*) ok "unmapped but folder exists: orients from basename" ;; *) bad "basename fallback: $o" ;; esac
 case "$(ctx "$o")" in *"lore-config.local.json"*) ok "basename fallback prints a one-line hint" ;; *) bad "basename hint: $o" ;; esac
 # Without the squad skills beside the hooks the hint is /lore start.
 mv "$TMPROOT/skills" "$TMPROOT/skills.off"
-o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$o" in *"run /lore start"*) ok "no seed skill: hint is /lore start" ;; *) bad "lore-only hint: $o" ;; esac
 case "$o" in *"/seed"*) bad "lore-only hint must not mention /seed: $o" ;; *) ok "no seed skill: no /seed mention" ;; esac
 mv "$TMPROOT/skills.off" "$TMPROOT/skills"
 # Truly unknown project still asks for /seed.
 rm -rf "$LV/projects/${LP##*/}"
-o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$o" in *"run /seed"*) ok "no mapping, no folder: still asks for /seed" ;; *) bad "unknown project: $o" ;; esac
 
 # Basename fallback must not borrow another checkout's project (tracked or local config).
@@ -270,17 +270,17 @@ OP="$TMPROOT/other/app"; XP="$TMPROOT/x/app"
 mkdir -p "$OP" "$XP" "$LV/projects/app"; git init -q "$OP"; git init -q "$XP"; XP="$(cd "$XP" && pwd -P)"; OP="$(cd "$OP" && pwd -P)"
 printf '# Status\nOTHERMARK\n' > "$LV/projects/app/status.md"
 printf '{"projects":{"%s":"app"}}\n' "$OP" > "$LV/lore-config.json"
-o="$(cd "$XP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$XP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$(ctx "$o")" in *OTHERMARK*) bad "fallback borrowed a tracked-mapped project: $o" ;; *) ok "fallback skips a name mapped in lore-config.json" ;; esac
 case "$o" in *"run /seed"*"another checkout"*) ok "owned-name message says another checkout" ;; *) bad "owned-name message: $o" ;; esac
 printf '{"projects":{}}\n' > "$LV/lore-config.json"
 printf '{"projects":{"%s":"app"}}\n' "$OP" > "$LV/lore-config.local.json"
-o="$(cd "$XP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$XP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$(ctx "$o")" in *OTHERMARK*) bad "fallback borrowed a local-mapped project: $o" ;; *) ok "fallback skips a name mapped in lore-config.local.json" ;; esac
 rm -f "$LV/lore-config.local.json"
 
 # Inline fallback (no path-resolve.sh alongside) reads the local config first.
-mkdir -p "$TMPROOT/hooks-inline"; cp "$REPO_ROOT/claude/hooks/lore-orient.sh" "$TMPROOT/hooks-inline/"; mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
+mkdir -p "$TMPROOT/hooks-inline"; cp "$REPO_ROOT/claude/lore/hooks/lore-orient.sh" "$TMPROOT/hooks-inline/"; mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/"
 printf '{"projects":{"%s":"app"}}\n' "$LP" > "$LV/lore-config.json"
 printf '{"projects":{"%s":"clientx"}}\n' "$LP" > "$LV/lore-config.local.json"
 o="$(cd "$LP" && SECOND_BRAIN_PATH="$LV" bash "$TMPROOT/hooks-inline/lore-orient.sh" 2>/dev/null)"
@@ -294,10 +294,10 @@ case "$(ctx "$o")" in *LOCALMARK-clientx*) ok "inline fallback: local-only mappi
 # Vault checkout off its default branch (#422): one orientation line, no action.
 cp -R "$F_VAULT" "$TMPROOT/ov"; git -C "$TMPROOT/ov" init -q -b main 2>/dev/null
 git -C "$TMPROOT/ov" add -A >/dev/null 2>&1; git -C "$TMPROOT/ov" -c user.name=t -c user.email=t@t commit -qm init >/dev/null 2>&1
-o="$(cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$TMPROOT/ov" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$TMPROOT/ov" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$(ctx "$o")" in *"Vault checkout is on"*) bad "on main: no off-branch line";; *) ok "on main: no off-branch line";; esac
 git -C "$TMPROOT/ov" switch -qc lore/other-2026-11-03
-o="$(cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$TMPROOT/ov" bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$TMPROOT/ov" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 case "$(ctx "$o")" in *"Vault checkout is on lore/other-2026-11-03, not main: vault writes are refused until it is back on main"*) ok "off main: orientation says writes are refused";; *) bad "off main: orientation line missing";; esac
 [ "$(git -C "$TMPROOT/ov" symbolic-ref --short HEAD)" = lore/other-2026-11-03 ] && ok "off main: orientation took no action" || bad "off main: orientation took no action"
 
@@ -350,7 +350,7 @@ rm -f "$SD/ralph-run.md"
 UN="$TMPROOT/unmapped"; mkdir -p "$UN/repo" "$UN/home/second-brain/projects" "$UN/emptyhome"
 git -C "$UN/repo" init -q 2>/dev/null
 for _h in "$UN/home" "$UN/emptyhome"; do
-  uo="$(cd "$UN/repo" && HOME="$_h" bash "$TMPROOT/hooks/lore-orient.sh" 2>&1 </dev/null)"; urc=$?
+  uo="$(cd "$UN/repo" && HOME="$_h" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>&1 </dev/null)"; urc=$?
   [ "$urc" -eq 0 ] && [ "$(printf '%s' "$uo" | grep -c '')" -le 1 ] && ok "unmapped repo ($(basename "$_h")): lore-orient exits 0 with at most one line" || bad "unmapped repo ($(basename "$_h")): rc=$urc out=$uo"
 done
 

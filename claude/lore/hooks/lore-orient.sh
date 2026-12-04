@@ -299,7 +299,7 @@ OUTPUT="## Lore orientation — $DISPLAY (read-only, auto-injected)${NL}${NL}"
 
 if [ -f "$STATUS" ]; then
   # Third-party lines (notes, checkpoints from other plugins) come out as one fenced data block (#426).
-  OUTPUT="${OUTPUT}### Last recorded status${NL}$( [ -n "$SQUAD_COMMON_OK" ] && lore_fence_render status "$STATUS" || echo "(status withheld: squad-common.sh missing, cannot fence third-party text)" )${NL}"
+  OUTPUT="${OUTPUT}### Last recorded status${NL}$( [ -n "$SQUAD_COMMON_OK" ] && lore_fence_render status "$STATUS" || echo "(status withheld: lore-common.sh missing, cannot fence third-party text)" )${NL}"
   # Older versions live in the vault's git history (the checkpoints commit them).
   OUTPUT="${OUTPUT}Previous versions: git -C $VAULT log --oneline -- projects/$DISPLAY/status.md${NL}"
 else
@@ -583,7 +583,7 @@ if [ -f "$STATE/ralph-run.md" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null
 fi
 
 if [ -f "$STATE/session.log" ]; then
-  OUTPUT="${OUTPUT}session.log (tail):${NL}$( [ -n "$SQUAD_COMMON_OK" ] && { tail -n 5 "$STATE/session.log" | lore_fence_render log -; } || echo "(session.log withheld: squad-common.sh missing, cannot fence third-party text)" )${NL}"
+  OUTPUT="${OUTPUT}session.log (tail):${NL}$( [ -n "$SQUAD_COMMON_OK" ] && { tail -n 5 "$STATE/session.log" | lore_fence_render log -; } || echo "(session.log withheld: lore-common.sh missing, cannot fence third-party text)" )${NL}"
 fi
 
 # Staleness and budget signals. Each line is omitted when not applicable.

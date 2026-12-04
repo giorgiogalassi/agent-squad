@@ -18,7 +18,8 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 unset SECOND_BRAIN_PATH SQUAD_VAULT_PATH SQUAD_PROJECT_ROOT
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,vault-check.sh,decisions-lint.sh,lore-orient.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 H="$TMPROOT/hooks"
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the SessionEnd session-log closure of claude/hooks/lore-checkpoint.sh
+# Tests the SessionEnd session-log closure of claude/lore/hooks/lore-checkpoint.sh
 # (#329): the start lines of the session that just ended are closed, other live
 # sessions' starts are not, a skill-closed session gets no second end, and the
 # skills' start lines (with "branch:") still pair in vault-check.sh. Plain bash
@@ -20,10 +20,11 @@ lacks() { case "$3" in *"$2"*) bad "$1 (unexpected [$2] in [$3])" ;; *) ok "$1" 
 command -v jq >/dev/null 2>&1 || { echo "skip: jq required"; exit 0; }
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-checkpoint.sh,vault-check.sh,decisions-lint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-SUT="$TMPROOT/hooks/lore-checkpoint.sh"
-VC="$TMPROOT/hooks/vault-check.sh"
+SUT="$TMPROOT/lore/hooks/lore-checkpoint.sh"
+VC="$TMPROOT/lore/hooks/vault-check.sh"
 export SQUAD_INCIDENTS=off
 printf '#!/bin/sh\ncat > /dev/null\nexit 1\n' > "$TMPROOT/fakebin/claude"
 chmod +x "$TMPROOT/fakebin/claude"

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests TRACKER_MODE resolution in claude/core/hooks/path-resolve.sh.
+# Tests TRACKER_MODE resolution in claude/lore/hooks/path-resolve.sh.
 # Plain bash + git + coreutils; no bats. Fixtures live under one mktemp root.
 set -u
 # Never write the real vault incident store.
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
+PR="$REPO_ROOT/claude/lore/hooks/path-resolve.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-path-resolve
 

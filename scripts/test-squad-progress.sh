@@ -17,6 +17,7 @@ export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 cat > "$TMPROOT/core/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
@@ -271,7 +272,7 @@ check "off main direct: nothing written" "" "$(git -C "$V" status --porcelain)"
 # (session worktree) or direct mode (refusal, exit 10).
 # Local-only vaults (no origin) are out of scope here by design (#427).
 # The fixture must reach the writers: every sourced helper copied, path-resolve.sh executable.
-cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,vault-check.sh,decisions-lint.sh} "$TMPROOT/hooks/"
+:
 chmod +x "$TMPROOT/core/hooks/path-resolve.sh"
 mkdir -p "$TMPROOT/cpbin"; printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$TMPROOT/cpbin/claude"; chmod +x "$TMPROOT/cpbin/claude"
 for MODE502 in pr direct; do
@@ -286,7 +287,7 @@ for MODE502 in pr direct; do
   sp "$V" log --source seed --line x
   if [ "$MODE502" = pr ]; then check "content branch $MODE502: log exits 0" 0 "$RC"; else check "content branch $MODE502: log exits 10" 10 "$RC"; fi
   fold "$V"
-  printf '{"cwd":"%s","session_id":"s502"}' "$TMPROOT" | SECOND_BRAIN_PATH="$V" PATH="$TMPROOT/cpbin:$PATH" bash "$TMPROOT/hooks/lore-checkpoint.sh" >"$TMPROOT/hook-out" 2>&1
+  printf '{"cwd":"%s","session_id":"s502"}' "$TMPROOT" | SECOND_BRAIN_PATH="$V" PATH="$TMPROOT/cpbin:$PATH" bash "$TMPROOT/lore/hooks/lore-checkpoint.sh" >"$TMPROOT/hook-out" 2>&1
   sleep 1.5
   # Positive signal that the hook reached its writers (a guard bail would pass the
   # "no commit" checks trivially): PR mode lands the INDEX sync on the vault-level

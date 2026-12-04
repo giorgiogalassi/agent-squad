@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/lore-nudge.sh (#331). Plain bash 3.2; the vault is a
+# Tests claude/lore/hooks/lore-nudge.sh (#331). Plain bash 3.2; the vault is a
 # fixture and `claude` is a fake first on PATH -- no model is ever reached.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,9 +17,9 @@ command -v jq >/dev/null 2>&1 || { echo "skip - jq missing"; exit 0; }
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/lore-nudge.sh "$TMPROOT/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/path-resolve.sh "$TMPROOT/hooks/../core/hooks"
-HOOK="$TMPROOT/hooks/lore-nudge.sh"
+cp "$REPO_ROOT"/claude/lore/hooks/lore-nudge.sh "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/lore/hooks/path-resolve.sh "$TMPROOT/hooks/../core/hooks"
+HOOK="$TMPROOT/lore/hooks/lore-nudge.sh"
 CALLS="$TMPROOT/claude-calls"
 cat > "$TMPROOT/fakebin/claude" <<EOF2
 #!/bin/sh

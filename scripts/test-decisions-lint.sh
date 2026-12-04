@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/decisions-lint.sh, lore-decide.sh and the decisions-lint
+# Tests claude/lore/hooks/decisions-lint.sh, lore-decide.sh and the decisions-lint
 # wiring in lore-checkpoint.sh / lore-orient.sh (#327). Plain bash 3.2; every
 # vault is a fixture, nothing touches ~/second-brain.
 set -u
@@ -20,10 +20,11 @@ lacks() { case "$3" in *"$2"*) bad "$1 (unexpected [$2] in [$3])" ;; *) ok "$1" 
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-checkpoint.sh,lore-orient.sh,decisions-lint.sh,lore-decide.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-LINT="$TMPROOT/hooks/decisions-lint.sh"
-DECIDE="$TMPROOT/hooks/lore-decide.sh"
+LINT="$TMPROOT/lore/hooks/decisions-lint.sh"
+DECIDE="$TMPROOT/lore/hooks/lore-decide.sh"
 # A claude that fails keeps the checkpoint's status rebuild out of the picture.
 printf '#!/bin/sh\nexit 1\n' > "$TMPROOT/fakebin/claude"; chmod +x "$TMPROOT/fakebin/claude"
 export PATH="$TMPROOT/fakebin:$PATH"
@@ -159,14 +160,14 @@ EOF
 $GIT add projects/fixture/decisions.md >/dev/null; $GIT commit -q -m base
 printf '\n## [2026-10-22] New scope\nSupersedes: [2026-10-19] Old scope\nNew body.\n\n## [2026-10-25] Drift\nContradicts [2026-10-19] silently.\n' >> "$DEC"
 printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2999-01-01 00:00 by x\n\n## Goal\n\n## Last checkpoint\n\n## Context refs\n' > "$PDIR/status.md"
-printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$TMPROOT/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$TMPROOT/lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
 check "SessionEnd adds the inverse marker" "Superseded by: [2026-10-22] New scope" "$(sed -n '/^## \[2026-10-19\]/{n;p;}' "$DEC")"
 check "SessionEnd commits decisions.md" "" "$($GIT status --porcelain -- projects/fixture/decisions.md)"
 has "finding file records the unmarked cite" "[2026-10-25] Drift cites [2026-10-19]" "$(cat "$PDIR/.decisions-lint" 2>/dev/null)"
 lacks "finding file holds no applied lines" "APPLIED" "$(cat "$PDIR/.decisions-lint" 2>/dev/null)"
-o="$(printf '{"source":"startup"}' | bash "$TMPROOT/hooks/lore-orient.sh" 2>/dev/null)"
+o="$(printf '{"source":"startup"}' | bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 has "SessionStart orientation prints the cite line" "cites [2026-10-19] without a Supersedes marker" "$o"
-printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$TMPROOT/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$TMPROOT/lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
 check "next SessionEnd clears the finding once committed" "no" "$([ -f "$PDIR/.decisions-lint" ] && echo yes || echo no)"
 
 # ---- scope note and several targets on Supersedes lines (#580)

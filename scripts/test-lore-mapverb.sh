@@ -19,7 +19,7 @@ export GIT_CONFIG_GLOBAL="$TMP/gitconfig"
 git config --file "$GIT_CONFIG_GLOBAL" user.name t
 git config --file "$GIT_CONFIG_GLOBAL" user.email t@t
 git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
-LORE="$REPO_ROOT/claude/hooks/lore"
+LORE="$REPO_ROOT/claude/lore/hooks/lore"
 
 mkrepo() { mkdir -p "$1"; git -C "$1" init -q; }
 mkvault() {
@@ -77,7 +77,7 @@ check "vault clean after create" "" "$(git -C "$V" status --porcelain)"
 check "project mapped" demo "$(jq -r '.projects[]' "$V/lore-config.json")"
 # event then fold land under .lore
 # (event + fold landing under .lore is asserted once #423 merges.)
-out="$(cd "$R" && SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/claude/core/hooks/path-resolve.sh" 2>/dev/null | sed -n 's/^STATE_DIR=//p')"
+out="$(cd "$R" && SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/claude/lore/hooks/path-resolve.sh" 2>/dev/null | sed -n 's/^STATE_DIR=//p')"
 check "STATE_DIR uses .lore" "$(cd "$V" && pwd -P)/projects/demo/.lore" "$out"
 
 # legacy in-repo .squad

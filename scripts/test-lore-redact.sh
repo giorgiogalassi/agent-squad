@@ -15,7 +15,7 @@ hasnt() { case "$3" in *"$2"*) bad "$1 (found [$2] in [$3])" ;; *) ok "$1" ;; es
 
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off
-LORE="$REPO_ROOT/claude/hooks/lore"
+LORE="$REPO_ROOT/claude/lore/hooks/lore"
 
 mkvault() {
   mkdir -p "$1/projects/p" "$1/projects/secret-client"
@@ -89,7 +89,7 @@ printf '# Index\n\n| Project | Status | Updated | Link |\n|---|---|---|---|\n' >
 R="$TMP/r6"; mkdir -p "$R/secret-client"; git -C "$R/secret-client" init -q
 printf '{"projects":{"%s":"secret-client"}}\n' "$(cd "$R/secret-client" && pwd -P)" > "$V/lore-config.json"
 printf 'Last updated: 2026-11-01\n' >> "$V/projects/secret-client/status.md"
-(cd "$R/secret-client" && SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/claude/hooks/lore-checkpoint.sh" >/dev/null 2>&1 </dev/null)
+(cd "$R/secret-client" && SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/claude/lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1 </dev/null)
 hasnt "INDEX.md has no local-only name" "secret-client" "$(cat "$V/INDEX.md")"
 PROJ="$TMP/claude-projects/-x"; mkdir -p "$PROJ"
 printf '{"type":"user","cwd":"%s","sessionId":"s1","timestamp":"2026-11-01T10:00:00Z","message":{"role":"user","content":"hi"}}\n' "$(cd "$R/secret-client" && pwd -P)" > "$PROJ/s1.jsonl"

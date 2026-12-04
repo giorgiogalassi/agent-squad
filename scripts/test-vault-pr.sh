@@ -16,7 +16,8 @@ export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_
 TODAY="$(date +%Y-%m-%d)"
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/bin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-decide.sh,vault-pr.sh,decisions-lint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 cat > "$TMPROOT/core/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
@@ -47,7 +48,7 @@ mkvault() {  # mkvault <name> [config-json]: vault clone with a bare origin
   git -C "$TMPROOT/$1" push -q -u origin main 2>/dev/null
 }
 decide() {  # decide <vault> <text>
-  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$1" bash "$TMPROOT/hooks/lore-decide.sh" "$2" >/dev/null 2>&1)
+  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$1" bash "$TMPROOT/lore/hooks/lore-decide.sh" "$2" >/dev/null 2>&1)
 }
 level() {  # clean tree and local main == origin/main
   [ -z "$(git -C "$1" status --porcelain)" ] && [ "$(git -C "$1" rev-parse main)" = "$(git -C "$1" rev-parse origin/main)" ] && echo level || echo off
@@ -67,17 +68,17 @@ check "pr: entries not on main" 0 "$(grep -c '^## \[' "$V/projects/proj/decision
 
 # 2. Session end: pushed once, one PR; a second end updates, never re-creates.
 : > "$GH_LOG"
-(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/vault-pr.sh" finish >/dev/null 2>&1); rc=$?
+(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/vault-pr.sh" finish >/dev/null 2>&1); rc=$?
 check "finish: exit 0" 0 "$rc"
 git -C "$V" ls-remote --exit-code origin "refs/heads/$B" >/dev/null 2>&1; check "finish: branch pushed" 0 $?
 check "finish: one pr create" 1 "$(grep -c '^gh pr create' "$GH_LOG")"
 check "finish: base is main" 1 "$(grep -c -- '--base main' "$GH_LOG")"
 : > "$GH_LOG"; decide "$V" "Four: fourth"
-(cd "$TMPROOT" && GH_OPEN=7 SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/vault-pr.sh" finish >/dev/null 2>&1)
+(cd "$TMPROOT" && GH_OPEN=7 SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/vault-pr.sh" finish >/dev/null 2>&1)
 check "finish again: open PR is updated, not re-created" 0 "$(grep -c '^gh pr create' "$GH_LOG")"
 check "finish again: still level" level "$(level "$V")"
 : > "$GH_LOG"
-(cd "$TMPROOT" && GH_OPEN=7 FAKE_TRACKER_MODE=detached SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/vault-pr.sh" finish >/dev/null 2>&1)
+(cd "$TMPROOT" && GH_OPEN=7 FAKE_TRACKER_MODE=detached SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/vault-pr.sh" finish >/dev/null 2>&1)
 check "finish detached: already pushed, no pr create" 0 "$(grep -c '^gh pr create' "$GH_LOG")"
 
 # 3. Setting off: today's behaviour, commit on main, no branch.
@@ -109,13 +110,13 @@ check "hook accepting main: direct" "" "$(branches "$V")"
 # 5. vault-pr.sh commit (global preference path), PR mode.
 mkvault glob '{"vault_main": "pr"}'; V="$TMPROOT/glob"
 mkdir -p "$V/preferences"; printf -- '- [2026-10-28] [global] x\n' > "$V/preferences/development.md"
-(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/vault-pr.sh" commit "[lore] pref" preferences/development.md >/dev/null 2>&1)
+(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/vault-pr.sh" commit "[lore] pref" preferences/development.md >/dev/null 2>&1)
 check "commit: main level" level "$(level "$V")"
 check "commit: file on the branch" 1 "$(git -C "$V" show "$B:preferences/development.md" 2>/dev/null | grep -c global)"
 
 finish() {  # finish <vault> [env assignments...]: run vault-pr.sh finish, stdout to $TMPROOT/fin.out
   local v="$1"; shift
-  (cd "$TMPROOT" && env "$@" SECOND_BRAIN_PATH="$v" bash "$TMPROOT/hooks/vault-pr.sh" finish > "$TMPROOT/fin.out" 2>/dev/null)
+  (cd "$TMPROOT" && env "$@" SECOND_BRAIN_PATH="$v" bash "$TMPROOT/lore/hooks/vault-pr.sh" finish > "$TMPROOT/fin.out" 2>/dev/null)
 }
 land() {  # land <vault> <origin-name> <branch>: squash-merge simulation, files copied onto origin main
   rm -rf "$TMPROOT/lander"; git clone -q "$TMPROOT/$2-origin.git" "$TMPROOT/lander" 2>/dev/null
@@ -175,7 +176,7 @@ echo run >> "$TMPROOT/hook.count"
 exit 1
 EOP
 chmod +x "$V/.git/hooks/pre-push"
-(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/lore-decide.sh" "One: first" >/dev/null 2>"$TMPROOT/det.err")
+(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/lore-decide.sh" "One: first" >/dev/null 2>"$TMPROOT/det.err")
 decide "$V" "Two: second"; decide "$V" "Three: third"
 check "detect: hook ran once across three commits" 1 "$(wc -l < "$TMPROOT/hook.count" | tr -d ' ')"
 check "detect: mode is named and setting recommended" 1 "$(grep -c 'vault_main' "$TMPROOT/det.err")"
@@ -196,7 +197,7 @@ check "ahead: two commits on the branch" 2 "$(git -C "$V" rev-list --count origi
 mkvault aheadd '{"vault_main": "pr"}'; V="$TMPROOT/aheadd"
 echo stray > "$V/stray.md"; git -C "$V" add stray.md; git -C "$V" commit -qm "stranded"
 echo mine > "$V/stray.md"
-ERR="$(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/lore-decide.sh" "One: first" 2>&1 >/dev/null)"
+ERR="$(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/lore-decide.sh" "One: first" 2>&1 >/dev/null)"
 check "ahead dirty: stranded commit on the branch" 1 "$(git -C "$V" show "$B:stray.md" 2>/dev/null | grep -c stray)"
 check "ahead dirty: user edit kept" mine "$(cat "$V/stray.md" 2>/dev/null)"
 check "ahead dirty: main still ahead" 1 "$(git -C "$V" rev-list --count origin/main..main)"
@@ -271,7 +272,7 @@ else
 mkvault nog '{"vault_main": "pr"}'; V="$TMPROOT/nog"; B="lore/proj-$TODAY"
 decide "$V" "One: first"; : > "$GH_LOG"
 (cd "$TMPROOT" && env PATH="$TMPROOT/nogh" FAKE_TRACKER_MODE=detached SECOND_BRAIN_PATH="$V" \
-  "$TMPROOT/nogh/bash" "$TMPROOT/hooks/vault-pr.sh" finish > "$TMPROOT/fin.out" 2> "$TMPROOT/fin.err"); rc=$?
+  "$TMPROOT/nogh/bash" "$TMPROOT/lore/hooks/vault-pr.sh" finish > "$TMPROOT/fin.out" 2> "$TMPROOT/fin.err"); rc=$?
 check "no gh: exit 0" 0 "$rc"
 check "no gh: OUTCOME=applied" "OUTCOME=applied" "$(grep '^OUTCOME=' "$TMPROOT/fin.out")"
 git -C "$V" ls-remote --exit-code origin "refs/heads/$B" >/dev/null 2>&1; check "no gh: branch pushed" 0 $?
@@ -301,7 +302,7 @@ mkdir -p "$V/.claude/worktrees"
 git -C "$V" worktree add -q -b "$B" "$V/.claude/worktrees/lore-proj-$TODAY" 2>/dev/null
 echo x > "$V/.claude/worktrees/lore-proj-$TODAY/projects/proj/x.md"
 git -C "$V/.claude/worktrees/lore-proj-$TODAY" add -A && git -C "$V/.claude/worktrees/lore-proj-$TODAY" commit -qm stray
-(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/vault-pr.sh" finish > "$TMPROOT/fin.out" 2>/dev/null); rc=$?
+(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/vault-pr.sh" finish > "$TMPROOT/fin.out" 2>/dev/null); rc=$?
 check "local-only stray: exit 0" 0 "$rc"
 check "local-only stray: CHANGED=no" "CHANGED=no" "$(grep '^CHANGED=' "$TMPROOT/fin.out")"
 git -C "$V" ls-remote --exit-code origin "refs/heads/$B" >/dev/null 2>&1; check "local-only stray: not pushed" 2 $?
@@ -342,12 +343,12 @@ check "per-branch (c): -2 suffix branch not pushed" no "$(pushed "$V" "lore/my-a
 
 # Off the default branch (#422): lore-decide reports failure, not applied.
 mkvault od '{"vault_main": "direct"}'; V="$TMPROOT/od"; git -C "$V" switch -qc feature/x
-out="$(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/lore-decide.sh" "One: first" 2>"$TMPROOT/od.err")"; rc=$?
+out="$(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/lore-decide.sh" "One: first" 2>"$TMPROOT/od.err")"; rc=$?
 check "decide off main (direct): exit 10" 10 "$rc"
 check "decide off main (direct): not reported applied" 0 "$(printf '%s' "$out" | grep -c 'OUTCOME=applied')"
 check "decide off main (direct): no commit on the feature branch" 1 "$(git -C "$V" rev-list --count feature/x)"
 mkvault op '{"vault_main": "pr"}'; V="$TMPROOT/op"; git -C "$V" switch -qc lore/other-2026-11-03
-out="$(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/lore-decide.sh" "One: first" 2>/dev/null)"; rc=$?
+out="$(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/lore-decide.sh" "One: first" 2>/dev/null)"; rc=$?
 check "decide off main (pr): exit 10" 10 "$rc"
 check "decide off main (pr): not reported applied" 0 "$(printf '%s' "$out" | grep -c 'OUTCOME=applied')"
 check "decide off main (pr): other branch unchanged" 1 "$(git -C "$V" rev-list --count lore/other-2026-11-03)"

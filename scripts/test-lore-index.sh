@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the SessionEnd INDEX sync of claude/hooks/lore-checkpoint.sh (#328):
+# Tests the SessionEnd INDEX sync of claude/lore/hooks/lore-checkpoint.sh (#328):
 # row date/status, row added, active project, path-only commit, and that the
 # #333 health findings go quiet afterwards. Plain bash 3.2; fixture vaults only.
 set -u
@@ -17,10 +17,11 @@ lacks() { case "$3" in *"$2"*) bad "$1 (unexpected [$2] in [$3])" ;; *) ok "$1" 
 
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-checkpoint.sh,vault-check.sh,decisions-lint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-SUT="$TMPROOT/hooks/lore-checkpoint.sh"
-VC="$TMPROOT/hooks/vault-check.sh"
+SUT="$TMPROOT/lore/hooks/lore-checkpoint.sh"
+VC="$TMPROOT/lore/hooks/vault-check.sh"
 export SQUAD_INCIDENTS=off
 # The rebuild path must never reach a real model: a fake claude that fails.
 mkdir -p "$TMPROOT/fakebin"

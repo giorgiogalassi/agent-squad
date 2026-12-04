@@ -14,7 +14,7 @@ has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1 (missing [$2] in [$3])" ;; es
 
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off
-LORE="$REPO_ROOT/claude/hooks/lore"
+LORE="$REPO_ROOT/claude/lore/hooks/lore"
 [ -f "$LORE" ] || { bad "claude/hooks/lore exists"; echo "$PASS passed, $FAIL failed"; exit 1; }
 
 mkvault() {  # mkvault <dir>

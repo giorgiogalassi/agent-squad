@@ -26,6 +26,13 @@ SQUAD_HOOKS_DIR="$SQUAD_COMMON_DIR"
 # works without it (ADR-0006): empty when absent, and every use below checks the file.
 SQUAD_PLUGIN_HOOKS_DIR="$(cd "$SQUAD_COMMON_DIR/../../hooks" 2>/dev/null && pwd)" || SQUAD_PLUGIN_HOOKS_DIR=""
 
+# Temporary (#590, removed by D6): squad scripts still call the vault functions that moved
+# to lore-common.sh (lore_state_name, lore_vault_wroot, ...). Core used alone has no lore/
+# beside it, so the source is guarded.
+SQUAD_LORE_COMMON="$SQUAD_COMMON_DIR/../../lore/hooks/lore-common.sh"
+# shellcheck source=../../lore/hooks/lore-common.sh
+[ -f "$SQUAD_LORE_COMMON" ] && . "$SQUAD_LORE_COMMON"
+
 # squad_lore_path: print the path of the `lore` dispatcher and return 0; return 1 when the
 # plugin's hooks/ is not beside core (core used alone).
 squad_lore_path() {

@@ -226,7 +226,7 @@ Idempotent; lets Forge and Chisel write on first run.
 
 `status.md`: run
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-status-seed.sh --vault <vault> --project <project-name> --goal "<one line>"
+bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-status-seed.sh --vault <vault> --project <project-name> --goal "<one line>"
 ```
 `<one line>` is the project's purpose in one sentence, from the README and
 `architecture.md` gathered above (omit `--goal` if there is none). The script stamps
@@ -255,7 +255,7 @@ project: <project-name>
 
 For a `context: repo` project (`SQUAD_DIR` is not `<vault>/projects/<name>/.squad`),
 whether the project files are new or already exist, finish with
-`bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-journal-pointer.sh` (idempotent; writes the
+`bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-journal-pointer.sh` (idempotent; writes the
 JOURNAL pointer header into `decisions.md` and a line under `## Context refs` in
 `status.md`, never touches decision entries). Add its `JOURNAL=missing` result to the
 final summary; otherwise it prints `OUTCOME=unchanged` and writes nothing.

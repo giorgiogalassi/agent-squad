@@ -16,8 +16,8 @@ has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1 (missing [$2] in [$3])" ;; es
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-LORE="$REPO_ROOT/claude/hooks/lore"
-PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
+LORE="$REPO_ROOT/claude/lore/hooks/lore"
+PR="$REPO_ROOT/claude/lore/hooks/path-resolve.sh"
 D="$(date +%Y-%m-%d)"
 kv() { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 
