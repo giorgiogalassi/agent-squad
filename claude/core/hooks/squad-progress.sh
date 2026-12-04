@@ -54,15 +54,15 @@ V="$VAULT_PATH"; PROJ="${DISPLAY_NAME:-$(basename "$PROJECT_ROOT")}"
 LORE="$(squad_lore_path)" || LORE=""
 # A verb that goes through lore needs it (core used alone has none): exit 10, never a missing-file error.
 need_lore() { [ -n "$LORE" ] || { squad_emit REASON lore-missing; squad_fail 10 "lore not installed beside core; this verb needs it"; }; }
-REL_DIR="projects/$PROJ/$(squad_state_name "$V")"
+REL_DIR="projects/$PROJ/$(lore_state_name "$V")"
 
-# W: where working state lives (squad_vault_wroot). A PR-mode vault: this project's
+# W: where working state lives (lore_vault_wroot). A PR-mode vault: this project's
 # session worktree, on or off the default branch, so the vault checkout never holds
 # our uncommitted files. Direct-mode/local-only: the vault, refused (exit 10) off its
 # default branch. `where` only reads: it falls back to the vault on a refusal.
 W="$V"
-if ! squad_local_only "$V" "$PROJ" 2>/dev/null; then
-  W="$(squad_vault_wroot "$V" "$PROJ")"; _wrc=$?
+if ! lore_local_only "$V" "$PROJ" 2>/dev/null; then
+  W="$(lore_vault_wroot "$V" "$PROJ")"; _wrc=$?
   if [ "$VERB" = where ]; then
     { [ "$_wrc" = 0 ] && [ -n "$W" ]; } || W="$V"
   else
@@ -81,7 +81,7 @@ relof() {
 # PR-mode vault (the vault checkout's committed copy only while the worktree has none,
 # and never off the default branch: that checkout is another session's), else the vault's.
 current() {
-  if [ "$W" != "$V" ] && { [ -f "$W/$1" ] || squad_vault_offdefault "$V"; }; then
+  if [ "$W" != "$V" ] && { [ -f "$W/$1" ] || lore_vault_offdefault "$V"; }; then
     printf '%s' "$W/$1"; return
   fi
   printf '%s' "$V/$1"
@@ -90,7 +90,7 @@ current() {
 stage() {
   mkdir -p "$(dirname "$W/$1")" || return 1
   if [ ! -f "$W/$1" ]; then
-    if [ "$W" != "$V" ] && [ -f "$V/$1" ] && ! squad_vault_offdefault "$V"; then cp "$V/$1" "$W/$1" || return 1
+    if [ "$W" != "$V" ] && [ -f "$V/$1" ] && ! lore_vault_offdefault "$V"; then cp "$V/$1" "$W/$1" || return 1
     else : > "$W/$1"; fi
   fi
 }

@@ -29,37 +29,37 @@
 #       absent), 20 resolution or I/O failure.
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-# shellcheck source=squad-common.sh
-. "$HOOK_DIR/../core/hooks/squad-common.sh"
+# shellcheck source=lore-common.sh
+. "$HOOK_DIR/lore-common.sh"
 
 VAULT=""; NAME=""; ROOT=""; CTX=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --vault) [ $# -ge 2 ] || squad_fail 2 "--vault needs a value"; VAULT="$2"; shift 2 ;;
-    --project) [ $# -ge 2 ] || squad_fail 2 "--project needs a value"; NAME="$2"; shift 2 ;;
-    --root) [ $# -ge 2 ] || squad_fail 2 "--root needs a value"; ROOT="$2"; shift 2 ;;
-    --context) [ $# -ge 2 ] || squad_fail 2 "--context needs a value"; CTX="$2"; shift 2 ;;
-    *) squad_fail 2 "lore-journal-pointer.sh: unknown option $1" ;;
+    --vault) [ $# -ge 2 ] || lore_fail 2 "--vault needs a value"; VAULT="$2"; shift 2 ;;
+    --project) [ $# -ge 2 ] || lore_fail 2 "--project needs a value"; NAME="$2"; shift 2 ;;
+    --root) [ $# -ge 2 ] || lore_fail 2 "--root needs a value"; ROOT="$2"; shift 2 ;;
+    --context) [ $# -ge 2 ] || lore_fail 2 "--context needs a value"; CTX="$2"; shift 2 ;;
+    *) lore_fail 2 "lore-journal-pointer.sh: unknown option $1" ;;
   esac
 done
 
 if [ -z "$VAULT" ] || [ -z "$NAME" ] || [ -z "$ROOT" ]; then
-  squad_resolve || squad_fail 20 "path resolution failed"
+  lore_resolve || lore_fail 20 "path resolution failed"
   [ -z "$VAULT" ] && VAULT="$VAULT_PATH"
   [ -z "$NAME" ] && NAME="$DISPLAY_NAME"
   [ -z "$ROOT" ] && ROOT="$PROJECT_ROOT"
-  if [ -z "$CTX" ] && squad_dir_is_repo "$VAULT" "$NAME" "${SQUAD_DIR:-}"; then
+  if [ -z "$CTX" ] && lore_dir_is_repo "$VAULT" "$NAME" "${SQUAD_DIR:-}"; then
     CTX=repo
   fi
 fi
-[ -n "$NAME" ] || squad_fail 10 "no project resolved (use --project or run inside a mapped project)"
+[ -n "$NAME" ] || lore_fail 10 "no project resolved (use --project or run inside a mapped project)"
 # decisions.md and status.md are read and edited where a PR-mode vault holds them (#453):
 # the project's session worktree; `lore commit` below finds the edit there.
-PROJ="$(squad_vault_rroot "$VAULT" "$NAME")/projects/$NAME"
-[ -d "$PROJ" ] || squad_fail 10 "no vault project at $PROJ"
+PROJ="$(lore_vault_rroot "$VAULT" "$NAME")/projects/$NAME"
+[ -d "$PROJ" ] || lore_fail 10 "no vault project at $PROJ"
 
 if [ "$CTX" != repo ]; then
-  squad_emit OUTCOME unchanged; squad_emit CHANGED no
+  lore_emit OUTCOME unchanged; lore_emit CHANGED no
   exit 0
 fi
 
@@ -72,10 +72,10 @@ fi
 HEADER="Decisions for this project live in $JOURNAL (context: repo); this file holds vault-only rules."
 REFLINE="- $JOURNAL $SUFFIX"
 DEC="$PROJ/decisions.md"; STA="$PROJ/status.md"
-[ -f "$DEC" ] || squad_fail 10 "decisions.md missing for $NAME; run /seed first"
-[ -f "$STA" ] || squad_fail 10 "status.md missing for $NAME; run /seed first"
+[ -f "$DEC" ] || lore_fail 10 "decisions.md missing for $NAME; run /seed first"
+[ -f "$STA" ] || lore_fail 10 "status.md missing for $NAME; run /seed first"
 
-TMP="$(mktemp "${TMPDIR:-/tmp}/journal-pointer.XXXXXX")" || squad_fail 20 "mktemp failed"
+TMP="$(mktemp "${TMPDIR:-/tmp}/journal-pointer.XXXXXX")" || lore_fail 20 "mktemp failed"
 trap 'rm -f "$TMP"' EXIT
 WROTE=""
 
@@ -91,7 +91,7 @@ if ! grep -qxF -- "$HEADER" "$DEC"; then
     { print }
     (fm == 2 || fm == 0) && !done && /^# / && !seen { seen = 1; ins() }
     END { }
-  ' "$DEC" > "$TMP" || squad_fail 20 "cannot rewrite decisions.md"
+  ' "$DEC" > "$TMP" || lore_fail 20 "cannot rewrite decisions.md"
   # Header pre-existing but stale: the awk replaced it in place. Not found
   # anywhere and no H1: place it right after the front matter / at the top.
   if ! grep -qxF -- "$HEADER" "$TMP"; then
@@ -101,9 +101,9 @@ if ! grep -qxF -- "$HEADER" "$DEC"; then
       fm == 1 { print; if ($0 == "---") { fm = 2; print ""; print h; done = 1 } ; next }
       NR == 1 { print h; print ""; done = 1 }
       { print }
-    ' "$DEC" > "$TMP" || squad_fail 20 "cannot rewrite decisions.md"
+    ' "$DEC" > "$TMP" || lore_fail 20 "cannot rewrite decisions.md"
   fi
-  cat "$TMP" > "$DEC" || squad_fail 20 "cannot write decisions.md"
+  cat "$TMP" > "$DEC" || lore_fail 20 "cannot write decisions.md"
   WROTE="projects/$NAME/decisions.md"
 fi
 
@@ -116,22 +116,22 @@ if ! awk '/^## /{on = ($0 == "## Context refs"); next} on' "$STA" | grep -qxF --
       /^## / { on = ($0 == "## Context refs"); print; if (on) print l; next }
       on && ($0 == "—" || $0 ~ /JOURNAL\.md \(context: repo/) { next }
       { print }
-    ' "$STA" > "$TMP" || squad_fail 20 "cannot rewrite status.md"
+    ' "$STA" > "$TMP" || lore_fail 20 "cannot rewrite status.md"
   else
-    { cat "$STA"; printf '\n## Context refs\n%s\n' "$REFLINE"; } > "$TMP" || squad_fail 20 "cannot rewrite status.md"
+    { cat "$STA"; printf '\n## Context refs\n%s\n' "$REFLINE"; } > "$TMP" || lore_fail 20 "cannot rewrite status.md"
   fi
-  cat "$TMP" > "$STA" || squad_fail 20 "cannot write status.md"
+  cat "$TMP" > "$STA" || lore_fail 20 "cannot write status.md"
   WROTE="$WROTE${WROTE:+ }projects/$NAME/status.md"
 fi
 
 if [ -z "$WROTE" ]; then
-  squad_emit OUTCOME unchanged; squad_emit CHANGED no; squad_emit JOURNAL "$STATE"
+  lore_emit OUTCOME unchanged; lore_emit CHANGED no; lore_emit JOURNAL "$STATE"
   exit 0
 fi
 
 if [ "$(git -C "$VAULT" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$VAULT" && pwd -P)" ]; then
   # shellcheck disable=SC2086
-  bash "$HOOK_DIR/lore" commit --vault "$VAULT" --project "$NAME" --message "[lore] $(squad_public_name "$VAULT" "$NAME") journal pointer" --paths $WROTE >/dev/null || squad_commit_fail $?
+  bash "$HOOK_DIR/lore" commit --vault "$VAULT" --project "$NAME" --message "[lore] $(lore_public_name "$VAULT" "$NAME") journal pointer" --paths $WROTE >/dev/null || lore_commit_fail $?
 fi
-squad_emit OUTCOME applied; squad_emit CHANGED yes; squad_emit JOURNAL "$STATE"
+lore_emit OUTCOME applied; lore_emit CHANGED yes; lore_emit JOURNAL "$STATE"
 exit 0

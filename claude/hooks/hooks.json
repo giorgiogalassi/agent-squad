@@ -24,7 +24,7 @@
       {
         "matcher": "startup|clear|compact",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/lore-orient.sh\"" }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-orient.sh\"" }
         ]
       }
     ],
@@ -38,14 +38,14 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/lore-nudge.sh\"", "timeout": 60 }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-nudge.sh\"", "timeout": 60 }
         ]
       }
     ],
     "SessionEnd": [
       {
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/lore-checkpoint.sh\"", "async": true }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-checkpoint.sh\"", "async": true }
         ]
       }
     ],

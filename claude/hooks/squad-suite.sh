@@ -95,7 +95,7 @@ fi
 [ -n "$TESTS" ] || [ "$NARROWED" = yes ] || squad_fail 10 "no tests match $SUITE/$PATTERN"
 
 if [ -z "$CACHE" ]; then
-  GC="$(squad_git_common_dir "$REPO")"
+  GC="$(lore_git_common_dir "$REPO")"
   [ -n "$GC" ] && CACHE="$GC/squad-suite-cache"
 fi
 [ -n "$CACHE" ] && mkdir -p "$CACHE" 2>/dev/null

@@ -52,9 +52,9 @@
 # Fix results: FIXED_INDEX_ROW_DATE, FIXED_INDEX_ROW_ADDED,
 #   FIXED_SESSION_CLOSED=<n> <tag>, DECISIONS_APPLIED_INVERSE.
 set -u
-# shellcheck source=squad-common.sh
+# shellcheck source=lore-common.sh
 VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-. "$VC_HOOK_DIR/../core/hooks/squad-common.sh"
+. "$VC_HOOK_DIR/lore-common.sh"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 KNOWN_ROOT_FILES=" CLAUDE.md INDEX.md lore-config.json lore-config.local.json squad-incidents.tsv "
@@ -84,7 +84,7 @@ week_ago() {
 index_set_row() {
   local idx="$1" name="$2" st="$3" date="$4" setst="${5:-0}" tmp res
   [ -f "$idx" ] || return 0
-  squad_local_only "$(dirname "$idx")" "$name" && return 0
+  lore_local_only "$(dirname "$idx")" "$name" && return 0
   tmp="$idx.vc.$$"
   res="$(IDX_NAME="$name" IDX_ST="$st" IDX_DATE="$date" IDX_SET="$setst" awk -v out="$tmp" '
     BEGIN { name = ENVIRON["IDX_NAME"]; st = ENVIRON["IDX_ST"]; date = ENVIRON["IDX_DATE"]; setst = ENVIRON["IDX_SET"]
@@ -117,7 +117,7 @@ index_set_row() {
 }
 
 # index_set_local_row <index.md> <project> <date> [<vault>]: the INDEX row of a local-only
-# project (#401): its public name (squad_public_name), status "local", the date, no
+# project (#401): its public name (lore_public_name), status "local", the date, no
 # wikilink (the folder is not in the remote, and the real name must not be either).
 # Same table and same awk shape as index_set_row; prints "date", "added" or "".
 # A project that is not local-only is left to index_set_row; one with no public name
@@ -126,8 +126,8 @@ index_set_local_row() {
   local idx="$1" name="$2" date="$3" vault="${4:-}" pub tmp res
   [ -f "$idx" ] || return 0
   [ -n "$vault" ] || vault="$(dirname "$idx")"
-  squad_local_only "$vault" "$name" || return 0
-  pub="$(squad_public_name "$vault" "$name")"
+  lore_local_only "$vault" "$name" || return 0
+  pub="$(lore_public_name "$vault" "$name")"
   # No public name set: no row (several unnamed projects would share "local").
   [ "$pub" != local ] || return 0
   tmp="$idx.vl.$$"
@@ -163,7 +163,7 @@ index_set_local_row() {
 index_set_active() {
   local idx="$1" name="$2" date="${3:-}" tmp
   [ -f "$idx" ] || return 0
-  squad_local_only "$(dirname "$idx")" "$name" && return 0
+  lore_local_only "$(dirname "$idx")" "$name" && return 0
   grep -q '^## Active project' "$idx" || return 0
   tmp="$idx.va.$$"
   IDX_NAME="$name" IDX_DATE="$date" awk '
@@ -255,7 +255,7 @@ emit() { printf '%s=%s\n' "$1" "$2"; }
 # (maybe absent) when none does.
 vc_vault_file() {
   local v="$1" n="$2" rel="$3" r
-  for r in "$(squad_vault_rroot "$v" "$SQUAD_VAULT_LEVEL")" "$(squad_vault_rroot "$v" "$n")" "$v"; do
+  for r in "$(lore_vault_rroot "$v" "$SQUAD_VAULT_LEVEL")" "$(lore_vault_rroot "$v" "$n")" "$v"; do
     [ -f "$r/$rel" ] && { printf '%s' "$r/$rel"; return 0; }
   done
   printf '%s' "$v/$rel"
@@ -323,7 +323,7 @@ arch_drift() {
 check_project() {
   local vault="$1" name="$2" ctx="$3" fix="$4"
   # Project files are read where a PR-mode vault holds them (#453): the session worktree.
-  local rr; rr="$(squad_vault_rroot "$vault" "$name")"
+  local rr; rr="$(lore_vault_rroot "$vault" "$name")"
   local proj="$rr/projects/$name" idx="$(vc_vault_file "$vault" "$name" INDEX.md)"
   local status="$proj/status.md" log="$proj/$STATE_NAME/session.log" today out="" r line
   today="$(now_ts)"; today="${today%% *}"
@@ -346,7 +346,7 @@ check_project() {
   # --fix first, so the findings below describe what is left.
   if [ "$fix" = 1 ]; then
     if [ -f "$status" ] && [ -n "$updated" ]; then
-      if squad_local_only "$vault" "$name"; then
+      if lore_local_only "$vault" "$name"; then
         r="$(index_set_local_row "$idx" "$name" "${updated%% *}" "$vault")"
       else
         r="$(index_set_row "$idx" "$name" "$([ "$paused" = 1 ] && echo paused || echo active)" "${updated%% *}")"
@@ -399,7 +399,7 @@ check_project() {
       END { printf "%d|%s\n", found, d }' "$idx")"
     local found="${line%%|*}" rdate="${line#*|}"
     if [ "$found" = 0 ]; then
-      [ -f "$status" ] && ! squad_local_only "$vault" "$name" && findings="${findings}INDEX_NO_ROW=$name${NL}"
+      [ -f "$status" ] && ! lore_local_only "$vault" "$name" && findings="${findings}INDEX_NO_ROW=$name${NL}"
     elif [ -n "$updated" ] && [[ "$rdate" < "${updated%% *}" ]]; then
       findings="${findings}INDEX_ROW_BEHIND=$rdate < ${updated%% *}${NL}"
     fi
@@ -453,7 +453,7 @@ check_vault() {
     while IFS= read -r n; do
       [ -n "$n" ] && out="${out}VAULT_PROJECT_NO_INDEX=$n${NL}"
     done <<EOF
-$(printf '%s' "$miss" | squad_shared_projects "$vault")
+$(printf '%s' "$miss" | lore_shared_projects "$vault")
 EOF
   fi
   if command -v jq >/dev/null 2>&1; then
@@ -506,12 +506,12 @@ check_local_leak() {
   # One git call for the whole list (a fork per project breaks the time budget).
   names="$(printf '%s\n' "$names" | sed '/^$/d' | sort -u)"
   [ -n "$names" ] || return 0
-  local shared; shared="$(printf '%s\n' "$names" | squad_shared_projects "$vault")"
+  local shared; shared="$(printf '%s\n' "$names" | lore_shared_projects "$vault")"
   local locals; locals="$(if [ -n "$shared" ]; then printf '%s\n' "$names" | grep -vxF "$shared"; else printf '%s\n' "$names"; fi)"
   [ -n "$locals" ] || return 0
   printf '%s\n' "$locals" | while IFS= read -r n; do
     [ -n "$n" ] || continue
-    pub="$(squad_public_name "$vault" "$n")"
+    pub="$(lore_public_name "$vault" "$n")"
     git -C "$vault" grep -I -l -i -F -e "$n" -- projects squad-stats INDEX.md 2>/dev/null \
       | while IFS= read -r f; do
           # A path that carries the name is printed with the public name instead.
@@ -583,11 +583,11 @@ main() {
     local k v sq=""
     while IFS='=' read -r k v; do
       case "$k" in VAULT_PATH) vault="$v" ;; DISPLAY_NAME) [ -z "$name" ] && name="$v" ;; SQUAD_DIR) sq="$v" ;; esac
-    done < <("$HERE/../core/hooks/path-resolve.sh" 2>/dev/null)
-    squad_dir_is_repo "$vault" "$name" "$sq" && ctx=repo
+    done < <("$HERE/path-resolve.sh" 2>/dev/null)
+    lore_dir_is_repo "$vault" "$name" "$sq" && ctx=repo
   fi
   [ -d "$vault" ] || die "vault-check.sh: no vault at $vault" 2
-  STATE_NAME="$(squad_state_name "$vault")"
+  STATE_NAME="$(lore_state_name "$vault")"
   if [ "$all" = 1 ]; then
     local d
     for d in "$vault"/projects/*/; do
@@ -612,7 +612,7 @@ main() {
     done <<< "$FIXED_FILES"
     # --all (no project name): the fixes span projects, so they are vault-level (#444).
     local who=(--vault-level); [ -n "$name" ] && who=(--project "$name")
-    [ "${#paths[@]}" -gt 0 ] && { bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $(now_ts)" --paths "${paths[@]}" >/dev/null || squad_commit_fail $?; }
+    [ "${#paths[@]}" -gt 0 ] && { bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $(now_ts)" --paths "${paths[@]}" >/dev/null || lore_commit_fail $?; }
   fi
   return 0
 }
