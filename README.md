@@ -254,11 +254,10 @@ agent-squad/
     modules/readiness/
       agents/       challenge.md (stateless stress-test of a proposal or draft) and
                     reader.md (stateless read-only judge of an issue as Cody receives it)
-      skills/ready/ /ready: assess an existing ticket, never writes to the tracker
       skills/forge/ Interactive brainstorming -> .squad/forge/output.yaml
       skills/archy/ Architecture analysis -> .squad/prd/current.md
       skills/challenge/ Slash-command wrapper delegating to the Challenge agent
-      hooks/        ready.sh (init, prepare, lint, write), squad-readiness.sh and
+      hooks/        ste.sh (STE lint), squad-readiness.sh and
                     chisel-config-validate.py (Validates chisel-config.json shape)
     hooks/
       path-resolve.sh Shared vault/project-root resolution. Required —

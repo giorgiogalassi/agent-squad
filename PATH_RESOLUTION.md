@@ -227,7 +227,7 @@ Resolution order: the repo config first, then the vault mapping.
    resolves exactly as without a config; `TRACKER_MODE` still comes from
    `chisel-config.json`, the config file never changes it.
 4. No repo config, no mapping, `SECOND_BRAIN_PATH` unset and no `$HOME/second-brain`:
-   exit 10, `run /ready --init`. The vault default is never invented. First-contact
+   exit 10, `run /lore start`. The vault default is never invented. First-contact
    callers (`lore map`, `lore need`) set `SQUAD_ALLOW_UNMAPPED=1` to skip this exit.
 
 `SQUAD_ALLOW_UNMAPPED` (any non-empty value) turns off only the exit 10 of case 4 above:

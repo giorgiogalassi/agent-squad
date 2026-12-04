@@ -86,8 +86,8 @@ if [ "$PRE" = 0 ]; then
   fi
 fi
 
-squad_resolve || fail20 not-configured "path resolution failed; run /ready --init"
-[ -n "${STATE_DIR:-}" ] || fail20 not-configured "no project resolved; run /ready --init"
+squad_resolve || fail20 not-configured "path resolution failed; run /lore start"
+[ -n "${STATE_DIR:-}" ] || fail20 not-configured "no project resolved; run /lore start"
 
 if [ "$HAVE_CONFIG" = 0 ] && [ -f "$SQUAD_DIR/config.json" ]; then CONFIG="$SQUAD_DIR/config.json"; fi
 TRACKER=github

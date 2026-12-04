@@ -84,7 +84,7 @@ OUT="$(cd "$P3" && env -u SECOND_BRAIN_PATH bash "$PR" 2>/dev/null)"; RC=$?
 check "no config, SECOND_BRAIN_PATH unset, no HOME vault: exit 10" 10 "$RC"
 check "no stdout on exit 10" "" "$OUT"
 ERR="$(cd "$P3" && env -u SECOND_BRAIN_PATH bash "$PR" 2>&1 >/dev/null)"
-case "$ERR" in *"run /ready --init"*) ok "init hint" ;; *) bad "init hint ($ERR)" ;; esac
+case "$ERR" in *"run /lore start"*) ok "init hint" ;; *) bad "init hint ($ERR)" ;; esac
 [ -e "$HOME/second-brain" ] && bad "HOME vault was created" || ok "never falls back to HOME/second-brain"
 OUT="$(cd "$P3" && env -u SECOND_BRAIN_PATH SQUAD_ALLOW_UNMAPPED=1 bash "$PR" 2>/dev/null)"; RC=$?
 check "first-contact callers (SQUAD_ALLOW_UNMAPPED) still resolve" 0 "$RC"

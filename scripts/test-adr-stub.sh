@@ -115,9 +115,9 @@ run --bogus; check "6 unknown flag exits 2" 2 "$RC"
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off HOME="$TMP/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null SECOND_BRAIN_PATH="$TMP/novault"
 mkdir -p "$HOME" "$TMP/proj"; git -C "$TMP/proj" init -q -b main
-R="$REPO_ROOT/claude/modules/readiness/hooks/ready.sh"
-(cd "$TMP/proj" && bash "$R" init >/dev/null 2>&1)
-CMD="$(grep -o 'bash \${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/ready.sh lint [^`]*' "$REPO_ROOT/claude/modules/readiness/skills/archy/SKILL.md" | head -n 1)"
+R="$REPO_ROOT/claude/modules/readiness/hooks/ste.sh"
+mkdir -p "$TMP/proj/.squad"; printf '{"schema_version":0,"memory":"repo","tracker":"github","apply":false,"glossary":"glossary.md"}\n' > "$TMP/proj/.squad/config.json"; : > "$TMP/proj/.squad/glossary.md"
+CMD="$(grep -o 'bash \${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/ste.sh lint [^`]*' "$REPO_ROOT/claude/modules/readiness/skills/archy/SKILL.md" | head -n 1)"
 [ -n "$CMD" ] && ok "7 SKILL.md documents a lint command" || bad "7 SKILL.md documents a lint command"
 CMD="${CMD//\$\{CLAUDE_PLUGIN_ROOT\}/$REPO_ROOT/claude}"; CMD="${CMD//<stub>/$A}"
 OUT="$(cd "$TMP/proj" && eval "$CMD" 2>"$TMP/err")"; RC=$?

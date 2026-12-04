@@ -1,3 +1,0 @@
-{"startAt":0,"maxResults":2,"total":3,"comments":[
- {"author":{"accountId":"acc-rep"},"created":"2026-12-01T10:00:00.000+0000","body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Reporter note."}]}]}},
- {"author":{"accountId":"acc-asg"},"created":"2026-12-01T11:00:00.000+0000","body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Assignee reply."}]}]}}]}
