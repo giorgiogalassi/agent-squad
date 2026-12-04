@@ -90,7 +90,7 @@ for pair in decide:lore-decide.sh check:vault-check.sh status-seed:lore-status-s
   run "$H/$scr" --bogus-flag; w_out="$OUT"; w_rc=$RC
   run "$LORE" "$verb" --bogus-flag
   check "$verb: same stdout and exit as $scr" "$w_rc:$w_out" "$RC:$OUT"
-  case "$verb" in pr) ;; *) check "$verb: usage error exits 2" 2 "$RC" ;; esac
+  check "$verb: usage error exits 2" 2 "$RC"
 done
 
 # usage, --help, unknown verb
