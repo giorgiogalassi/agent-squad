@@ -40,6 +40,10 @@ squad_lore_path() {
   printf '%s' "$SQUAD_PLUGIN_HOOKS_DIR/lore"
 }
 
+# squad_lore <verb> [args]: run the Lore shim through squad-lore (exit 20 with the fix message
+# when Lore is not installed). Returns the exit code; stdout passes through.
+squad_lore() { "$SQUAD_COMMON_DIR/squad-lore" "$@"; }
+
 # squad_fail <code> <reason>: one stderr line, then exit <code>.
 squad_fail() {
   local code="$1"; shift
