@@ -27,7 +27,7 @@ LORE_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lore_squad_path() {
   local d p
   for d in hooks core/hooks; do
-    p="$LORE_HOOKS_DIR/../../$d/$1" # lint:lore-isolation-ok #590
+    p="$LORE_HOOKS_DIR/../../$d/$1" # lint:lore-own-ok
     [ -f "$p" ] || continue
     printf '%s' "$(cd "$(dirname "$p")" && pwd)/$1"
     return 0
@@ -47,7 +47,7 @@ lore_squad_optional() {
 # lore_squad_has_skill <name>: 0 when the squad skill ships beside the plugin
 # (claude/skills/<name>), so a hint may name it (/seed). Allowlisted for `seed`.
 lore_squad_has_skill() {
-  [ -d "$LORE_HOOKS_DIR/../../skills/$1" ] # lint:lore-isolation-ok #590
+  [ -d "$LORE_HOOKS_DIR/../../skills/$1" ] # lint:lore-own-ok
 }
 
 # lore_fail <code> <reason>: one stderr line, then exit <code>.

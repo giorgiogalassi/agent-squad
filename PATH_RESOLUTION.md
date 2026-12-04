@@ -283,7 +283,7 @@ start`; `cody-checkpoint.sh` (a hook) notes it on stderr and exits 0.
 
 ## Local-only vault state (#455)
 
-Some files Lore writes are never committed. `squad_vault_excludes` (squad-common.sh,
+Some files Lore writes are never committed. `lore_vault_excludes` (lore-common.sh,
 the only list, `SQUAD_LOCAL_ONLY_PATTERNS`) idempotently adds them to `.git/info/exclude`;
 `lore event`/`fold`, SessionStart (before the start-HEAD record) and SessionEnd call it.
 That file lives in the common git dir, so one rule covers the vault checkout and every

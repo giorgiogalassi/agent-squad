@@ -95,6 +95,12 @@ bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/n" >/dev/null 2>&1 && 
 fixture "$TMP/o"
 printf 'bash claude/hooks/squad-route.sh gate\n' > "$TMP/o/scripts/seeded.sh" # lint:moved-path-ok
 c20 "$TMP/o" | grep -q 'scripts/seeded.sh' && ok "stale claude/hooks/<moved file> ref is reported" || bad "stale claude/hooks/<moved file> ref is reported"
+fixture "$TMP/o2"; mkdir -p "$TMP/o2/docs"
+printf 'bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "t: b"\n' > "$TMP/o2/docs/seeded.md" # lint:moved-path-ok
+c20 "$TMP/o2" | grep -q 'docs/seeded.md' && ok "stale \${CLAUDE_PLUGIN_ROOT}/hooks/<lore script> ref is reported" || bad "stale plugin-root Lore script ref is reported"
+fixture "$TMP/o3"; mkdir -p "$TMP/o3/docs"
+printf 'bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore start and hooks/batch-audit.sh\n' > "$TMP/o3/docs/seeded.md"
+c20 "$TMP/o3" | grep -q '\[FAIL\]' && bad "lore stub and batch-audit refs are not flagged" || ok "lore stub and batch-audit refs are not flagged"
 fixture "$TMP/p"
 printf 'old layout: claude/skills/forge/SKILL.md\n' > "$TMP/p/JOURNAL.md" # lint:moved-path-ok
 c20 "$TMP/p" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded" || ok "JOURNAL.md history is excluded"

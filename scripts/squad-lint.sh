@@ -799,12 +799,16 @@ check_module_agent_web_tools() {
 # longer has. JOURNAL.md and CHANGELOG* describe the old layout as history: excluded.
 # ---------------------------------------------------------------------
 check_no_moved_path_refs() {
-  local before="$VIOLATIONS" f hit line moved re
+  local before="$VIOLATIONS" f hit line moved lmoved re
   section "20. no live reference to a moved path"
   moved="$(for f in claude/core/hooks/*; do b="${f##*/}"; [ -e "claude/hooks/$b" ] || printf '%s|' "$b"; done)"
+  # #590: names Lore took into claude/lore/hooks that claude/hooks no longer has (the `lore` stub stays).
   moved="${moved%|}"
+  lmoved="$(for f in claude/lore/hooks/*; do b="${f##*/}"; [ -f "$f" ] && [ ! -e "claude/hooks/$b" ] && printf '%s|' "$b"; done)"
+  lmoved="${lmoved%|}"
   re='(^|[^[:alnum:]_.-])claude/(skills/(forge|archy|challenge|chisel)|agents/(reader|challenge)\.md)'
   [ -n "$moved" ] && re="$re|(^|[^[:alnum:]_.-])claude/hooks/($moved)([^[:alnum:]_.-]|\$)"
+  [ -n "$lmoved" ] && re="$re|(^|[^[:alnum:]_.-])(claude/hooks|\\\$\{?CLAUDE_PLUGIN_ROOT\}?/hooks|<plugin root>/hooks)/($lmoved)([^[:alnum:]_.-]|\$)"
   while IFS= read -r f; do
     case "$f" in scripts/squad-lint.sh|JOURNAL.md|CHANGELOG*|./JOURNAL.md|./CHANGELOG*) continue ;; esac
     hit="$(grep -nE "$re" "$f" 2>/dev/null | grep -vF 'lint:moved-path-ok')"
