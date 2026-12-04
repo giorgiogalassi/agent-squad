@@ -157,6 +157,19 @@ LORE="${LORE_BIN:-$HOME/.local/share/lore/bin/lore}"
 "$LORE" <verb> ...
 ```
 
+### `squad-lore` and `squad_lore`
+
+`claude/core/hooks/squad-lore <verb> [args]` (and the `squad_lore` function in
+`squad-common.sh`, which calls it) is the one way squad code calls Lore. It runs the shim at
+`${XDG_DATA_HOME:-$HOME/.local/share}/lore/bin/lore` with the arguments; stdout, stderr and the
+exit code pass through unchanged. Before running it, it reads the shim's `LORE_PLUGIN_DIR` line
+(quoted or bare). When the shim file is missing, or that directory has no executable
+`hooks/lore`, it exits 20 with one stderr line: `lore plugin not installed or not enabled:
+install or enable the lore plugin, then run /lore start`. This holds for every verb, `event`
+included, so a squad write is never dropped silently; third-party clients that call the shim
+directly keep the `event` no-op. `install_lore_shim` leaves a shim that has a line
+`LORE_OWNER=lore` untouched.
+
 ## Exception: `squad-stats.py report`
 
 A `gh` failure while reading PR outcomes does not exit 20: the report is
