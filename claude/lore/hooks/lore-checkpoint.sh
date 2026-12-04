@@ -442,7 +442,7 @@ if [ "$TOP" != "$ROOT" ]; then
     NCOMMITS="$(git rev-list --count "$START_HEAD..HEAD" 2>/dev/null)"
     if [ "${NCOMMITS:-0}" -gt 0 ] 2>/dev/null && [ "$BRANCH" != HEAD ]; then
       SUBJECTS="$(git log --reverse --format=%s "$START_HEAD..HEAD" 2>/dev/null | head -n 3 | paste -sd';' - | cut -c1-200)"
-      lore_squad_optional squad-progress.sh append --issue "$BRANCH" \
+      bash "$HOOK_DIR/lore-progress.sh" append --issue "$BRANCH" \
         --line "[$(date +%Y-%m-%d)] worktree session: $NCOMMITS commits. Notes: ${SUBJECTS:-none}" >/dev/null 2>&1
     fi
   fi
