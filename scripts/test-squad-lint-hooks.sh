@@ -99,5 +99,18 @@ fixture "$TMP/p"
 printf 'old layout: claude/skills/forge/SKILL.md\n' > "$TMP/p/JOURNAL.md" # lint:moved-path-ok
 c20 "$TMP/p" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded" || ok "JOURNAL.md history is excluded"
 
+# Check 21: no reference to the removed /ready skill (#587).
+c21() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 21/,/== summary/p'; }
+c21 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 21" || ok "pristine copy passes check 21"
+c21 "$TMP/a" | grep -q '\[ok\]' && ok "check 21 ran" || bad "check 21 ran"
+n=0
+for L in 'See claude/modules/readiness/skills/ready/SKILL.md' 'python3 hooks/ready-build.py' 'python3 hooks/measure-build.py'; do # lint:removed-ready-ok
+  n=$((n+1)); fixture "$TMP/r$n"; mkdir -p "$TMP/r$n/docs"; printf '%s\n' "$L" > "$TMP/r$n/docs/seeded.md"
+  c21 "$TMP/r$n" | grep -q 'docs/seeded.md' && ok "removed /ready ref '$L' is reported" || bad "removed /ready ref '$L' is reported"
+done
+bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/r1" >/dev/null 2>&1 && bad "removed /ready ref exits non-zero" || ok "removed /ready ref exits non-zero"
+fixture "$TMP/s"; printf 'skills/ready was removed (#587)\n' > "$TMP/s/JOURNAL.md" # lint:removed-ready-ok
+c21 "$TMP/s" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded from check 21" || ok "JOURNAL.md history is excluded from check 21"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

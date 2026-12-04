@@ -66,7 +66,7 @@
 #      `lint:claude-hooks-ok` on the same line.
 #  18. tracker reads only through verbs (ADR-0002, #538): no skill or agent file under
 #      claude/modules/*/skills or claude/modules/*/agents runs `gh`, `curl`, `wget`, a
-#      Jira CLI (`jira`, `acli`), or names an `mcp__` tool; read-ticket and the other
+#      Jira CLI (`jira`, `acli`), or names an `mcp__` tool; the
 #      core/hooks verbs are the only way to a tracker. Escape: `lint:tracker-ok` on the
 #      same line. Path-qualified calls count too (`/usr/bin/gh issue`, `./curl -s`,
 #      `~/bin/wget url`, `$(which gh)`, `command -v curl`), also when quoted or prefixed with a
@@ -84,6 +84,9 @@
 #      scripts/, docs/, .github/ and the root *.md. Excluded on purpose: JOURNAL.md and
 #      CHANGELOG* (history describing the old layout is not a live reference) and this
 #      script. Escape: `lint:moved-path-ok` on the same line (tests that seed a stale ref).
+#  21. no reference to the removed /ready skill (#587): no file spells skills/ready,
+#      ready-build.py or measure-build.py. Same scan and exclusions as check 20.
+#      Escape: `lint:removed-ready-ok` on the same line (tests that seed a stale ref).
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -757,7 +760,7 @@ check_tracker_verbs_only() {
   while IFS= read -r f; do
     hit="$(grep -nE "$TRACKER_CMD_RE|mcp__" "$f" 2>/dev/null | grep -vF 'lint:tracker-ok')"
     [ -n "$hit" ] && while IFS= read -r line; do
-      fail "$f:${line%%:*}: names a tracker CLI or MCP tool (gh, curl, wget, jira, acli, mcp__); read tickets through claude/core/hooks/read-ticket"
+      fail "$f:${line%%:*}: names a tracker CLI or MCP tool (gh, curl, wget, jira, acli, mcp__); tracker access goes only through the claude/core/hooks verbs"
     done <<EOF3
 $hit
 EOF3
@@ -810,6 +813,25 @@ EOF4
   [ "$VIOLATIONS" -eq "$before" ] && ok "no file references a moved path"
 }
 
+# ---------------------------------------------------------------------
+# Check 21: no reference to the removed /ready skill and its builders (#587).
+# ---------------------------------------------------------------------
+check_no_removed_ready_refs() {
+  local before="$VIOLATIONS" f hit line re
+  section "21. no reference to the removed /ready skill"
+  re='(^|[^[:alnum:]_.-])(skills/ready([^[:alnum:]_.-]|$)|ready-build\.py|measure-build\.py)'
+  while IFS= read -r f; do
+    case "$f" in scripts/squad-lint.sh|JOURNAL.md|CHANGELOG*|./JOURNAL.md|./CHANGELOG*) continue ;; esac
+    hit="$(grep -nE "$re" "$f" 2>/dev/null | grep -vF 'lint:removed-ready-ok')"
+    [ -n "$hit" ] && while IFS= read -r line; do
+      fail "$f:${line%%:*}: references the removed /ready skill (#587): skills/ready, ready-build.py or measure-build.py"
+    done <<EOF5
+$hit
+EOF5
+  done < <({ find claude scripts docs .github -type f 2>/dev/null; find . -maxdepth 1 -type f -name '*.md' 2>/dev/null | sed 's#^\./##'; } | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no file references the removed /ready skill"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -830,6 +852,7 @@ check_no_home_hooks
 check_tracker_verbs_only
 check_module_agent_web_tools
 check_no_moved_path_refs
+check_no_removed_ready_refs
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

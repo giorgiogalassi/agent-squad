@@ -20,7 +20,7 @@ fixture() {  # fixture <dir>
 }
 run() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1; }
 c18() { sed -n '/== 18\./,/== summary/p'; }
-SK=claude/modules/readiness/skills/ready/SKILL.md
+SK=claude/modules/readiness/skills/archy/SKILL.md
 AG=claude/modules/readiness/agents/reader.md
 
 fixture "$TMP/a"
@@ -59,7 +59,7 @@ for L in '/usr/bin/gh issue view 1' '/opt/homebrew/bin/gh issue view 1' 'X=$(whi
   n=$((n+1)); fixture "$TMP/p$n"; printf '\n%s\n' "$L" >> "$TMP/p$n/$SK"
   run "$TMP/p$n" | c18 | grep -q 'SKILL.md:.*names a tracker CLI' && ok "path-qualified '$L' is reported" || bad "path-qualified '$L' is reported"
 done
-fixture "$TMP/q"; printf '\nSee claude/core/hooks/trackers/github/read-ticket.sh and docs/gh-notes.md.\n' >> "$TMP/q/$SK"
+fixture "$TMP/q"; printf '\nSee claude/core/hooks/trackers/github/create-ticket.sh and docs/gh-notes.md.\n' >> "$TMP/q/$SK"
 run "$TMP/q" | c18 | grep -q '\[FAIL\]' && bad "plain paths in prose pass" || ok "plain paths in prose pass"
 
 # check 19: web tools in module agents need a lint:web-ok marker with a reason

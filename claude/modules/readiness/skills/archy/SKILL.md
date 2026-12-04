@@ -137,7 +137,7 @@ only: Forge's choices reach the ADRs through the PRD.
 1. Run `bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/adr-stub.sh --prd <SQUAD_DIR>/prd/current.md --out-dir <SQUAD_DIR>/adr`
    (write root as above). Read `STUBS` and one `STUB=<path>` per file. Exit 2 or 20: print the
    stderr reason, keep the PRD, and skip the rest of this section. `STUBS=0`: stop here.
-2. Run `bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/ready.sh lint --file <stub>` on each stub. It
+2. Run `bash ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/ste.sh lint --file <stub>` on each stub. It
    passes the project glossary when one exists. Exit 10 lists `FINDING=` lines. Exit 2 or 20: print the
    stderr reason, skip the rewrite for that stub, and never count the stub as clean.
 3. Rewrite only the failing sentences in that stub, once. Keep the meaning and the labelled text.

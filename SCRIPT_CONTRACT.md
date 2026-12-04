@@ -160,172 +160,19 @@ it, or when the file is missing, `GLOSSARY=none` and only `glossary-synonym` is
 off. The default banned list is `claude/core/hooks/ste-banned.txt`. The STE
 dictionary is not shipped.
 
-## The `read-ticket` verb
+## The `ste.sh` verb
 
-`claude/core/hooks/read-ticket <key> [--config <file>]` reads one ticket into an
-issue-shape file (ADR-0002: tracker reads are scripts). The config is `--config`,
-else `<SQUAD_DIR>/config.json`; without a file the `tracker` is `github`. It runs
-`claude/core/hooks/trackers/<tracker>/read-ticket.sh <key> <config-file|-> <out-file>`
-(`-` = no config file; `PROJECT_ROOT` is in the environment). A tracker script
-prints `KEY=value` lines (`REASON=` on failure) and exits 0, 10 (ticket not found)
-or 20 (credential or network failure); the dispatcher passes its stdout and exit
-code through. The tracker writes a temp file; the dispatcher validates it with
-`squad-validate.py --schema issue-shape` and moves it to
-`<STATE_DIR>/readiness/tickets/<key>.json`, overwritten on every read.
-
-- Stdout on success: `OUTCOME=read`, `TICKET_FILE=<path>`. It emits no `CHANGED`.
-- Exit 0 read; 2 usage, unsafe key or unknown tracker; 10 ticket not found
-  (`REASON=not-found`); 20 failure with `REASON=`: `not-configured` (path
-  resolution failed, the resolver's hint on stderr), `gh-failed`, `gh-missing`,
-  `no-repo`, `bad-config`, `invalid-shape`, `write-failed`, plus the tracker's own
-  reasons: those of the GitHub and Jira bullets below (Jira: `no-credentials`,
-  `bad-credential`, `no-site`, `bad-site`, `insecure-site`, `unauthorized`,
-  `forbidden`, `rate-limited`, `server-error`, `http-error`, `network`,
-  `bad-response`, `map-failed`).
-- GitHub tracker: `gh issue view <n> --repo <github.repo or origin> --json ...`
-  with gh's own login; not found = gh stderr contains `Could not resolve`. Links
-  (`parent`, `blocked_by`, `blocking`) and sub-issues come from `gh api`; a failed
-  lookup, or a failed sub-issues page 1, gives `[]` and no error. Sub-issues are read
-  page by page (100 per page, at most 50 pages) until an empty page; a later page
-  that fails exits 20 `sub-issues-failed`, and no empty page within 50 pages exits 20
-  `sub-issues-truncated` (no ticket file either way). The key must be an issue number (else exit 2); leading zeros
-  are dropped (`012` reads issue 12 and writes `12.json`). Reasons on exit 20:
-  `gh-missing`, `jq-missing`, `no-repo`, `write-failed`, `gh-failed`, `map-failed`, `sub-issues-failed`, `sub-issues-truncated`;
-  exit 10 gives `not-found`.
-- Jira tracker (`trackers/jira/read-ticket.sh`, `adf.py`): curl against REST API v3,
-  GET only, needs `curl`, `jq` and `python3`, site from `jira.site` (a bare host gets
-  `https://`; `http://` is refused with `insecure-site` before any request, unless the
-  host is `localhost` or `127.0.0.1`), custom fields from
-  `jira.custom_fields` (field id to name). The key must look like `PROJ-12` (else
-  exit 2). Credentials: `JIRA_EMAIL` and `JIRA_API_TOKEN`; if only the token is
-  missing, the macOS keychain item `squad-jira` for the account `JIRA_EMAIL` (the
-  email is always needed). An email or token with a line break exits 20
-  `bad-credential` before curl runs. The credential goes to curl on stdin, never on argv.
-  Reasons on exit 20: `no-credentials`, `bad-credential`, `no-site`, `bad-site`,
-  `insecure-site`, `unauthorized`
-  (401), `forbidden` (403), `rate-limited` (429 after one retry), `server-error`
-  (5xx), `http-error` (other 4xx), `network`, `bad-response`, `map-failed`,
-  `curl-missing`, `jq-missing`, `python3-missing`, `write-failed`. HTTP 404 exits 10
-  (`not-found`). A 429 waits `Retry-After` seconds (at most 30; not a number, such
-  as a date, waits 5) and retries once per HTTP request (the issue and each comment page
-  have their own retry). Comments come from
-  `GET .../issue/<key>/comment?startAt=<n>`, all pages. Mapping: `title` = summary,
-  `status` = status name, `fields.<name>` = the custom field as text (arrays joined
-  by `, `, objects by `value` or `name`, null gives `""`), `author_role` by account id
-  (reporter, assignee, else other), `links.type` = the outward name (outward link)
-  or the inward name (inward link), `source` = `jira` and `<site>/browse/<key>`.
-  ADF to text: blocks (paragraph, heading, codeBlock, other containers) are joined
-  by a blank line; `- ` and `1. `, `2. ` list items, nested lists indented by two
-  spaces; codeBlock fenced with three backticks and the language; hardBreak is a
-  newline; mention is its display text. `SQUAD_JIRA_SLEEP` replaces `sleep` (tests).
-  Tests: `scripts/test-read-ticket-jira.sh` with `scripts/curl-shim/`.
-- No credential value is ever written under `.squad/` or the vault.
-
-## The `ready.sh` verbs
-
-`claude/modules/readiness/hooks/ready.sh` holds the deterministic steps of the
-`/ready` skill (the skill orchestrates, ADR-0002: tracker reads only through
-verbs). It never writes to a tracker. Exit codes: 0 done, 2 usage, 10 ticket not
-found, project not configured or invalid result, 20 tool failure; failures print
-`REASON=`.
-
-- `init [--tracker github|jira] [--site <url>]`: project root from
-  `path-resolve.sh --project-root`; writes `<root>/.squad/config.json`
-  (`schema_version` 0, `memory` repo, `tracker`, `apply` false, `glossary`
-  `glossary.md`, `jira.site` when given) and an empty `glossary.md` (an existing one
-  stays). A config already present: exit 10 (`already-initialised`), nothing changed.
-  `--tracker jira` without `--site`, and `--site` without jira: exit 2.
-  Emits `CONFIG_FILE`, `GLOSSARY_FILE`, `OUTCOME=initialised`, `CHANGED=yes`.
-- `prepare <key>`: `read-ticket <key>` with `<SQUAD_DIR>/config.json` when it
-  exists. Path resolution failure: exit 10, `REASON=not-configured`, the hint
-  (`run /ready --init`) on stderr. Other `read-ticket` exits and `REASON=` lines pass
-  through (10 not found, 20 failure). Emits `TICKET_FILE`, `STATE_DIR`, `OUT_DIR`
-  (`<STATE_DIR>/readiness/<key>`), `GLOSSARY` (path or `none`), `WORK_DIR` (a temp
-  directory named `ready-work.*`), `OUTCOME=prepared`.
-- `lint --file <path>`: `ste-lint.py` with `--glossary` set to the `glossary` key of
-  `<SQUAD_DIR>/config.json` (relative to `SQUAD_DIR`; default `glossary.md`); the flag
-  is left out when the file is missing. Its stdout and exit code (0, 10, 2, 20) pass through.
-- `write <key> --reader <f> --clarifications <f> [--challenge <f>] [--work-dir <d>]`:
-  `squad-readiness.sh result`, then `patch` (one `append` op on `description`, the
-  clarifications wrapped in `<!-- squad:readiness -->` and `<!-- /squad:readiness -->`;
-  `[]` with no blocker and no guess), `ste_findings` (the lint of the clarifications,
-  then of the Reader text; `line` counts in the linted text), the
-  `readiness-result` validation, and only then `<OUT_DIR>/result.json` and `patch.md`
-  (`# Patch for <key>`, verdict, `op:` and `path:` lines, the section; `--challenge` adds
-  `## Challenge`, Challenge's own headings demoted one level, fenced code untouched).
-  `--work-dir` must be a `ready-work.*` directory itself (no `.` or `..` component, no sub-path, not a symlink, an existing directory), else exit 2 and nothing is removed. It is removed after a good run and
-  after a final failure: exit 20, or the second exit 10 for the same dir (the first exit
-  10 leaves a `.retry` mark in it and keeps it for the skill's one retry). Exit 10 with nothing written: no ticket file, no `## Issue <key>`
-  block, clarifications without `## Proposed clarifications` or a `- ` statement, invalid
-  result. Emits `VERDICT`, `BLOCKERS`, `GUESSES`, `INFERRED`, `STE_FINDINGS`,
-  `RESULT_FILE`, `PATCH_FILE`, `OUTCOME=written`, `CHANGED=yes`.
-- `measure-prepare <key>`: needs `<STATE_DIR>/readiness/<key>/result.json` and the ticket
-  file `<STATE_DIR>/readiness/tickets/<key>.json`, else exit 10 (`REASON=no-result` or
-  `no-ticket`, hint `run /ready <key> first`). Builds the patched ticket in a fresh
-  `ready-work.*` directory with `patch-apply.py` (its exit 10 and 20 pass through). Emits
-  `RAW_FILE`, `PATCHED_FILE`, `RESULT_FILE`, `WORK_DIR`, `OUTCOME=prepared`.
-- `measure-write <key> --raw <f> x3 --patched <f> x3 [--date YYYY-MM-DD] [--work-dir <d>]`:
-  counts each Reader reply with `squad-readiness.sh result` and writes
-  `<STATE_DIR>/readiness/measure-<key>-<YYYYMMDD>.json` (same day: overwritten):
-  `schema_version` 0, `ticket_key`, `date`, `runs` {`raw`, `patched`: [{`guesses`,
-  `blockers`, `inferred`}]}, `median` and `range` as `<variant>.<guesses|blockers|total>`
-  (`total` = guesses + blockers; range `[min, max]`). Emits `RAW_MEDIAN_TOTAL`,
-  `PATCHED_MEDIAN_TOTAL`, `MEASURE_FILE`, `OUTCOME=written`, `CHANGED=yes`. Exit 10: no
-  `result.json`, no ticket file, or a reply without `## Issue <key>` (nothing written);
-  20 unreadable file; 2 usage (not 3 + 3 files, bad key or date).
-  `--work-dir` follows the same rule as in `write` (exit 2 otherwise) and is removed after a good run and after a final failure
-  (exit 20, or the second exit 10), as in `write`. A result with `patch: []` is valid input:
-  the patched ticket equals the raw one and the record is written.
-- Tests: `scripts/test-ready.sh` (gh shim, repo mode), `scripts/test-ready-measure.sh`. Lint check 18 keeps module skills
-  and agents off tracker CLIs and MCP tools, including quoted and variable-prefixed paths
-  (`"$HOME/bin/gh" issue`); check 19 needs a `lint:web-ok` reason with a letter or digit:
-  `scripts/test-squad-lint-tracker.sh`.
-
-## The `apply-readiness` verb
-
-`claude/core/hooks/apply-readiness --result <result.json> [--dry-run] [--config <file>]`
-applies the `patch` of a readiness result to the ticket (#539). It is opt-in and
-guards on facts, then writes, then reads back (ADR-0002). The first failing guard
-stops the run with nothing written. The key is `ticket_key` from the result.
-
-- Guards, in order: the result passes the `readiness-result` schema (exit 10
-  `invalid-result`; unreadable exit 20); `apply` is on (exit 10 `apply-off`: the config's `apply` key when
-  present, else false in repo mode and true in vault mode, with or without a config
-  file; the config is `--config`, else `<SQUAD_DIR>/config.json`); the mode is connected (exit 10
-  `not-connected`); `trackers/<tracker>/update-ticket.sh` exists (exit 10
-  `no-write-verb`; Jira has none in this cut); `read-ticket` re-reads the ticket
-  (its exit 10 and 20 pass through with their `REASON=`); the ticket hash equals
-  `snapshot_sha256` (exit 10 `stale`). An illegal patch exits 10 with the
-  `patch-apply.py` `REASON=` and `OP=<index>`.
-- `--dry-run` runs every guard, then prints `OPS=<n>` and one `OP=<op>|<path>` per
-  op, `OUTCOME=dry-run`, `CHANGED=no`. It writes nothing.
-- Write: `trackers/<tracker>/update-ticket.sh <key> <patched-file>` (exit 0 written,
-  20 write failure with `REASON=`), then `squad-labels.sh blocked|unblocked --issue
-  <key>` from the verdict. Labels are written only here. The tracker call carries
-  every op at once: a failed write prints `APPLIED_OPS=0`, `FAILED_OP=0` and exits 20;
-  a failed label call prints `REASON=label-failed`, `APPLIED_OPS=<n>` and exits 20.
-  The GitHub tracker sets title and body with `gh issue edit` through `squad_gh_write`
-  and refuses a patch with custom `fields` (`fields-unsupported`).
-- Read-back: `read-ticket` again; `title`, `description` and each `fields.<name>` the
-  patch touched must equal the patched ticket (exact string equality). `READBACK=ok`,
-  else `READBACK=mismatch` and exit 20.
-- Stdout: `KEY`, `OUTCOME=applied|dry-run|refused`, `CHANGED=yes|no`, plus the lines
-  above. Exit 0 done, 2 usage, 10 refused, 20 failure.
-- Re-apply: applying changes the ticket, so a second apply of the same result exits 10
-  `stale`. Run `/ready` again; its new patch replaces the marked section.
-
-`claude/core/hooks/patch-apply.py --ticket <file> --patch <result file> --out <file>`
-applies the ops in order to an issue-shape JSON. Legal paths: `description`, `title`,
-`fields.<name>` (never `labels`). `set` replaces a value; `append` (on `description`
-only) replaces the section between `<!-- squad:readiness -->` and
-`<!-- /squad:readiness -->` when one exists, else appends it after a blank line;
-`add_item` (on `fields.<name>` only) appends a line and creates a missing field.
-Stdout `OUTCOME=applied`, `OPS=<n>`. Exit 0 applied; 2 usage; 10 illegal patch (unknown
-`op`, a path outside the list, or an op not legal on its path: `REASON=illegal-op` or
-`illegal-path`, `OP=<index>`), nothing written; 20 unreadable input or unwritable `--out`.
-
-Tests: `scripts/test-apply-readiness.sh`, `scripts/test-patch-apply.sh`. The gh shim
-accepts `issue edit` only with `GH_SHIM_WRITES=1` and a fixture dir (see its header).
+`claude/modules/readiness/hooks/ste.sh lint --file <path>` runs `ste-lint.py` on
+`<path>` with `--glossary` set to the `glossary` key of `<SQUAD_DIR>/config.json`
+(relative to `SQUAD_DIR`; default `glossary.md`); the flag is left out when the
+file is missing. Its stdout and exit code (0 clean, 10 findings, 2 usage, 20
+failure) pass through. A project that does not resolve: exit 10,
+`REASON=not-configured`, the hint on stderr. It writes nothing and never reaches
+a tracker. Archy calls it for ADR stubs. It replaces `ready.sh lint` (#587).
+Tests: `scripts/test-ste-sh.sh`. Lint check 18 keeps module skills and agents off
+tracker CLIs and MCP tools, including quoted and variable-prefixed paths
+(`"$HOME/bin/gh" issue`); check 19 needs a `lint:web-ok` reason with a letter or digit:
+`scripts/test-squad-lint-tracker.sh`.
 
 ## The `create-ticket` verb
 
@@ -341,7 +188,7 @@ topological order; Chisel itself runs no tracker CLI. The tracker comes from the
   `<draft dir>/<draft basename without .json>.readiness.json`.
 - Guards, in order, the first failing one stops the run with nothing created: the draft key is
   already in `created.json` (`OUTCOME=exists`, exit 0, no call, nothing resolved); `apply` is on
-  (exit 10 `apply-off`, same rule as `apply-readiness`); the mode is connected (exit 10
+  (exit 10 `apply-off`); the mode is connected (exit 10
   `not-connected`); the tracker has a create verb (exit 10 `no-create-verb`; Jira has none in this
   cut); `meta.parent` and each `meta.blocked_by` draft key is in `created.json` (exit 10
   `dependency-not-created`).

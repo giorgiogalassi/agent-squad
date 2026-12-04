@@ -227,8 +227,19 @@ Resolution order: the repo config first, then the vault mapping.
    resolves exactly as without a config; `TRACKER_MODE` still comes from
    `chisel-config.json`, the config file never changes it.
 4. No repo config, no mapping, `SECOND_BRAIN_PATH` unset and no `$HOME/second-brain`:
-   exit 10, `run /ready --init`. The vault default is never invented. First-contact
+   exit 10, naming both options: `run /lore start` (vault) or create `.squad/config.json`
+   by hand (repo mode, see the minimal file below). The vault default is never invented. First-contact
    callers (`lore map`, `lore need`) set `SQUAD_ALLOW_UNMAPPED=1` to skip this exit.
+
+No command writes the repo config since `/ready --init` was removed (#587). Create it by
+hand at `<PROJECT_ROOT>/.squad/config.json`. The minimal file is:
+
+```json
+{"schema_version": 0, "memory": "repo"}
+```
+
+Add `tracker`, `apply`, `glossary` or the other keys above only when needed. An empty
+`<PROJECT_ROOT>/.squad/glossary.md` is optional; without it the STE lint skips glossary checks.
 
 `SQUAD_ALLOW_UNMAPPED` (any non-empty value) turns off only the exit 10 of case 4 above:
 `path-resolve.sh` then resolves an unmapped repo against the default vault instead of
