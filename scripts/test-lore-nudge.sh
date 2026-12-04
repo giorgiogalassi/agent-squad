@@ -17,8 +17,7 @@ command -v jq >/dev/null 2>&1 || { echo "skip - jq missing"; exit 0; }
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/lore/hooks/lore-nudge.sh "$TMPROOT/hooks/"
-cp "$REPO_ROOT"/claude/lore/hooks/path-resolve.sh "$TMPROOT/hooks/../core/hooks"
+mkdir -p "$TMPROOT/lore/hooks"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 HOOK="$TMPROOT/lore/hooks/lore-nudge.sh"
 CALLS="$TMPROOT/claude-calls"
 cat > "$TMPROOT/fakebin/claude" <<EOF2

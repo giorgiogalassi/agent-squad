@@ -18,8 +18,8 @@ export SQUAD_INCIDENTS=off
 
 HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS"
 mkdir -p "$HOOKS/" "$HOOKS/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{vault-check.sh,decisions-lint.sh,squad-stats.py,lore} "$HOOKS/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,path-resolve.sh,squad_pylib.py,lore-core} "$HOOKS/../core/hooks"
+cp "$REPO_ROOT"/claude/hooks/{squad-stats.py,lore} "$HOOKS/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,path-resolve.sh,squad_pylib.py,lore-core} "$HOOKS/../core/hooks"; mkdir -p "$HOOKS/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$HOOKS/../lore/hooks/"
 . "$HOOKS/../core/hooks/squad-common.sh"
 
 V="$TMPROOT/vault"; mkdir -p "$V/projects/zzcorp" "$V/projects/open-app" "$V/squad-stats"

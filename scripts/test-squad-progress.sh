@@ -19,13 +19,14 @@ mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-cat > "$TMPROOT/core/hooks/path-resolve.sh" <<'EOP'
+cat > "$TMPROOT/lore/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 EOP
+cp "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
 
 mkvault() {  # mkvault <name> [config-json]
   git init -q --bare -b main "$TMPROOT/$1-origin.git"
@@ -273,7 +274,7 @@ check "off main direct: nothing written" "" "$(git -C "$V" status --porcelain)"
 # Local-only vaults (no origin) are out of scope here by design (#427).
 # The fixture must reach the writers: every sourced helper copied, path-resolve.sh executable.
 :
-chmod +x "$TMPROOT/core/hooks/path-resolve.sh"
+chmod +x "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
 mkdir -p "$TMPROOT/cpbin"; printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$TMPROOT/cpbin/claude"; chmod +x "$TMPROOT/cpbin/claude"
 for MODE502 in pr direct; do
   mkvault c-$MODE502 "{\"vault_main\": \"$MODE502\"}"; V="$TMPROOT/c-$MODE502"
