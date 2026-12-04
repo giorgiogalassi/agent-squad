@@ -309,6 +309,11 @@ squad_vault_offdefault() {
   [ "$cur" != "$def" ]
 }
 
+# squad_vault_mode_word <vault>: "PR mode" or "direct mode", from the mode actually detected.
+squad_vault_mode_word() {
+  if squad_vault_pr_mode_any "$1"; then printf 'PR mode'; else printf 'direct mode'; fi
+}
+
 # squad_vault_pr_mode_any <vault>: like squad_vault_pr_mode, but valid on any
 # checkout branch (#422): the config key works regardless of the branch, and a
 # detected pre-push hook is evaluated against the default branch, not the current one.
@@ -630,7 +635,7 @@ squad_vault_commit() {
           [ -n "$wt" ] && [ -n "$(git -C "$wt" status --porcelain -- "$p" 2>/dev/null)" ] && wtw=1
         done < <(squad_vault_wt_existing "$v" "$proj" 2>/dev/null)
         if [ "$wtw" = 0 ]; then
-          echo "squad: vault checkout is on ${cur:-a detached HEAD}, not $bref; $p not committed, checkout left untouched" >&2
+          echo "squad: vault checkout is on ${cur:-a detached HEAD}, not $bref (PR mode); $p not committed, checkout left untouched" >&2
           return 10
         fi
       done
