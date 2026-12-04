@@ -101,7 +101,7 @@ lock_release() {
 }
 
 cmd_commit() {
-  local vault="" proj="" msg="" p gitdir vlevel=0
+  local vault="" proj="" msg="" p gitdir vlevel=0 _cd
   local paths=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -128,6 +128,16 @@ cmd_commit() {
   # belong to no project are committed with --vault-level, on lore/_vault-<date>.
   [ "$vlevel" = 1 ] && proj="$SQUAD_VAULT_LEVEL"
   [ -n "$proj" ] || squad_fail 10 "no project for this commit; pass --project <name> or --vault-level for vault-level files"
+  # A session worktree of the vault (what `lore root` prints) passed as --vault resolves to
+  # the main checkout, so --vault "$ROOT" round-trips (#586). Only a lore/<project>-*
+  # branch counts; any other linked worktree is committed in as before.
+  if [ -n "$proj" ] && [ "$(git -C "$vault" rev-parse --git-dir 2>/dev/null)" != "$(git -C "$vault" rev-parse --git-common-dir 2>/dev/null)" ]; then
+    case "$(git -C "$vault" symbolic-ref -q --short HEAD 2>/dev/null)" in
+      lore/"$(squad_public_name "$vault" "$proj" | tr -c 'A-Za-z0-9._-' '-')"-*|lore/"$proj"-*)
+        _cd="$(squad_git_common_dir "$vault")"
+        [ -n "$_cd" ] && [ "${_cd##*/}" = .git ] && vault="${_cd%/*}" ;;
+    esac
+  fi
   [ -n "$msg" ] || msg="[lore] $(squad_public_name "$vault" "$proj") update $(date '+%Y-%m-%d %H:%M')"
   # The common git dir, so every linked worktree of the vault shares one lock.
   gitdir="$(squad_git_common_dir "$vault")" || gitdir=""
@@ -136,7 +146,7 @@ cmd_commit() {
   lock_acquire "$LOCK" "${LORE_LOCK_WAIT:-60}" || squad_fail 20 "vault lock busy: $LOCK"
   trap lock_release EXIT
   commit_locked "$vault" "$proj" "$msg" "${paths[@]}" || {
-    [ "$?" = 10 ] && squad_fail 10 "vault checkout is not on its default branch and the vault is in direct mode; nothing committed (see stderr above)"
+    [ "$?" = 10 ] && squad_fail 10 "vault checkout is not on its default branch ($(squad_vault_mode_word "$vault")); nothing committed (see stderr above)"
     squad_fail 20 "vault commit failed; change left uncommitted"
   }
   squad_emit OUTCOME "$COMMIT_OUTCOME"; squad_emit CHANGED "$([ "$COMMIT_OUTCOME" = applied ] && echo yes || echo no)"
@@ -216,7 +226,7 @@ cmd_root() {
     trap lock_release EXIT
   fi
   root="$(squad_vault_wroot "$vault" "$proj")"; rc=$?
-  [ "$rc" = 10 ] && squad_fail 10 "no write root: vault checkout is not on its default branch and the vault is in direct mode, or no project"
+  [ "$rc" = 10 ] && squad_fail 10 "no write root: vault checkout is not on its default branch ($(squad_vault_mode_word "$vault")), or no project"
   [ "$rc" = 0 ] && [ -n "$root" ] || squad_fail 20 "vault worktree failed"
   name="projects/$proj"
   [ -n "$sq" ] || sq="$root/$name/.squad"

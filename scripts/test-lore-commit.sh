@@ -238,5 +238,31 @@ bash "$LORE" commit --vault "$V" --project p --message "[lore] on trunk" --paths
 check "trunk default: exit 0" 0 "$rc"
 check "trunk default: commit on trunk" "[lore] on trunk" "$(git -C "$V" log -1 --format=%s trunk)"
 
+# session worktree passed as --vault (#586): resolves to the main checkout
+V="$TMP/s1"; mkvault_pr "$V" main-tmp; git -C "$V" switch -q main
+wt="$(. "$REPO_ROOT/claude/core/hooks/squad-common.sh"; squad_vault_wroot "$V" p)"
+echo "sess" >> "$wt/projects/p/progress.txt"
+out="$(bash "$LORE" commit --vault "$wt" --project p --message "[lore] via wt" --paths projects/p/progress.txt 2>&1)"; rc=$?
+check "session worktree as --vault: exit 0" 0 "$rc"
+has "session worktree as --vault: applied" "OUTCOME=applied" "$out"
+check "session worktree as --vault: commit on session branch" "[lore] via wt" "$(git -C "$V" log -1 --format=%s "lore/p-$D")"
+V="$TMP/s2"; mkvault_pr "$V" main-tmp; git -C "$V" switch -q main
+wt="$(. "$REPO_ROOT/claude/core/hooks/squad-common.sh"; squad_vault_wroot "$V" p)"
+echo "sess" >> "$wt/projects/p/progress.txt"
+out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] no vault" --paths projects/p/progress.txt 2>&1)"
+has "main checkout as --vault: applied (regression)" "OUTCOME=applied" "$out"
+check "main checkout as --vault: commit on session branch" "[lore] no vault" "$(git -C "$V" log -1 --format=%s "lore/p-$D")"
+# refusal messages name the real mode
+V="$TMP/s3"; mkvault_pr "$V" lore/other-2026-11-03
+echo w >> "$V/projects/p/progress.txt"
+bash "$LORE" commit --vault "$V" --project p --paths projects/p/progress.txt >/dev/null 2>"$TMP/err.pr"
+has "PR mode refusal names PR mode" "PR mode" "$(cat "$TMP/err.pr")"
+case "$(cat "$TMP/err.pr")" in *"direct mode"*) bad "PR mode refusal has no direct mode text" ;; *) ok "PR mode refusal has no direct mode text" ;; esac
+V="$TMP/s4"; mkvault "$V"; git -C "$V" branch -M main
+printf '{"vault_main": "direct"}\n' > "$V/lore-config.json"; git -C "$V" add -A; git -C "$V" commit -qm cfg
+git -C "$V" switch -qc feature/x; echo x > "$V/projects/p/a.md"
+bash "$LORE" commit --vault "$V" --project p --paths projects/p/a.md >/dev/null 2>"$TMP/err.d"
+has "direct mode refusal names direct mode" "direct mode" "$(cat "$TMP/err.d")"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
