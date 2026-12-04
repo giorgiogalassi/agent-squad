@@ -112,6 +112,24 @@ verbs (`summary`, `resolve`) follow the contract above.
   resolution as `map`; writes nothing and creates no worktree. Emits `NAME`, `ROOT`. Exit 0 mapped,
   2 usage or the folder does not exist, 10 not mapped (`NEED=map`; run `/lore start`), 20 resolution failure.
 - `version`: emits `VERSION=<plugin version>` (`unknown` when not found), exit 0.
+- `resolve`: prints the `path-resolve.sh` lines unchanged (`VAULT_PATH`, `PROJECT_ROOT`,
+  `DISPLAY_NAME`, `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`). Takes no flags (exit 2 on any argument).
+- `progress append --issue <ID> --line <text>`, `progress log --source <name> --line <text>`,
+  `progress where --file progress|log`: the progress.txt and session.log writes
+  (`claude/lore/hooks/lore-progress.sh`). Emits `OUTCOME=applied|unchanged` and `CHANGED=yes|no`
+  (`where`: `FILE=<path>`). Exit 0 ok, 2 usage (no sub-verb, unknown sub-verb, `where --file` other
+  than `progress|log`), 10 no project mapped or the vault is off its default branch in direct mode,
+  20 resolution or I/O failure. The `run-*` verbs stay in `squad-progress.sh` until D5;
+  `squad-progress.sh append|log|where --file progress|log` forwards here until #595 deletes it.
+- `checkpoint --note <line>`: records one checkpoint event, the same as `lore-checkpoint.sh --note`
+  (folded into `status.md` later). Exit 2 without `--note <line>`.
+- `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
+  `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
+  through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
+
+These verbs are the only squad-to-Lore interface: squad code calls `lore <verb>` (through the
+shim), never a file under `claude/lore/hooks/` by path. `lore --help` and an unknown verb (exit 2)
+print the usage line listing them.
 
 ### The shim and the client calling convention
 
