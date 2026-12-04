@@ -9,6 +9,12 @@
 #   lore project [--root <dir>]
 #   lore map [--root <dir>] [--name <n>] [--local] [--create-vault] [--adopt]
 #   lore version
+#   lore resolve                                 path-resolve.sh lines (no flags)
+#   lore progress append|log|where ...           lore-progress.sh
+#   lore checkpoint --note <line>                lore-checkpoint.sh --note
+#   lore decide|check|status-seed|journal-pointer|pr ...   lore-decide.sh, vault-check.sh,
+#                                                lore-status-seed.sh, lore-journal-pointer.sh,
+#                                                vault-pr.sh (arguments passed through verbatim)
 #
 # `root` (#443) is the one owner of "where a vault writer puts its files". PR-mode
 # vault: it creates the project's session worktree on first use (lore_vault_wt) and
@@ -650,6 +656,19 @@ cmd_version() {
   lore_emit VERSION "${v:-unknown}"
 }
 
+# resolve: print the path-resolve.sh lines unchanged. Takes no flags.
+cmd_resolve() {
+  [ $# -eq 0 ] || lore_fail 2 "usage: lore resolve"
+  exec bash "$HOOK_DIR/path-resolve.sh"
+}
+
+# checkpoint --note <line>: the only public form of lore-checkpoint.sh (a hook otherwise).
+cmd_checkpoint() {
+  [ "${1:-}" = --note ] && [ $# -ge 2 ] || lore_fail 2 "usage: lore checkpoint --note <line>"
+  exec bash "$HOOK_DIR/lore-checkpoint.sh" "$@"
+}
+
+LORE_USAGE="usage: lore <commit|root|event|fold|push|map|project|version|resolve|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
 VERB="${1:-}"; [ $# -gt 0 ] && shift
 case "$VERB" in
   commit|root) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
@@ -659,5 +678,14 @@ case "$VERB" in
   map)     cmd_map "$@" ;;
   project) cmd_project "$@" ;;
   version) cmd_version ;;
-  *) lore_fail 2 "usage: lore <commit|root|event|fold|push|map|version> ..." ;;
+  resolve) cmd_resolve "$@" ;;
+  progress) exec bash "$HOOK_DIR/lore-progress.sh" "$@" ;;
+  checkpoint) cmd_checkpoint "$@" ;;
+  decide)  exec bash "$HOOK_DIR/lore-decide.sh" "$@" ;;
+  check)   exec bash "$HOOK_DIR/vault-check.sh" "$@" ;;
+  status-seed) exec bash "$HOOK_DIR/lore-status-seed.sh" "$@" ;;
+  journal-pointer) exec bash "$HOOK_DIR/lore-journal-pointer.sh" "$@" ;;
+  pr)      exec bash "$HOOK_DIR/vault-pr.sh" "$@" ;;
+  --help|-h|help) echo "$LORE_USAGE"; exit 0 ;;
+  *) lore_fail 2 "$LORE_USAGE" ;;
 esac

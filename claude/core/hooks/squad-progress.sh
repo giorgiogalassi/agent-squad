@@ -24,6 +24,16 @@
 # Emits: OUTCOME=applied|unchanged, CHANGED=yes|no (where: FILE=<path>).
 # Exit: 0 ok, 2 usage, 10 precondition (no ralph-run.md / row / column), 20 resolve or I/O failure.
 
+# #591 step-1 stub (deleted in #595): append, log and where --file progress|log are owned by
+# lore-progress.sh (`lore progress`); run-* verbs and where --file run|env stay here until D5.
+_SP_LORE="$(dirname "${BASH_SOURCE[0]}")/../../lore/hooks/lore-progress.sh"
+if [ -f "$_SP_LORE" ]; then
+  case "${1:-}" in
+    append|log) exec bash "$_SP_LORE" "$@" ;;
+    where) case " $* " in *" --file progress "*|*" --file log "*) exec bash "$_SP_LORE" "$@" ;; esac ;;
+  esac
+fi
+
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
 
 VERB="${1:-}"
