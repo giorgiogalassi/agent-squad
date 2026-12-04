@@ -87,6 +87,10 @@
 #  21. no reference to the removed /ready skill (#587): no file spells skills/ready,
 #      ready-build.py or measure-build.py. Same scan and exclusions as check 20.
 #      Escape: `lint:removed-ready-ok` on the same line (tests that seed a stale ref).
+#  22. Lore is its own library (#590): no file under claude/lore/ sources or runs a file
+#      outside claude/lore/ (a `source`/`.` or `bash` whose target names core/hooks, ../../ or a
+#      squad-*.sh / worktree.sh script). Allowed: the `lore_squad_optional` calls (they do
+#      nothing when the squad script is absent). Escape: `lint:lore-own-ok` on the same line.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -832,6 +836,25 @@ EOF5
   [ "$VIOLATIONS" -eq "$before" ] && ok "no file references the removed /ready skill"
 }
 
+# ---------------------------------------------------------------------
+# Check 22: claude/lore/ sources or runs nothing outside claude/lore/ (#590).
+# ---------------------------------------------------------------------
+check_lore_own_library() {
+  local before="$VIOLATIONS" f hit re line
+  section "22. Lore does not depend on squad files"
+  re='(^|[;&|(`[:space:]])(source|\.|bash|sh|exec)[[:space:]]+[^#]*(core/hooks|\.\./\.\./|squad-[a-z-]+\.sh|worktree\.sh)'
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    hit="$(grep -nE "$re" "$f" 2>/dev/null | grep -v 'lore_squad_optional' | grep -vF 'lint:lore-own-ok' | grep -vE '^[0-9]+:[[:space:]]*#')"
+    [ -n "$hit" ] && while IFS= read -r line; do
+      fail "$f:${line%%:*}: Lore file sources or runs a file outside claude/lore/ (#590)"
+    done <<EOF6
+$hit
+EOF6
+  done < <(find claude/lore -type f 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no claude/lore file depends on a file outside claude/lore"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -853,6 +876,7 @@ check_tracker_verbs_only
 check_module_agent_web_tools
 check_no_moved_path_refs
 check_no_removed_ready_refs
+check_lore_own_library
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

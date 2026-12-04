@@ -82,7 +82,7 @@ when explicitly requested or named by a context ref.
 1. Run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore map [--name "<name>"] [--local] [--create-vault]`
    (add `--root "<cwd_path>"` outside the project; `cwd_path` = `$SQUAD_PROJECT_ROOT`,
    or, if unset or empty, `PROJECT_ROOT` from
-   `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`; never `git rev-parse
+   `bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/path-resolve.sh`; never `git rev-parse
    --show-toplevel`, see PATH_RESOLUTION.md). It resolves the vault, refuses the
    vault itself, derives the candidate name, creates `projects/<name>/` and
    records the mapping through `lore-map.sh set` and `lore commit`; it never
