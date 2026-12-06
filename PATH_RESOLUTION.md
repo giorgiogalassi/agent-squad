@@ -96,7 +96,7 @@ not attempt to resolve.
 
 ## The script
 
-`claude/core/hooks/path-resolve.sh` implements the algorithm above plus the
+`claude/lore/hooks/path-resolve.sh` (Lore's; squad files call it as `squad-lore resolve`) implements the algorithm above plus the
 `lore-config.json` lookup, and prints six lines to stdout:
 
 ```
@@ -202,7 +202,7 @@ Every skill and agent now carries one fallback line instead of a
 protocol block: use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`,
 `$SQUAD_DISPLAY_NAME`, `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE` (exported by
 `squad-env.sh`); if `$SQUAD_PROJECT_ROOT` is unset (headless `claude -p`,
-evals), run `${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and read its
+evals), run `${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore resolve` and read its
 `KEY=value` lines (`VAULT_PATH`, `PROJECT_ROOT`, `DISPLAY_NAME`,
 `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`; parse by key, not position). `squad-lint.sh`
 forbids the full block and requires the fallback.
@@ -257,9 +257,9 @@ the SessionStart orientation includes the last 40 lines of that `JOURNAL.md`.
 ## Installing the script
 
 `path-resolve.sh` is a required dependency, not an optional hook: every
-skill's fallback and the env hook call it. It ships in the plugin's `hooks/` directory
-next to `lore-orient.sh` (which also calls it, with a defensive inline
-fallback if it is somehow missing), so installing the plugin installs it.
+skill's fallback and the env hook reach it through `squad-lore resolve`. It ships with
+Lore (`claude/lore/hooks/`, next to `lore-orient.sh`, which also calls it), so
+installing the Lore plugin installs it; without Lore, `squad-lore` exits 20.
 See `README.md`'s Installation section.
 
 ## Files carrying this fix
@@ -277,7 +277,7 @@ Grep for `path-resolve.sh` to verify:
 When there is no project (no git root and no config mapping the directory),
 `path-resolve.sh` emits `PROJECT_ROOT=`, `DISPLAY_NAME=`, `SQUAD_DIR=` and
 `STATE_DIR=` empty and stays silent about `chisel-config.json`; it never builds
-a path with an empty `projects//` segment. Writers (`squad-progress.sh`,
+a path with an empty `projects//` segment. Writers (`squad-lore progress`, `squad-run.sh`,
 `lore event`) exit 10 with `no project mapped for <root>; run /seed or /lore
 start`; `cody-checkpoint.sh` (a hook) notes it on stderr and exits 0.
 

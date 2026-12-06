@@ -5,21 +5,23 @@ loading another skill's text into context has no return-value semantics
 and is a soft, easily-skipped dependency, which is exactly what got
 removed in Iteration 19. Path resolution is the one deliberate exception,
 and it resolves the tension by being a *script*, not a shared skill or
-doc: the SessionStart hook `core/hooks/squad-env.sh` runs the plugin's
-`core/hooks/path-resolve.sh` once and exports five values to `$CLAUDE_ENV_FILE`
+doc: the SessionStart hook `core/hooks/squad-env.sh` runs
+`squad-lore resolve` once and exports five values to `$CLAUDE_ENV_FILE`
 (`SQUAD_VAULT_PATH`/`SQUAD_PROJECT_ROOT`/`SQUAD_DISPLAY_NAME`/`SQUAD_DIR`/`SQUAD_TRACKER_MODE`;
 `SQUAD_TRACKER_MODE` is `detached` unless `chisel.mode` is provably `connected`),
 which every later Bash call in the session, subagents included, sees.
 Each skill and agent carries one fallback line instead of a protocol block:
 use those variables, and if `SQUAD_PROJECT_ROOT` is unset (headless
-`claude -p`, the evals) run `${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`
+`claude -p`, the evals) run `${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore resolve`
 via Bash — an ordinary, unambiguous shell call, not a new category of soft
-dependency. Hooks that run outside the session env (`worktree.sh`,
-`lore-checkpoint.sh`, `squad-stats.py`) still call `path-resolve.sh`
-directly. `PATH_RESOLUTION.md` at
+dependency. Squad files reach Lore only through `squad-lore` (and the vault run files
+through `squad-run.sh`), never by a path under `claude/lore/`; `squad-lint.sh`
+check 23 enforces it. Hooks that run outside the session env (`worktree.sh`,
+`squad-stats.py`) call `squad-lore resolve` too. `PATH_RESOLUTION.md` at
 the repo root documents the algorithm and its rationale but is itself
-never read at runtime by anything — only `path-resolve.sh` is. If you
-change how project-root resolution works, edit `path-resolve.sh`, then
+never read at runtime by anything — only `squad-lore resolve` is. If you
+change how project-root resolution works, edit Lore's `path-resolve.sh`
+(`claude/lore/hooks/`), then
 update `PATH_RESOLUTION.md` to match.
 
 Second-brain: a SessionStart hook auto-orients (it first folds pending writer
@@ -51,7 +53,7 @@ to the current project.
   unless the project is configured `context: repo` in `lore-config.json`
   (personal repos only); then `<PROJECT_ROOT>/.squad` holds
   `architecture.md`, `scout-cache.md`, `forge/` and `prd/` (the
-  `SQUAD_DIR` line of `path-resolve.sh`), and everything else stays in the
+  `SQUAD_DIR` line of `squad-lore resolve`), and everything else stays in the
   vault.
 - **Skipped phases**: When a prior phase (e.g., forge) concluded to skip a
   step, do not re-invoke that step automatically. Confirm with the user
