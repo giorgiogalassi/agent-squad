@@ -2,7 +2,7 @@
 """ste-lint.py -- check a Markdown document against the ASD-STE100 rules we can code.
 
 Usage: ste-lint.py --file <path> [--glossary <file>] [--banned <file>]
-                   [--procedure-headings <a,b>]
+                   [--procedure-headings <a,b>] [--profile prompt]
 
 Python 3.8+ standard library only. The STE dictionary is not shipped.
 
@@ -23,6 +23,15 @@ glossary file disables only glossary-synonym. Glossary line format:
 Stdout (SCRIPT_CONTRACT.md): FINDING=<rule>|<line>|<sentence>|<suggestion> per
 finding, then FINDINGS=<n>, GLOSSARY=<path|none>, OUTCOME=clean|findings.
 Exit 0 clean, 10 findings, 2 usage, 20 unreadable input.
+
+--profile prompt lints agent prompt prose. Findings (exit 10): glossary-synonym,
+banned-word, non-imperative-step. Warnings (exit code unchanged), printed as
+WARN=<rule>|<line>|<sentence>|<suggestion> then WARNINGS=<n>: procedure-length,
+description-length, multi-instruction. A sentence with because, so, so that or
+since is exempt from the warnings. A step list is any numbered list under any
+heading, plus bulleted lists under the procedure headings. Modal words are never
+findings. A glossary that defines a term twice exits 2. Without --profile the
+output is unchanged.
 """
 
 import os
@@ -40,12 +49,17 @@ LIST_RE = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 GLOSSARY_RE = re.compile(r"^\s*-\s+([^:|]+?)\s*:[^|]*\|\s*avoid:\s*(.+?)\s*$")
 SENTENCE_END_RE = re.compile(r"[.?!](?=\s|$)")
+TERM_RE = re.compile(r"^\s*-\s+([^:|]+?)\s*:")
+NUMBERED_RE = re.compile(r"^\s*\d+[.)]\s+")
+REASON_RE = re.compile(r"\b(because|so|since)\b", re.IGNORECASE)
+DETERMINERS = {"the", "a", "an", "this", "that", "it", "you", "we", "they", "there"}
 
 
 def usage(msg):
     sys.stderr.write("ste-lint.py: %s\n" % msg)
     sys.stderr.write("usage: ste-lint.py --file <path> [--glossary <file>] "
-                     "[--banned <file>] [--procedure-headings <a,b>]\n")
+                     "[--banned <file>] [--procedure-headings <a,b>] "
+                     "[--profile prompt]\n")
     sys.exit(2)
 
 
@@ -70,11 +84,11 @@ def split_sentences(text, line):
 
 
 def blocks(lines, procedure_headings):
-    """Yield (line, text, is_procedure) for each paragraph or list item."""
+    """Yield (line, text, is_procedure, is_numbered) for each paragraph or list item."""
     level_open = None  # level of the procedure heading in scope
     in_proc = False
     in_fence = False
-    cur = None  # [line, text, is_procedure]
+    cur = None  # [line, text, is_procedure, is_numbered]
 
     def flush():
         nonlocal cur
@@ -104,11 +118,11 @@ def blocks(lines, procedure_headings):
         li = LIST_RE.match(raw)
         if li:
             yield from flush()
-            cur = [no, li.group(2).strip(), in_proc]
+            cur = [no, li.group(2).strip(), in_proc, bool(NUMBERED_RE.match(raw))]
         elif cur:
             cur[1] += " " + raw.strip()
         else:
-            cur = [no, raw.strip(), False]
+            cur = [no, raw.strip(), False, False]
     yield from flush()
 
 
@@ -153,12 +167,25 @@ def load_glossary(path):
     return pairs
 
 
+def duplicate_term(path):
+    """Return the first term defined twice in the glossary (case-insensitive), or None."""
+    seen = set()
+    for l in read_lines(path):
+        m = TERM_RE.match(l)
+        if m:
+            key = m.group(1).strip().lower()
+            if key in seen:
+                return m.group(1).strip()
+            seen.add(key)
+    return None
+
+
 def esc(value):
     return value.replace("\\", "\\\\")
 
 
 def parse_args(argv):
-    opts = {"--file": None, "--glossary": None, "--banned": None, "--procedure-headings": None}
+    opts = {"--file": None, "--glossary": None, "--banned": None, "--procedure-headings": None, "--profile": None}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -170,7 +197,65 @@ def parse_args(argv):
         i += 2
     if not opts["--file"]:
         usage("--file is required")
+    if opts["--profile"] is not None and opts["--profile"] != "prompt":
+        usage("unknown profile: %s" % opts["--profile"])
     return opts
+
+
+def word_start(word):
+    return re.sub(r"[^a-z]", "", word.lower())
+
+
+def non_imperative(text):
+    ws = words_of(text)
+    if not ws:
+        return False
+    first = word_start(ws[0])
+    if first in DETERMINERS:
+        return True
+    if len(first) > 3 and (first.endswith("ed") or first.endswith("ing")
+                           or (first.endswith("s") and not first.endswith("ss"))):
+        return True
+    return is_passive(text)
+
+
+def multi_instruction(sentence, starters):
+    parts = re.split(r";|, then\b| and then\b", sentence)
+    if len(parts) >= 2:
+        return True
+    ws = words_of(sentence)
+    for i, w in enumerate(ws[:-1]):
+        if clean(w) == "and" and word_start(ws[i + 1]) in starters:
+            return True
+    return False
+
+
+def lint_prompt(lines, headings, banned, glossary):
+    findings, warnings = [], []
+    items = list(blocks(lines, headings))
+    starters = {word_start(t.split()[0]) for _l, t, p, n in items if (p or n) and t.split()}
+    starters.discard("")
+    for line, text, proc, num in items:
+        step = proc or num
+        if step and non_imperative(text):
+            findings.append(("non-imperative-step", line, text, ""))
+        for sline, sentence in split_sentences(text, line):
+            for b in banned:
+                if whole_word(b, sentence):
+                    findings.append(("banned-word", sline, sentence, ""))
+            for syn, term in glossary or []:
+                if whole_word(syn, sentence):
+                    findings.append(("glossary-synonym", sline, sentence, term))
+            if REASON_RE.search(sentence):
+                continue
+            n = len(words_of(sentence))
+            if step and n > PROCEDURE_MAX:
+                warnings.append(("procedure-length", sline, sentence, ""))
+            elif not step and n > DESCRIPTION_MAX:
+                warnings.append(("description-length", sline, sentence, ""))
+            if multi_instruction(sentence, starters):
+                warnings.append(("multi-instruction", sline, sentence, ""))
+    return findings, warnings
 
 
 def main(argv):
@@ -181,8 +266,18 @@ def main(argv):
     banned = load_banned(opts["--banned"] or DEFAULT_BANNED)
     glossary = load_glossary(opts["--glossary"]) if opts["--glossary"] else None
 
+    prompt = opts["--profile"] == "prompt"
+    if prompt and opts["--glossary"] and os.path.isfile(opts["--glossary"]):
+        dup = duplicate_term(opts["--glossary"])
+        if dup:
+            sys.stderr.write("ste-lint.py: glossary defines %s twice\n" % dup)
+            return 2
+    warnings = []
     findings = []
-    for line, text, proc in blocks(lines, headings):
+    if prompt:
+        findings, warnings = lint_prompt(lines, headings, banned, glossary)
+        lines = []
+    for line, text, proc, _num in blocks(lines, headings):
         for sline, sentence in split_sentences(text, line):
             n = len(words_of(sentence))
             if proc and n > PROCEDURE_MAX:
@@ -200,7 +295,11 @@ def main(argv):
 
     for rule, sline, sentence, sugg in findings:
         print("FINDING=%s|%d|%s|%s" % (rule, sline, esc(sentence), esc(sugg)))
+    for rule, sline, sentence, sugg in warnings:
+        print("WARN=%s|%d|%s|%s" % (rule, sline, esc(sentence), esc(sugg)))
     print("FINDINGS=%d" % len(findings))
+    if prompt:
+        print("WARNINGS=%d" % len(warnings))
     print("GLOSSARY=%s" % (esc(opts["--glossary"]) if glossary is not None else "none"))
     print("OUTCOME=%s" % ("findings" if findings else "clean"))
     return 10 if findings else 0
