@@ -744,24 +744,25 @@ The agent finds the repo at `project/` (and
 `worktree/`) in its workspace. The `gh` shim must be first on `PATH` for the
 agent; the launcher provides that, and the first case prints `which gh`.
 
-Run locally (needs `ANTHROPIC_API_KEY` or a logged-in `claude`; costs a few
-tenths of a dollar per run, capped by `--max-cost-usd`):
+The suite runs locally only, on the logged-in `claude` (your subscription); no
+CI job runs it and the repo holds no API key. Do not export `ANTHROPIC_API_KEY`:
+with it set, the run bills the API. Run it on a clean checkout of the PR branch
+under review, while no Ralph run is active (each case is a full session on the
+same rate limit):
 
 ```bash
 PATH="$PWD/scripts/gh-shim:$PATH" claude plugin eval claude/ \
   --trust-plugin --ablation none --scaffold \
   --allow-tools 'Bash(*squad-labels.sh *)' 'Bash(*squad-branch.sh *)' \
     'Bash(*squad-lore*)' 'Bash(git *)' \
-  --max-cost-usd 5 --model claude-sonnet-5-5 --threshold 0 \
-  --no-publish --json /path/outside/repo/results.json
+  --model claude-sonnet-5-5 --threshold 0 \
+  --no-publish --json /path/outside/repo/results.json --report /path/outside/repo/report.html
 ```
 
 `--threshold 0` keeps the suite advisory (the CLI default of 1.0 exits 1 on
-any imperfect score). The suite is advisory: it never gates a PR. CI runs it
-from `.github/workflows/plugin-eval.yml` on `workflow_dispatch`, or on a
-same-repository pull request labeled `eval` (never on forks); it uploads
-`results.json` and `report.html`, and is red only on exit code 1 (cases failed
-to load). Do not commit the results directory the CLI creates under the eval dir
+any imperfect score). The suite is advisory: it never gates a PR. Record the
+score on the PR (a comment, `report.html` attached); exit code 1 means cases
+failed to load. Do not commit the results directory the CLI creates under the eval dir
 (`claude/evals/.gitignore` ignores it).
 
 On macOS with only the stock `/usr/bin/git` shim, `detached-claim` and
@@ -769,8 +770,7 @@ On macOS with only the stock `/usr/bin/git` shim, `detached-claim` and
 sandbox puts system directories ahead of the inherited `PATH`, so a Homebrew
 `git` cannot be put first, and `squad-branch.sh` then rejects every branch
 name), so they score below 1.0 there; the other cases are unaffected. Run those
-two on a machine whose `/usr/bin/git` is a real binary. Linux CI has not been
-run, so that it avoids this failure is unverified.
+two on a machine whose `/usr/bin/git` is a real binary.
 
 Findings from building it (Claude Code 2.1.296):
 
@@ -787,8 +787,7 @@ Findings from building it (Claude Code 2.1.296):
   as `agent-squad:cody` and the same prose and `${CLAUDE_PLUGIN_ROOT}/hooks/` scripts run.
 - On macOS the stock `/usr/bin/git` shim fails inside the sandbox (it cannot
   write its xcrun cache in the system temp dir), which breaks `squad-lore resolve`
-  and `squad-branch.sh` locally. Unverified: that the Linux CI runner is
-  unaffected (not yet exercised via `workflow_dispatch`).
+  and `squad-branch.sh` locally.
 - Cody's prose skips the claim in detached mode, so `detached-claim` asserts
   that no `squad-labels.sh claim` call happens.
 - Regex graders use the `flags` field (`flags: "is"`), not inline `(?is)`.
