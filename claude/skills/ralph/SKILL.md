@@ -723,7 +723,7 @@ Archive `.squad/review-context.md` if it exists: move it to
 `forge/archive/`), so it never leaks into the next batch.
 
 A batch that ran in worktrees ends with
-`bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-checkpoint.sh --note "<line>"` (one `[YYYY-MM-DD HH:MM] [ralph] ...` line).
+`bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-checkpoint.sh --note "<line>"` (one `[YYYY-MM-DD HH:MM] [ralph] ...` line).
 
 ## Context between iterations
 

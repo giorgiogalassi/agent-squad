@@ -14,18 +14,23 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE|GH_SHIM)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-export SECOND_BRAIN_PATH="$TMP/novault"
+export SECOND_BRAIN_PATH="$TMP/vault"; mkdir -p "$SECOND_BRAIN_PATH"
 H="$REPO_ROOT/claude/core/hooks"
 CT="$H/create-ticket"
 export PATH="$REPO_ROOT/scripts/gh-shim:$PATH"
 export GH_SHIM_LOG="$TMP/gh.log"
 kv() { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 
-# fresh <name> <apply true|false>: a repo-mode project, an empty batch dir, a clean shim.
+# fresh <name> <apply true|false>: a vault-mapped project (its config in the vault
+# .squad, #590), an empty batch dir, a clean shim.
 fresh() {
-  P="$TMP/$1"; rm -rf "$P"; mkdir -p "$P/.squad"; git -C "$P" init -q -b main
+  P="$TMP/$1"; rm -rf "$P"; mkdir -p "$P"; git -C "$P" init -q -b main
   P="$(cd "$P" && pwd -P)"
-  printf '{"memory":"repo","apply":%s}\n' "$2" > "$P/.squad/config.json"
+  S="$SECOND_BRAIN_PATH/projects/$1/.squad"; rm -rf "$SECOND_BRAIN_PATH/projects/$1"; mkdir -p "$S"
+  _cfg="$SECOND_BRAIN_PATH/lore-config.json"; [ -f "$_cfg" ] || printf '{"projects":{}}\n' > "$_cfg"
+  jq --arg k "$P" --arg v "$1" '.projects[$k]=$v' "$_cfg" > "$_cfg.tmp" && mv "$_cfg.tmp" "$_cfg"
+  printf '{"apply":%s}\n' "$2" > "$S/config.json"
+  printf '{"chisel":{"mode":"connected"}}\n' > "$S/chisel-config.json"
   B="$P/drafts/batch-20261202-100000"; mkdir -p "$B"
   : > "$GH_SHIM_LOG"; rm -f "$TMP/counter"
   unset GH_SHIM_CREATE GH_SHIM_COUNTER GH_SHIM_CREATE_FAIL_AT GH_SHIM_ITEMADD_FAIL
@@ -118,8 +123,8 @@ loop
 grep -q -- '--blocked-by 102 --label needs-review --label blocked' "$GH_SHIM_LOG"; check "CT-6 default blocked label" 0 $?
 fresh a6c true; batch3
 # core no longer reads module config: a config's state_labels and a chisel-config.json are ignored
-printf '{"memory":"repo","apply":true,"state_labels":{"blocked":"ignored"}}\n' > "$P/.squad/config.json"
-printf '{"chisel":{"state_labels":{"blocked":"ignored2"}}}\n' > "$P/.squad/chisel-config.json"
+printf '{"apply":true,"state_labels":{"blocked":"ignored"}}\n' > "$S/config.json"
+printf '{"chisel":{"mode":"connected","state_labels":{"blocked":"ignored2"}}}\n' > "$S/chisel-config.json"
 for d in D1 D2 D3; do run --draft "$B/$d.json" --batch-dir "$B" --blocked-label stuck; LAST="$OUT"; done
 grep -q -- '--blocked-by 102 --label needs-review --label stuck' "$GH_SHIM_LOG"; check "CT-6 blocked label from --blocked-label" 0 $?
 grep -q -- 'ignored' "$GH_SHIM_LOG"; check "CT-6 config blocked label not read" 1 $?

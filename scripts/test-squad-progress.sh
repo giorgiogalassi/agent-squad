@@ -17,14 +17,16 @@ export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-cat > "$TMPROOT/core/hooks/path-resolve.sh" <<'EOP'
+cat > "$TMPROOT/lore/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 EOP
+cp "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
 
 mkvault() {  # mkvault <name> [config-json]
   git init -q --bare -b main "$TMPROOT/$1-origin.git"
@@ -257,7 +259,7 @@ check "off main: our line on the session branch" 1 "$(git -C "$V" show "lore/pro
 check "off main: our line not in the checkout" 0 "$(grep -c '^\[#30\]' "$V/projects/proj/.squad/progress.txt")"
 check "off main: other branch has no new commit" "run" "$(git -C "$V" log -1 --format=%s lore/other-2026-11-03)"
 # finish pushes the session branch although the checkout is off main
-(PATH="$TMPROOT/bin:$PATH"; . "$TMPROOT/core/hooks/squad-common.sh"; squad_vault_finish "$V" >/dev/null 2>&1)
+(PATH="$TMPROOT/bin:$PATH"; . "$TMPROOT/lore/hooks/lore-common.sh"; lore_vault_finish "$V" >/dev/null 2>&1)
 check "off main: finish pushed the session branch" 1 "$(git -C "$TMPROOT/o-origin.git" branch --list "lore/proj-$D" | wc -l | tr -d ' ')"
 # direct mode off main: exit 10, never "applied"
 mkvault od '{"vault_main": "direct"}'; V="$TMPROOT/od"; git -C "$V" switch -qc feature/x
@@ -271,8 +273,8 @@ check "off main direct: nothing written" "" "$(git -C "$V" status --porcelain)"
 # (session worktree) or direct mode (refusal, exit 10).
 # Local-only vaults (no origin) are out of scope here by design (#427).
 # The fixture must reach the writers: every sourced helper copied, path-resolve.sh executable.
-cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,vault-check.sh,decisions-lint.sh} "$TMPROOT/hooks/"
-chmod +x "$TMPROOT/core/hooks/path-resolve.sh"
+:
+chmod +x "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
 mkdir -p "$TMPROOT/cpbin"; printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$TMPROOT/cpbin/claude"; chmod +x "$TMPROOT/cpbin/claude"
 for MODE502 in pr direct; do
   mkvault c-$MODE502 "{\"vault_main\": \"$MODE502\"}"; V="$TMPROOT/c-$MODE502"
@@ -286,7 +288,7 @@ for MODE502 in pr direct; do
   sp "$V" log --source seed --line x
   if [ "$MODE502" = pr ]; then check "content branch $MODE502: log exits 0" 0 "$RC"; else check "content branch $MODE502: log exits 10" 10 "$RC"; fi
   fold "$V"
-  printf '{"cwd":"%s","session_id":"s502"}' "$TMPROOT" | SECOND_BRAIN_PATH="$V" PATH="$TMPROOT/cpbin:$PATH" bash "$TMPROOT/hooks/lore-checkpoint.sh" >"$TMPROOT/hook-out" 2>&1
+  printf '{"cwd":"%s","session_id":"s502"}' "$TMPROOT" | SECOND_BRAIN_PATH="$V" PATH="$TMPROOT/cpbin:$PATH" bash "$TMPROOT/lore/hooks/lore-checkpoint.sh" >"$TMPROOT/hook-out" 2>&1
   sleep 1.5
   # Positive signal that the hook reached its writers (a guard bail would pass the
   # "no commit" checks trivially): PR mode lands the INDEX sync on the vault-level

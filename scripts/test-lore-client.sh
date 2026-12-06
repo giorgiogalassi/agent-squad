@@ -88,12 +88,12 @@ bash "$SHIM" fold --project clientproj >/dev/null 2>&1; check "fold exits 0" 0 "
 ST="$V/projects/clientproj/status.md"
 has "note in status.md Other sources" "hello from the client" "$(awk '/^## Other sources/{s=1;next} /^## /{s=0} s' "$ST")"
 has "checkpoint line in status.md" "[lore-client] lore-client-worker finished" "$(cat "$ST")"
-. "$REPO_ROOT/claude/core/hooks/squad-common.sh"
-R="$(squad_fence_render status "$ST")"
+. "$REPO_ROOT/claude/lore/hooks/lore-common.sh"
+R="$(lore_fence_render status "$ST")"
 has "render: fenced block header" "### Other sources (third-party text" "$R"
 has "render: note inside fence" "hello from the client" "$(printf '%s\n' "$R" | awk '/^```text/{s=1;next} /^```/{s=0} s')"
 has "render: checkpoint inside fence" "lore-client-worker finished" "$(printf '%s\n' "$R" | awk '/^```text/{s=1;next} /^```/{s=0} s')"
-O="$(cd "$P" && bash "$REPO_ROOT/claude/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
+O="$(cd "$P" && bash "$REPO_ROOT/claude/lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 has "orientation shows the fenced block" "hello from the client" "$O"
 
 # --- SessionEnd rebuild keeps the block (stub claude, never the real one) ---
@@ -105,7 +105,7 @@ printf -- '---\ntitle: s\n---\n# Status\nLast updated: x\n\n## Goal\nrebuilt\n\n
 EOS
 chmod +x "$TMP/fakebin/claude"
 sed -i.bak 's/^Last updated: .*/Last updated: 2020-01-01 00:00 by x/' "$ST" 2>/dev/null; rm -f "$ST.bak"
-printf '{"cwd":"%s"}' "$P" | PATH="$TMP/fakebin:$PATH" bash "$REPO_ROOT/claude/hooks/lore-checkpoint.sh" >/dev/null 2>&1
+printf '{"cwd":"%s"}' "$P" | PATH="$TMP/fakebin:$PATH" bash "$REPO_ROOT/claude/lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1
 has "rebuild: model output used" "rebuilt" "$(cat "$ST")"
 has "rebuild: client note survives in Other sources" "hello from the client" "$(awk '/^## Other sources/{s=1;next} /^## /{s=0} s' "$ST")"
 

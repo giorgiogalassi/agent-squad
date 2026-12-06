@@ -17,14 +17,16 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-export SECOND_BRAIN_PATH="$TMP/novault"
+export SECOND_BRAIN_PATH="$TMP/vault"
 S="$TREE_ROOT/claude/modules/readiness/hooks/ste.sh"
 kv() { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 
 mkdir -p "$TMP/p"; git -C "$TMP/p" init -q -b main; P="$(cd "$TMP/p" && pwd -P)"
-mkdir -p "$P/.squad"
-printf '{"schema_version":0,"memory":"repo","tracker":"github","apply":false,"glossary":"glossary.md"}\n' > "$P/.squad/config.json"
-: > "$P/.squad/glossary.md"
+# A vault-mapped project (repo mode was removed, #590): config and glossary in the vault .squad.
+Q="$SECOND_BRAIN_PATH/projects/p/.squad"; mkdir -p "$Q"
+jq -n --arg k "$P" '{projects:{($k):"p"}}' > "$SECOND_BRAIN_PATH/lore-config.json"
+printf '{"schema_version":0,"tracker":"github","apply":false,"glossary":"glossary.md"}\n' > "$Q/config.json"
+: > "$Q/glossary.md"
 run() { OUT="$(cd "$P" && bash "$S" "$@" 2>"$TMP/err")"; RC=$?; }
 
 cat > "$TMP/long.md" <<'EOS'
@@ -46,23 +48,23 @@ run lint --file "$TMP/long.md"
 check "R-10 lint exits 10 on findings" 10 "$RC"
 printf '%s\n' "$OUT" | grep -q '^FINDING='; check "R-10 FINDING lines passed through" 0 $?
 printf '%s\n' "$OUT" | grep -q '^FINDINGS=[1-9]'; check "R-10 FINDINGS counted" 0 $?
-check "R-10 glossary path passed (empty glossary is a file)" "$P/.squad/glossary.md" "$(kv GLOSSARY "$OUT")"
+check "R-10 glossary path passed (empty glossary is a file)" "$Q/glossary.md" "$(kv GLOSSARY "$OUT")"
 run lint --file "$TMP/clean.md"
 check "R-10 clean text exits 0" 0 "$RC"
 
 # R-11: glossary synonym is found; a missing file omits the flag
-printf -- '- thing: the feature flag | avoid: gizmo\n' > "$P/.squad/glossary.md"
+printf -- '- thing: the feature flag | avoid: gizmo\n' > "$Q/glossary.md"
 printf '## Proposed clarifications\n\n- The gizmo is off.\n' > "$TMP/gl.md"
 run lint --file "$TMP/gl.md"
 printf '%s\n' "$OUT" | grep -q '^FINDING=glossary-synonym'; check "R-11 glossary synonym found" 0 $?
-rm -f "$P/.squad/glossary.md"
+rm -f "$Q/glossary.md"
 run lint --file "$TMP/gl.md"
 check "R-11 missing glossary: GLOSSARY none" none "$(kv GLOSSARY "$OUT")"
 check "R-11 missing glossary: still lints (exit 0)" 0 "$RC"
 
 # same findings as ste-lint.py run directly
 OUT2="$(python3 "$TREE_ROOT/claude/core/hooks/ste-lint.py" --file "$TMP/long.md" 2>/dev/null)"
-: > "$P/.squad/glossary.md"
+: > "$Q/glossary.md"
 run lint --file "$TMP/long.md"
 check "findings equal ste-lint.py's own" "$(printf '%s\n' "$OUT2" | grep '^FINDING=')" "$(printf '%s\n' "$OUT" | grep '^FINDING=')"
 

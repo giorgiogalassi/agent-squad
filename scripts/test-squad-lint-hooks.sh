@@ -95,6 +95,12 @@ bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/n" >/dev/null 2>&1 && 
 fixture "$TMP/o"
 printf 'bash claude/hooks/squad-route.sh gate\n' > "$TMP/o/scripts/seeded.sh" # lint:moved-path-ok
 c20 "$TMP/o" | grep -q 'scripts/seeded.sh' && ok "stale claude/hooks/<moved file> ref is reported" || bad "stale claude/hooks/<moved file> ref is reported"
+fixture "$TMP/o2"; mkdir -p "$TMP/o2/docs"
+printf 'bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "t: b"\n' > "$TMP/o2/docs/seeded.md" # lint:moved-path-ok
+c20 "$TMP/o2" | grep -q 'docs/seeded.md' && ok "stale \${CLAUDE_PLUGIN_ROOT}/hooks/<lore script> ref is reported" || bad "stale plugin-root Lore script ref is reported"
+fixture "$TMP/o3"; mkdir -p "$TMP/o3/docs"
+printf 'bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore start and hooks/batch-audit.sh\n' > "$TMP/o3/docs/seeded.md"
+c20 "$TMP/o3" | grep -q '\[FAIL\]' && bad "lore stub and batch-audit refs are not flagged" || ok "lore stub and batch-audit refs are not flagged"
 fixture "$TMP/p"
 printf 'old layout: claude/skills/forge/SKILL.md\n' > "$TMP/p/JOURNAL.md" # lint:moved-path-ok
 c20 "$TMP/p" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded" || ok "JOURNAL.md history is excluded"
@@ -111,6 +117,14 @@ done
 bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/r1" >/dev/null 2>&1 && bad "removed /ready ref exits non-zero" || ok "removed /ready ref exits non-zero"
 fixture "$TMP/s"; printf 'skills/ready was removed (#587)\n' > "$TMP/s/JOURNAL.md" # lint:removed-ready-ok
 c21 "$TMP/s" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded from check 21" || ok "JOURNAL.md history is excluded from check 21"
+
+# Check 22: Lore is its own library (#590).
+c22() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 22/,/== summary/p'; }
+c22 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 22" || ok "pristine copy passes check 22"
+c22 "$TMP/a" | grep -q '\[ok\]' && ok "check 22 ran" || bad "check 22 ran"
+fixture "$TMP/l"; printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/../../core/hooks/squad-common.sh"\n' > "$TMP/l/claude/lore/hooks/seeded.sh"
+c22 "$TMP/l" | grep -q 'claude/lore/hooks/seeded.sh:2' && ok "lore file sourcing squad-common.sh is reported with file and line" || bad "lore file sourcing squad-common.sh is reported with file and line"
+bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/l" >/dev/null 2>&1 && bad "lore dependency exits non-zero" || ok "lore dependency exits non-zero"
 
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

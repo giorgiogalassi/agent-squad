@@ -38,14 +38,14 @@ check() {  # check <name> <expected> <actual>
   if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi
 }
 
-mkdir -p "$TMPROOT/hooks" "$TMPROOT/hooks-conn" "$TMPROOT/stubbin" "$TMPROOT/shimbin" "$TMPROOT/nojq"
-cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/path-resolve.sh" "$TMPROOT/hooks/" 2>/dev/null \
+mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/core/hooks-conn" "$TMPROOT/lore/hooks" "$TMPROOT/stubbin" "$TMPROOT/shimbin" "$TMPROOT/nojq"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
+cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/path-resolve.sh" "$TMPROOT/core/hooks/" 2>/dev/null \
   || { echo "error: override dir lacks squad-common.sh/path-resolve.sh" >&2; exit 2; }
-# hooks-conn: same script, but path-resolve.sh is replaced by a stub that always
+# core/hooks-conn: same script, but path-resolve.sh is replaced by a stub that always
 # reports connected (the real one needs jq to say "connected", and has its own
 # tests), so config handling can be exercised with jq hidden or config missing.
-cp "$TMPROOT/hooks/$SUT_NAME" "$TMPROOT/hooks/squad-common.sh" "$TMPROOT/hooks-conn/"
-cat > "$TMPROOT/hooks-conn/path-resolve.sh" <<'EOP'
+cp "$TMPROOT/core/hooks/$SUT_NAME" "$TMPROOT/core/hooks/squad-common.sh" "$TMPROOT/core/hooks-conn/"
+cat > "$TMPROOT/core/hooks-conn/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=fixture"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/fixture/.squad"
@@ -96,7 +96,7 @@ fixture() {  # fixture <connected|detached> [--labels-custom]
 lab() {
   local bindir="$1"; shift
   (cd "$F_PROJECT" && SECOND_BRAIN_PATH="$F_VAULT" PATH="${LAB_PATH:-$bindir:$PATH}" \
-    bash "$TMPROOT/${LAB_HOOKS:-hooks}/$SUT_NAME" "$@" >"$TMPROOT/out" 2>"$TMPROOT/err")
+    bash "$TMPROOT/${LAB_HOOKS:-core/hooks}/$SUT_NAME" "$@" >"$TMPROOT/out" 2>"$TMPROOT/err")
   RC=$?; OUT="$(cat "$TMPROOT/out")"; ERR="$(cat "$TMPROOT/err")"
   if [ -n "$OUT" ] && printf '%s\n' "$OUT" | grep -Eqv '^[A-Z_]+='; then
     bad "stdout has non-KEY=value line: $(printf '%s' "$OUT" | grep -Ev '^[A-Z_]+=' | head -1)"
@@ -129,7 +129,7 @@ gh label create blocked $R" "$(writes)"
 # jq hidden: names must still come from the config (wip), parsed without jq.
 fixture connected --labels-custom
 check "L1 jq hidden: precondition (jq not on PATH)" "" "$(PATH="$TMPROOT/nojq" command -v jq)"
-LAB_HOOKS=hooks-conn LAB_PATH="$TMPROOT/$C:$TMPROOT/nojq" GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure
+LAB_HOOKS=core/hooks-conn LAB_PATH="$TMPROOT/$C:$TMPROOT/nojq" GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure
 check "L1 jq hidden: config names (wip) used, no defaults" \
 "gh label create wip $R
 gh label create in-review $R
@@ -138,13 +138,13 @@ check "L1 one repo view per connected call" "1" "$(grep -c '^gh repo view' "$GH_
 # Missing config in connected mode: hard failure, no gh write.
 fixture connected
 rm -f "$F_VAULT/projects/fixture/.squad/chisel-config.json"
-LAB_HOOKS=hooks-conn GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure
+LAB_HOOKS=core/hooks-conn GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure
 check "L1 missing config: exits 20, no gh write" "20/" "$RC/$(writes)"
 check "L1 missing config: stderr names the config" "1" "$(printf '%s' "$ERR" | grep -c 'chisel-config.json')"
 fixture connected
 sed '/"in_review"/d' "$F_VAULT/projects/fixture/.squad/chisel-config.json" > "$TMPROOT/cfg" \
   && cp "$TMPROOT/cfg" "$F_VAULT/projects/fixture/.squad/chisel-config.json"
-LAB_HOOKS=hooks-conn GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure
+LAB_HOOKS=core/hooks-conn GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure
 check "L1 missing state label: exits 20, no gh write" "20/" "$RC/$(writes)"
 
 # ---- L2 claim
@@ -308,7 +308,7 @@ check "D-custom fixture still records" "0/recorded-local" "$RC/$(key OUTCOME)"
 U395="$TMPROOT/unmapped395"; mkdir -p "$U395"
 for v in "claim --issue 7" "ensure"; do
   # shellcheck disable=SC2086
-  (cd "$U395" && SECOND_BRAIN_PATH="$F_VAULT" PATH="$TMPROOT/stubbin:$PATH" bash "$TMPROOT/hooks/$SUT_NAME" $v >"$TMPROOT/out" 2>"$TMPROOT/err"); RC=$?
+  (cd "$U395" && SECOND_BRAIN_PATH="$F_VAULT" PATH="$TMPROOT/stubbin:$PATH" bash "$TMPROOT/core/hooks/$SUT_NAME" $v >"$TMPROOT/out" 2>"$TMPROOT/err"); RC=$?
   check "#395 unmapped ${v%% *}: exit 10" 10 "$RC"
   grep -q 'no project mapped' "$TMPROOT/err" && ok "#395 unmapped ${v%% *}: names the reason" || bad "#395 reason: $(cat "$TMPROOT/err")"
   grep -q 'projects//' "$TMPROOT/err" && bad "#395 unmapped ${v%% *}: projects// in output" || ok "#395 unmapped ${v%% *}: no projects// path"

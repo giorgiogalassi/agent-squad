@@ -17,9 +17,10 @@ unset SECOND_BRAIN_PATH
 export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@t
 HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS" "$TMPROOT/bin"
 mkdir -p "$HOOKS/" "$HOOKS/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-checkpoint.sh,lore-orient.sh,squad-incidents.sh,vault-check.sh,worktree.sh,squad-session.sh} "$HOOKS/" 2>/dev/null
-cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,squad-progress.sh,lore-core} "$HOOKS/../core/hooks" 2>/dev/null
-LORE="$HOOKS/lore"
+cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,worktree.sh,squad-session.sh} "$HOOKS/" 2>/dev/null
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,squad-progress.sh} "$HOOKS/../core/hooks" 2>/dev/null
+mkdir -p "$HOOKS/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$HOOKS/../lore/hooks/"
+LORE="$HOOKS/../lore/hooks/lore"
 cat > "$TMPROOT/bin/gh" <<'EOP'
 #!/usr/bin/env bash
 echo "gh $*" >> "$GH_LOG"
@@ -73,7 +74,7 @@ out="$(bash "$LORE" push --vault "$V" 2>/dev/null)"; rc=$?
 check "rejected: exit 20" 20 "$rc"; has "rejected: OUTCOME=failed" "OUTCOME=failed" "$out"
 st="$(cat "$V/.git/lore-push-status")"
 has "rejected: status failed" "OUTCOME=failed" "$st"; has "rejected: REASON" "REASON=" "$st"
-o="$(cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/lore-orient.sh" </dev/null 2>/dev/null)"
+o="$(cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 has "orient names the failed push" "vault push failed" "$o"
 sleep 1; rm -f "$TMPROOT/b-origin.git/hooks/pre-receive"
 
@@ -84,7 +85,7 @@ printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2999-01-01 00:00 by x\n\n
 git -C "$V" add -A; git -C "$V" commit -qm status; git -C "$V" push -q origin main 2>/dev/null
 write "$V" one
 t0="$(date +%s)"
-printf '{"cwd":"%s"}' "$P" | SECOND_BRAIN_PATH="$V" bash "$HOOKS/lore-checkpoint.sh" >/dev/null 2>&1
+printf '{"cwd":"%s"}' "$P" | SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1
 t1="$(date +%s)"
 [ $((t1 - t0)) -lt 3 ] && ok "SessionEnd returned in under 3 s ($((t1 - t0)) s)" || bad "SessionEnd took $((t1 - t0)) s"
 check "slow push not done at return" 0 "$(remote_has "$V" c "$BR")"
@@ -96,11 +97,11 @@ sleep 1
 mkvault d '"vault_main":"pr"'; V="$TMPROOT/d"; P="$TMPROOT/d-proj"
 write "$V" one
 check "ahead branch before retry: not on remote" 0 "$(remote_has "$V" d "$BR")"
-( cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/lore-orient.sh" </dev/null >/dev/null 2>&1 )
+( cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 )
 i=0; while [ "$i" -lt 15 ] && [ "$(remote_has "$V" d "$BR")" = 0 ]; do sleep 1; i=$((i+1)); done
 check "SessionStart retried: branch on remote once" 1 "$(remote_has "$V" d "$BR")"
 sleep 1
-( cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 2
+( cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 2
 check "caught up: still once" 1 "$(remote_has "$V" d "$BR")"
 
 # 5. vault_main local-only: local commit on the default branch, unchanged, gh never called
@@ -131,12 +132,12 @@ check "no origin off default: exit 10" 10 "$rc"; check "no origin off default: n
 # 7. push_pending skips what finish skips: a lore branch with no session worktree
 mkvault g '"vault_main":"pr"'; V="$TMPROOT/g"
 git -C "$V" branch lore/orphan-2026-01-01; git -C "$V" checkout -q lore/orphan-2026-01-01; echo z > "$V/z"; git -C "$V" add z; git -C "$V" commit -qm z; git -C "$V" checkout -q main
-( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_push_pending "$V" ); check "pending: worktree-less lore branch is not pending" 1 "$?"
+( . "$HOOKS/../lore/hooks/lore-common.sh"; lore_vault_push_pending "$V" ); check "pending: worktree-less lore branch is not pending" 1 "$?"
 
 # 8. No project resolves (#445): the push is vault-wide, so a pending lore/* branch is
 # still pushed (stub lore records the call) and a failed last push is still shown.
-SHOOKS="$TMPROOT/stub/hooks"; mkdir -p "$SHOOKS" "$TMPROOT/stub/core/hooks"; cp "$HOOKS"/* "$SHOOKS/"; cp "$HOOKS"/../core/hooks/* "$TMPROOT/stub/core/hooks/"
-printf '#!/bin/sh\necho "$@" >> "$STUB_LOG"\n' > "$SHOOKS/lore"; chmod +x "$SHOOKS/lore"
+SHOOKS="$TMPROOT/stub/hooks"; mkdir -p "$SHOOKS" "$TMPROOT/stub/core/hooks"; cp "$HOOKS"/* "$SHOOKS/"; cp "$HOOKS"/../core/hooks/* "$TMPROOT/stub/core/hooks/"; mkdir -p "$TMPROOT/stub/lore/hooks"; cp "$HOOKS"/../lore/hooks/* "$TMPROOT/stub/lore/hooks/"
+printf '#!/bin/sh\necho "$@" >> "$STUB_LOG"\n' > "$SHOOKS/../lore/hooks/lore"; chmod +x "$SHOOKS/../lore/hooks/lore"
 export STUB_LOG="$TMPROOT/stub.log"
 UNM="$TMPROOT/unmapped"; mkdir -p "$UNM"; git init -q -b main "$UNM"; echo x > "$UNM/f"; git -C "$UNM" add -A; git -C "$UNM" commit -qm init
 NOGIT="$TMPROOT/nogit"; mkdir -p "$NOGIT"
@@ -146,22 +147,22 @@ git -C "$V" worktree add -q -b "$BR" "$V/.claude/worktrees/lore-proj" main 2>/de
 echo y > "$V/.claude/worktrees/lore-proj/y"; git -C "$V/.claude/worktrees/lore-proj" add y; git -C "$V/.claude/worktrees/lore-proj" commit -qm y
 : > "$STUB_LOG"
 for _r in "$UNM" "$NOGIT"; do
-  printf '{"cwd":"%s"}' "$_r" | SECOND_BRAIN_PATH="$V" bash "$SHOOKS/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
+  printf '{"cwd":"%s"}' "$_r" | SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
   has "no project ($(basename "$_r")): SessionEnd pushes the vault" "push --vault $V" "$(cat "$STUB_LOG")"
   : > "$STUB_LOG"
-  ( cd "$_r" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
+  ( cd "$_r" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
   has "no project ($(basename "$_r")): SessionStart retries the push" "push --vault $V" "$(cat "$STUB_LOG")"
   : > "$STUB_LOG"
 done
 printf 'OUTCOME=failed\nREASON=rejected\n' > "$V/.git/lore-push-status"
-o="$(cd "$UNM" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/lore-orient.sh" </dev/null 2>/dev/null)"; sleep 1
+o="$(cd "$UNM" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"; sleep 1
 has "no project: orient prints the failed push" "Last vault push failed: rejected" "$o"
 has "no project: failed-push retry recorded" "push --vault $V" "$(cat "$STUB_LOG")"
 check "no project: no session worktree created" 1 "$(ls -d "$V"/.claude/worktrees/* | wc -l | tr -d ' ')"
 # no pending branch: no push call, nothing injected
 mkvault i '"vault_main":"pr"'; V="$TMPROOT/i"; : > "$STUB_LOG"
-printf '{"cwd":"%s"}' "$UNM" | SECOND_BRAIN_PATH="$V" bash "$SHOOKS/lore-checkpoint.sh" >/dev/null 2>&1
-o="$(cd "$NOGIT" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/lore-orient.sh" </dev/null 2>/dev/null)"; sleep 1
+printf '{"cwd":"%s"}' "$UNM" | SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1
+o="$(cd "$NOGIT" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"; sleep 1
 check "no pending: stub never called" 0 "$(wc -l < "$STUB_LOG" | tr -d ' ')"
 check "no pending: orient prints nothing" "{}" "$o"
 
@@ -170,9 +171,9 @@ check "no pending: orient prints nothing" "{}" "$o"
 wtn() { git -C "$1" worktree list | wc -l | tr -d ' '; }
 lbr() { git -C "$1" branch --list 'lore/*' | wc -l | tr -d ' '; }
 mkvault j '"vault_main":"pr"'; V="$TMPROOT/j"
-( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_wt "$V" "" ) >/dev/null 2>&1; check "wt: empty project refused (10)" 10 "$?"
-( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_wroot "$V" "" ) >/dev/null 2>&1; check "wroot: empty project refused (10)" 10 "$?"
-( . "$HOOKS/../core/hooks/squad-common.sh"; squad_vault_wt_existing "$V" "" ) >/dev/null 2>&1; check "wt_existing: empty project: none" 1 "$?"
+( . "$HOOKS/../lore/hooks/lore-common.sh"; lore_vault_wt "$V" "" ) >/dev/null 2>&1; check "wt: empty project refused (10)" 10 "$?"
+( . "$HOOKS/../lore/hooks/lore-common.sh"; lore_vault_wroot "$V" "" ) >/dev/null 2>&1; check "wroot: empty project refused (10)" 10 "$?"
+( . "$HOOKS/../lore/hooks/lore-common.sh"; lore_vault_wt_existing "$V" "" ) >/dev/null 2>&1; check "wt_existing: empty project: none" 1 "$?"
 echo n >> "$V/projects/proj/decisions.md"
 out="$(env -u DISPLAY_NAME SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --message m --paths projects/proj/decisions.md 2>&1)"; rc=$?
 check "commit without project: exit 10" 10 "$rc"
@@ -182,10 +183,10 @@ git -C "$V" checkout -q -- .
 # SessionStart in an unmapped root, then a mapped project with an empty inbox
 UN2="$TMPROOT/unmapped2"; mkdir -p "$UN2"; git init -q -b main "$UN2"; echo x > "$UN2/f"; git -C "$UN2" add -A; git -C "$UN2" commit -qm init
 mkdir -p "$V/projects/proj/.lore/inbox"
-( cd "$UN2" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
+( cd "$UN2" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
 check "unmapped SessionStart: one worktree" 1 "$(wtn "$V")"; check "unmapped SessionStart: no lore branch" 0 "$(lbr "$V")"
 SECOND_BRAIN_PATH="$V" bash "$LORE" fold >/dev/null 2>&1; check "fold (all projects), empty inbox: no worktree" 1 "$(wtn "$V")"
-( cd "$TMPROOT/j-proj" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
+( cd "$TMPROOT/j-proj" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
 check "mapped SessionStart, nothing pending: one worktree" 1 "$(wtn "$V")"; check "mapped SessionStart: no lore branch" 0 "$(lbr "$V")"
 # with an event waiting the fold does create the project's session worktree
 SECOND_BRAIN_PATH="$V" bash "$LORE" event --project proj --source t --kind log --line hi >/dev/null 2>&1

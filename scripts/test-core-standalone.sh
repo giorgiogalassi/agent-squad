@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests that claude/core/ plus claude/modules/readiness/ work with no claude/hooks/ beside
 # them (#564, ADR-0006): incident recording degrades to a no-op with one stderr line, a path
-# that needs `lore` exits 10 REASON=lore-missing, create-ticket runs. Temp dirs only. Bash 3.2.
+# that needs `lore` exits 10 REASON=lore-missing, create-ticket runs. Since #590 path
+# resolution lives in claude/lore/, so the STE suite copy (5) carries lore/ too. Temp dirs only. Bash 3.2.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
@@ -55,9 +56,10 @@ check "lore: exit 10" 10 "$RC"
 check "lore: REASON" lore-missing "$(kv REASON "$OUT")"
 case "$ERR" in *"No such file"*) bad "lore: no 'No such file' error" ;; *) ok "lore: no 'No such file' error" ;; esac
 
-# 3. create-ticket runs from the copy (apply off: refused, not crashed)
+# 3. create-ticket runs from the copy (apply off: refused, not crashed). The config is
+# passed with --config; repo mode is gone (#590), so no .squad/config.json is read.
 P="$TMP/proj"; mkdir -p "$P/.squad" "$P/drafts/b1"; git -C "$P" init -q -b main
-printf '{"memory":"repo","apply":false}\n' > "$P/.squad/config.json"
+printf '{"apply":false}\n' > "$P/.squad/config.json"
 jq -n '{key:"D1",title:"t",description:"d",comments:[],source:{tracker:"github",url:""},
   meta:{draft_key:"D1",blocked_by:[],labels:[],review_label:"needs-review"}}' > "$P/drafts/b1/D1.json"
 OUT="$(cd "$P" && SQUAD_INCIDENTS=off bash "$H/create-ticket" --draft "$P/drafts/b1/D1.json" --batch-dir "$P/drafts/b1" --config "$P/.squad/config.json" --blocked-label stuck 2>"$TMP/err")"; RC=$?
@@ -75,9 +77,11 @@ EOP
 )"
 case "$PYOUT" in "$PR"/claude/modules/readiness/skills/chisel/SKILL.md) ok "validator: module path" ;; *) bad "validator: module path ([$PYOUT])" ;; esac
 
-# 5. the STE lint suite itself, run against a fresh copy (no hooks/, no stubs from above)
+# 5. the STE lint suite itself, run against a fresh copy (no hooks/, no stubs from above).
+# Path resolution lives in lore/ since #590, so the copy carries lore/ beside core.
 F="$TMP/fresh/claude"; mkdir -p "$F/modules"
 cp -R "$REPO_ROOT/claude/core" "$F/core"; cp -R "$REPO_ROOT/claude/modules/readiness" "$F/modules/readiness"
+cp -R "$REPO_ROOT/claude/lore" "$F/lore"
 OUT="$(cd "$TMP" && STE_TEST_TREE="$TMP/fresh" bash "$REPO_ROOT/scripts/test-ste-sh.sh" 2>&1)"; RC=$?
 check "STE lint suite passes in the copy" 0 "$RC"
 [ "$RC" -eq 0 ] || printf '%s\n' "$OUT" | grep '^FAIL' | head

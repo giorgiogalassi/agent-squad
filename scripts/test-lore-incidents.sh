@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the transcript-denial pass of claude/hooks/lore-checkpoint.sh
+# Tests the transcript-denial pass of claude/lore/hooks/lore-checkpoint.sh
 # (--incidents mode and the SessionEnd spawn). Plain bash 3.2; needs jq.
 # SQUAD_INCIDENTS_FILE is a temp file; no model call; the vault is a fixture.
 set -u
@@ -17,9 +17,10 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore-checkpoint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh} "$TMPROOT/hooks/../core/hooks"
-SUT="$TMPROOT/hooks/lore-checkpoint.sh"
+SUT="$TMPROOT/lore/hooks/lore-checkpoint.sh"
 # Fake claude: any model call would be a test bug.
 printf '#!/bin/sh\necho "fake claude called" >> "%s/claude-called"\nexit 1\n' "$TMPROOT" > "$TMPROOT/fakebin/claude"
 chmod +x "$TMPROOT/fakebin/claude"

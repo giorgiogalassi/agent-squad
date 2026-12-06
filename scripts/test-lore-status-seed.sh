@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/hooks/lore-status-seed.sh (#465): /seed's status.md is dated and
+# Tests claude/lore/hooks/lore-status-seed.sh (#465): /seed's status.md is dated and
 # agrees with the INDEX row; an existing status.md is untouched. Bash 3.2.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,10 +15,11 @@ lacks() { case "$3" in *"$2"*) bad "$1 (unexpected [$2] in [$3])" ;; *) ok "$1" 
 export SQUAD_INCIDENTS=off
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT"/claude/hooks/{lore,lore-status-seed.sh,vault-check.sh,decisions-lint.sh,squad-incidents.sh} "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
-SS="$TMPROOT/hooks/lore-status-seed.sh"
-VC="$TMPROOT/hooks/vault-check.sh"
+SS="$TMPROOT/lore/hooks/lore-status-seed.sh"
+VC="$TMPROOT/lore/hooks/vault-check.sh"
 V="$TMPROOT/v"; mkdir -p "$V"
 TODAY="$(date '+%Y-%m-%d')"
 printf '# Second Brain\n\n## Projects\n\n| Project | Status | Last updated |\n|---------|--------|--------------|\n| [[projects/p/status\\|p]] | active | %s |\n' "$TODAY" > "$V/INDEX.md"

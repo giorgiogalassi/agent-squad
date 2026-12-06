@@ -87,6 +87,10 @@
 #  21. no reference to the removed /ready skill (#587): no file spells skills/ready,
 #      ready-build.py or measure-build.py. Same scan and exclusions as check 20.
 #      Escape: `lint:removed-ready-ok` on the same line (tests that seed a stale ref).
+#  22. Lore is its own library (#590): no file under claude/lore/ sources or runs a file
+#      outside claude/lore/ (a `source`/`.` or `bash` whose target names core/hooks, ../../ or a
+#      squad-*.sh / worktree.sh script). Allowed: the `lore_squad_optional` calls (they do
+#      nothing when the squad script is absent). Escape: `lint:lore-own-ok` on the same line.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -795,12 +799,16 @@ check_module_agent_web_tools() {
 # longer has. JOURNAL.md and CHANGELOG* describe the old layout as history: excluded.
 # ---------------------------------------------------------------------
 check_no_moved_path_refs() {
-  local before="$VIOLATIONS" f hit line moved re
+  local before="$VIOLATIONS" f hit line moved lmoved re
   section "20. no live reference to a moved path"
   moved="$(for f in claude/core/hooks/*; do b="${f##*/}"; [ -e "claude/hooks/$b" ] || printf '%s|' "$b"; done)"
+  # #590: names Lore took into claude/lore/hooks that claude/hooks no longer has (the `lore` stub stays).
   moved="${moved%|}"
+  lmoved="$(for f in claude/lore/hooks/*; do b="${f##*/}"; [ -f "$f" ] && [ ! -e "claude/hooks/$b" ] && printf '%s|' "$b"; done)"
+  lmoved="${lmoved%|}"
   re='(^|[^[:alnum:]_.-])claude/(skills/(forge|archy|challenge|chisel)|agents/(reader|challenge)\.md)'
   [ -n "$moved" ] && re="$re|(^|[^[:alnum:]_.-])claude/hooks/($moved)([^[:alnum:]_.-]|\$)"
+  [ -n "$lmoved" ] && re="$re|(^|[^[:alnum:]_.-])(claude/hooks|\\\$\{?CLAUDE_PLUGIN_ROOT\}?/hooks|<plugin root>/hooks)/($lmoved)([^[:alnum:]_.-]|\$)"
   while IFS= read -r f; do
     case "$f" in scripts/squad-lint.sh|JOURNAL.md|CHANGELOG*|./JOURNAL.md|./CHANGELOG*) continue ;; esac
     hit="$(grep -nE "$re" "$f" 2>/dev/null | grep -vF 'lint:moved-path-ok')"
@@ -832,6 +840,25 @@ EOF5
   [ "$VIOLATIONS" -eq "$before" ] && ok "no file references the removed /ready skill"
 }
 
+# ---------------------------------------------------------------------
+# Check 22: claude/lore/ sources or runs nothing outside claude/lore/ (#590).
+# ---------------------------------------------------------------------
+check_lore_own_library() {
+  local before="$VIOLATIONS" f hit re line
+  section "22. Lore does not depend on squad files"
+  re='(^|[;&|(`[:space:]])(source|\.|bash|sh|exec)[[:space:]]+[^#]*(core/hooks|\.\./\.\./|squad-[a-z-]+\.sh|worktree\.sh)'
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    hit="$(grep -nE "$re" "$f" 2>/dev/null | grep -v 'lore_squad_optional' | grep -vF 'lint:lore-own-ok' | grep -vE '^[0-9]+:[[:space:]]*#')"
+    [ -n "$hit" ] && while IFS= read -r line; do
+      fail "$f:${line%%:*}: Lore file sources or runs a file outside claude/lore/ (#590)"
+    done <<EOF6
+$hit
+EOF6
+  done < <(find claude/lore -type f 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no claude/lore file depends on a file outside claude/lore"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -853,6 +880,7 @@ check_tracker_verbs_only
 check_module_agent_web_tools
 check_no_moved_path_refs
 check_no_removed_ready_refs
+check_lore_own_library
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

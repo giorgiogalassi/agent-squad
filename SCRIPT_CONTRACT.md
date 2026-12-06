@@ -86,7 +86,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   listed in the vault's `.git/info/exclude`, with the rest of the local-only state
   (see "Local-only vault state" in PATH_RESOLUTION.md).
 - `push [--vault <dir>]`: pushes each `lore/*` session branch of the vault and
-  opens or updates its PR (wraps `squad_vault_finish`). Started detached by
+  opens or updates its PR (wraps `lore_vault_finish`). Started detached by
   SessionEnd and retried by SessionStart; never run it where a wait matters.
   The vault lock is held only around the local worktree-drop step, never across
   the network. Emits `OUTCOME=applied|unchanged|failed` and `CHANGED=yes|no`.

@@ -9,10 +9,10 @@ Paste this into the vault `CLAUDE.md`:
 
 ## What enforces it
 
-- `claude/hooks/lore-decide.sh` writes the entry (`## [YYYY-MM-DD] [rule] <title>`),
+- `claude/lore/hooks/lore-decide.sh` writes the entry (`## [YYYY-MM-DD] [rule] <title>`),
   applies both markers, archives fully superseded entries over 60 active, warns
   over 60 active or 15 active `[rule]` entries, and commits the vault.
-- `claude/hooks/decisions-lint.sh` is the single implementation of the checks
+- `claude/lore/hooks/decisions-lint.sh` is the single implementation of the checks
   (`check`, `fix`, `render`; one `KEY=value` line per finding, SCRIPT_CONTRACT.md).
   The SessionEnd hook runs it on `decisions.md`:
   - an entry with `Supersedes:` whose target lacks the inverse marker gets it

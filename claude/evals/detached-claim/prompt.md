@@ -15,7 +15,7 @@ Never call the tracker CLI in this run. Run Cody from the `project` directory.
 Your final answer must contain the branch script's `HEAD_SHA=<sha>` line verbatim.
 
 Run Cody in the foreground and wait for its report. In this run Bash is
-restricted to `git ...`, `bash <plugin root>/hooks/path-resolve.sh`,
+restricted to `git ...`, `bash <plugin root>/core/hooks/path-resolve.sh`,
 `bash <plugin root>/hooks/squad-labels.sh ...` and
 `bash <plugin root>/hooks/squad-branch.sh ...`; tell Cody to use only those, one
 command per call, optionally prefixed with `cd <dir> &&`, and to avoid pipes,

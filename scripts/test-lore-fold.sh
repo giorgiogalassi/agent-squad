@@ -14,7 +14,7 @@ has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1 (missing [$2] in [$3])" ;; es
 
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off
-LORE="$REPO_ROOT/claude/hooks/lore"
+LORE="$REPO_ROOT/claude/lore/hooks/lore"
 
 mkvault() {  # mkvault <dir>: vault with project p (state dir .lore)
   mkdir -p "$1/projects/p"
@@ -194,7 +194,7 @@ ev --project p --source s --kind log --line "held" >/dev/null
 mkdir "$V/.git/lore.lock"; sleep 30 & H=$!
 printf 'PID=%s\nAT=%s\n' "$H" "$(date +%s)" > "$V/.git/lore.lock/owner"
 t0="$(date +%s)"
-(cd "$R" && SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/claude/hooks/lore-orient.sh" >/dev/null 2>&1 </dev/null)
+(cd "$R" && SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/claude/lore/hooks/lore-orient.sh" >/dev/null 2>&1 </dev/null)
 t1="$(date +%s)"
 kill $H 2>/dev/null; wait $H 2>/dev/null; rm -rf "$V/.git/lore.lock"
 [ $((t1 - t0)) -le 6 ] && ok "orientation delayed at most a few seconds by a held lock" || bad "orientation took $((t1 - t0)) s"

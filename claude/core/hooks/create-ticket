@@ -86,8 +86,8 @@ if [ "$PRE" = 0 ]; then
   fi
 fi
 
-squad_resolve || fail20 not-configured "path resolution failed; run /lore start (vault), or create .squad/config.json with {\"schema_version\":0,\"memory\":\"repo\"} (repo mode)"
-[ -n "${STATE_DIR:-}" ] || fail20 not-configured "no project resolved; run /lore start (vault), or create .squad/config.json with {\"schema_version\":0,\"memory\":\"repo\"} (repo mode)"
+squad_resolve || fail20 not-configured "path resolution failed; run /lore start"
+[ -n "${STATE_DIR:-}" ] || fail20 not-configured "no project resolved; run /lore start"
 
 if [ "$HAVE_CONFIG" = 0 ] && [ -f "$SQUAD_DIR/config.json" ]; then CONFIG="$SQUAD_DIR/config.json"; fi
 TRACKER=github
