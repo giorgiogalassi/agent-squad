@@ -129,7 +129,8 @@ mv "$TMPROOT/hooks/lore.off" "$TMPROOT/hooks/lore"
 NE="$TMPROOT/envnone"; : > "$NE"
 (cd "$TMPROOT" && printf '{"cwd":"%s"}' "$PROJ" | env -u HOME -u XDG_DATA_HOME SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$NE" bash "$H")
 grep -q '^export LORE_BIN=' "$NE" && bad "env: LORE_BIN exported without HOME/XDG" || ok "env: no LORE_BIN without HOME/XDG"
-grep -q '^export SQUAD_DIR=' "$NE" && ok "env: other values still exported" || bad "env: nothing exported without HOME"
+# No shim can be found without HOME/XDG: squad-lore exits 20 (Lore missing) and nothing is exported (#594).
+[ ! -s "$NE" ] && ok "env: nothing exported without HOME (Lore missing)" || bad "env: exported something without HOME"
 
 # Documented client snippet: no shim and no LORE_BIN is a silent no-op.
 snip='"${LORE_BIN:-$HOME/.local/share/lore/bin/lore}" "$@"'

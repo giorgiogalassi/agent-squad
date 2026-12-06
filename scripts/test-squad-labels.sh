@@ -45,13 +45,20 @@ cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/squad-lore" "$SUT_D
 # core/hooks-conn: same script, but path-resolve.sh is replaced by a stub that always
 # reports connected (the real one needs jq to say "connected", and has its own
 # tests), so config handling can be exercised with jq hidden or config missing.
-cp "$TMPROOT/core/hooks/$SUT_NAME" "$TMPROOT/core/hooks/squad-common.sh" "$TMPROOT/core/hooks/squad-lore" "$TMPROOT/core/hooks-conn/"
+cp "$TMPROOT/core/hooks/$SUT_NAME" "$TMPROOT/core/hooks/squad-common.sh" "$TMPROOT/core/hooks-conn/"
 cat > "$TMPROOT/core/hooks-conn/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=fixture"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/fixture/.squad"
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/fixture/.squad"
 EOP
+# squad-lore here answers `resolve` with that stub's output (same reason: no jq needed).
+cat > "$TMPROOT/core/hooks-conn/squad-lore" <<'EOP'
+#!/usr/bin/env bash
+[ "${1:-}" = resolve ] && exec bash "$(dirname "$0")/path-resolve.sh"
+exec "$(dirname "$0")/../hooks/squad-lore" "$@"
+EOP
+chmod +x "$TMPROOT/core/hooks-conn/squad-lore"
 # nojq: every tool on the system PATH dirs except jq.
 for d in /bin /usr/bin; do
   for f in "$d"/*; do
