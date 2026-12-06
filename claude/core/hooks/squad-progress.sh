@@ -12,6 +12,7 @@ esac
 case "${1:-}" in
   append|log|where)
     if [ -f "$_SP_LORE" ]; then exec bash "$_SP_LORE" "$@"; fi
+    echo "REASON=lore-missing"
     echo "lore not installed beside core; squad-progress.sh needs it" >&2; exit 10 ;;
 esac
 echo "usage: squad-progress.sh append|log|run-write|run-row|run-rename|run-status|where ..." >&2

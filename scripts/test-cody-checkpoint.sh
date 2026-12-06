@@ -18,7 +18,7 @@ mkdir -p "$TMPROOT/hooks" "$TMPROOT/fakebin"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{cody-checkpoint.sh,squad-incidents.sh,lore} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,squad-progress.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,squad-progress.sh,squad-run.sh,squad-lore,lore-core} "$TMPROOT/hooks/../core/hooks"
 SUT="$TMPROOT/hooks/cody-checkpoint.sh"
 # Fake gh: `pr list` prints "<number> <base>" when FAKE_PR is set, nothing otherwise.
 printf '#!/bin/sh\n[ -n "$FAKE_PR" ] && echo "$FAKE_PR"\nexit 0\n' > "$TMPROOT/fakebin/gh"
