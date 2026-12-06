@@ -421,7 +421,7 @@ def run_script(cmd, ok_codes):
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           universal_newlines=True)
     if proc.returncode not in ok_codes:
-        raise Unreadable("%s exit %d: %s" % (os.path.basename(cmd[1] if len(cmd) > 1 else cmd[0]),
+        raise Unreadable("%s exit %d: %s" % (os.path.basename(next(c for c in cmd[1:] if not c.startswith("-"))),
                                              proc.returncode, proc.stderr.strip()))
     return proc.stdout.splitlines()
 

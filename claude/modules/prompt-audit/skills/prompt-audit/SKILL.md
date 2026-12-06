@@ -11,6 +11,8 @@ allowed-tools: Read, Bash
 
 Measure the cost of the plugin's prompt files and write one report. The skill never edits a prompt file.
 
+<!-- squad-lint: stateless -->
+
 ## Command: audit [path|--all]
 
 Without an argument, treat the command as `audit --all`.
