@@ -57,6 +57,13 @@ EOF_RESOLVED
 PROJ="$VAULT/projects/$DISPLAY"
 STATE_NAME="$(basename "${STATE_DIR_R:-.lore}")"
 LOG="$PROJ/.cody-checkpoint.log"
+# The log must not show in `git status` (#455): one exclude line, no Lore verb for it. Never fails.
+_ex="$(git -C "$VAULT" rev-parse --git-path info/exclude 2>/dev/null)"
+if [ -n "$_ex" ]; then
+  case "$_ex" in /*) ;; *) _ex="$VAULT/$_ex" ;; esac
+  grep -qxF 'projects/*/.cody-checkpoint.log' "$_ex" 2>/dev/null \
+    || { mkdir -p "$(dirname "$_ex")" 2>/dev/null; printf 'projects/*/.cody-checkpoint.log\n' >> "$_ex" 2>/dev/null; }
+fi
 # The summary is working state, written by `squad-run.sh env-write` (the session worktree in a
 # PR-mode vault, never the vault checkout); Ralph reads it with `squad-run.sh where --file env`.
 # env-write refuses (rc 10) in a direct-mode vault off its default branch.

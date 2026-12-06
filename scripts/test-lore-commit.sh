@@ -143,7 +143,7 @@ for s in lore-decide lore-map vault-check batch-audit lore-journal-pointer vault
   sf="$REPO_ROOT/claude/lore/hooks/$s.sh"; [ -f "$sf" ] || sf="$REPO_ROOT/claude/hooks/$s.sh"
   n="$(grep -v '^[[:space:]]*#' "$sf" | grep -cE 'lore_vault_commit|git .*(commit|push)')"
   check "$s.sh has no direct vault commit" 0 "$n"
-  has "$s.sh calls lore commit" "lore" "$(grep -E 'lore" commit|LORE.* commit' "$sf" | head -1)"
+  has "$s.sh calls lore commit" "lore" "$(grep -E 'lore" commit|LORE.* commit|squad_lore commit' "$sf" | head -1)"
 done
 
 # lint check 13

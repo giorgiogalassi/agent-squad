@@ -3,6 +3,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
+. "$(dirname "$0")/lib/lore-shim.sh"
 test_tmp_init test-batch-audit
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
@@ -15,8 +16,9 @@ mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{lore,batch-audit.sh,squad-incidents.sh} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,path-resolve.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,squad-lore,path-resolve.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
 BA="$TMPROOT/hooks/batch-audit.sh"
+test_lore_shim "$TMPROOT" "$TMPROOT/xdg"
 export SQUAD_INCIDENTS=off
 V="$TMPROOT/vault"; P="$V/projects/demo"; SQ="$P/.squad"; mkdir -p "$SQ/issues"
 git -C "$V" init -q 2>/dev/null
