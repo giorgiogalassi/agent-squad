@@ -32,6 +32,7 @@ on:
       - "claude/core/hooks/squad-route.sh"
       - "scripts/test-squad-progress.sh"
       - "claude/core/hooks/squad-progress.sh"
+      - "claude/core/hooks/squad-run.sh"
       - "claude/hooks/squad-pr-desc.sh"
       - "claude/core/hooks/squad-labels.sh"
       - "scripts/test-squad-branch.sh"

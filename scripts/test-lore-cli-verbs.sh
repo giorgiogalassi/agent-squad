@@ -15,7 +15,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$TMPROOT/lore/hooks" "$TMPROOT/core/hooks"
 cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-common.sh} "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-run.sh,squad-lore,squad-common.sh,lore-core} "$TMPROOT/core/hooks/"
 # A fixed path-resolve stub: one mapped project "proj" in the fixture vault.
 cat > "$TMPROOT/lore/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
@@ -25,6 +25,11 @@ echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squa
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 EOP
 cp "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
+
+# The Lore shim squad-run.sh reaches the vault through (squad_lore); LORE_PLUGIN_DIR is the fixture tree.
+export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/bin"
+printf '#!/bin/sh\nLORE_PLUGIN_DIR='"'%s'"'\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$TMPROOT/lore" > "$XDG_DATA_HOME/lore/bin/lore"
+chmod 755 "$XDG_DATA_HOME/lore/bin/lore"
 
 V="$TMPROOT/vault"
 git init -q -b main "$V"; mkdir -p "$V/projects/proj/.squad"
