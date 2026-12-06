@@ -838,10 +838,24 @@ def protected_spans(text, patterns):
     return spans
 
 
+def modal_kinds_only(spans):
+    """Keep one span per modal word: a split or merge changes how often a
+    modal occurs but not which ones the file uses, so only a modal that
+    appears or disappears counts as touched (the judge rules on strength)."""
+    out, seen = [], set()
+    for span in spans:
+        if span[1] == "modal":
+            if span[2] in seen:
+                continue
+            seen.add(span[2])
+        out.append(span)
+    return out
+
+
 def run_protect(before, after, patterns_path):
     patterns = load_patterns(patterns_path)
-    sb = protected_spans(read_text(before), patterns)
-    sa = protected_spans(read_text(after), patterns)
+    sb = modal_kinds_only(protected_spans(read_text(before), patterns))
+    sa = modal_kinds_only(protected_spans(read_text(after), patterns))
     count_b, count_a = {}, {}
     for _, kind, txt in sb:
         count_b[(kind, txt)] = count_b.get((kind, txt), 0) + 1

@@ -86,6 +86,10 @@ OUT="$(py protect --before "$T/b.md" --after "$T/a.md")"
 has "lint pattern touched" "$OUT" "|lint-pattern"
 printf 'The cat sat.\n' > "$T/b.md"; printf 'A cat sat down.\n' > "$T/a.md"
 py protect --before "$T/b.md" --after "$T/a.md" >/dev/null; [ $? -eq 0 ] && ok "prose rewrite is free" || bad "prose rewrite"
+printf 'You must read the file and write the result.\n' > "$T/b.md"; printf 'You must read the file.\nYou must write the result.\n' > "$T/a.md"
+py protect --before "$T/b.md" --after "$T/a.md" >/dev/null; [ $? -eq 0 ] && ok "split repeating a modal is free" || bad "split repeating a modal"
+printf 'You must read the file.\nYou must write the result.\n' > "$T/b.md"; printf 'You should read the file and write the result.\n' > "$T/a.md"
+py protect --before "$T/b.md" --after "$T/a.md" >/dev/null; [ $? -eq 10 ] && ok "changed modal kind is touched" || bad "changed modal kind"
 py protect --before "$T/b.md" --after "$T/none.md" >/dev/null 2>&1; [ $? -eq 20 ] && ok "protect unreadable 20" || bad "protect unreadable"
 
 # judge-parse
