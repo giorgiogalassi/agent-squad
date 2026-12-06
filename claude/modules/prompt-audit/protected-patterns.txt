@@ -1,0 +1,13 @@
+# Lines a rewrite must keep byte for byte because scripts/squad-lint.sh greps for them.
+# One Python regex per line; blank lines and lines that start with # are ignored. Kept by hand:
+# when squad-lint gains a pattern that matches prose, add it here.
+squad-lint: stateless
+does no work itself
+Path resolution protocol
+SQUAD_PROJECT_ROOT
+squad-lore resolve
+path-resolve\.sh
+lint:[a-z-]+-ok
+prompt-audit:repeat-ok
+^## Description drift$
+\$\{?CLAUDE_PLUGIN_ROOT\}?/

@@ -31,6 +31,15 @@ files in scope and write one Markdown report (the only file written).
 Stdout: REPORT, SUMMARY_FILES, SUMMARY_ALWAYS_LOADED, SUMMARY_WASTE,
 SUMMARY_DRIFT, SUMMARY_FINDINGS, SUMMARY_WARNINGS, SUMMARY_SAVINGS. Exit 0 ok,
 2 usage, 20 a script failed (REASON=<text>, nothing written).
+
+Verb `instr`: list the behaviour-bearing sentences, list items and table rows
+of one file, one INSTR line each. Verb `protect`: report protected spans a
+rewrite touched. Verb `judge-parse`: check the instruction judge's output and
+print the verdict. See SCRIPT_CONTRACT.md.
+
+  prompt-audit.py instr --file <path> [--prefix B|A]
+  prompt-audit.py protect --before <file> --after <file> [--patterns <file>]
+  prompt-audit.py judge-parse --before <instr file> --after <instr file> --judge <file>
 """
 
 import subprocess
@@ -50,7 +59,7 @@ class Unreadable(Exception):
 
 def usage(msg):
     sys.stderr.write("prompt-audit.py: %s\n" % msg)
-    sys.stderr.write("usage: prompt-audit.py <load|dups|report> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
+    sys.stderr.write("usage: prompt-audit.py <load|dups|report|instr|protect|judge-parse> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
     sys.exit(2)
 
 
@@ -616,10 +625,331 @@ def run_report(root, scope, out, config_path, budget_path, glossary):
     print("SUMMARY_SAVINGS=%s" % fmt(round(total_sav, 2)))
 
 
+# ---------------------------------------------------------------------------
+# Verbs `instr`, `protect`, `judge-parse`: the instruction check of `fix`.
+# ---------------------------------------------------------------------------
+
+IMPERATIVES = frozenset("""
+add allow append apply ask assert avoid build call cap change check choose
+clear close collect commit compare compute confirm continue copy count create
+decide define delete describe detect disable do download drop edit enable end
+ensure escalate execute exit explain extract fail fetch find fix flag follow
+format generate get give go grep ignore include inspect install invoke keep
+leave limit list load log make map mark match merge move name note open
+output parse pass pick place post prefer prepare print pull push put read
+record refer register remove rename render repeat replace report resolve
+respond restart retry return reuse review run save scan search select send
+set show skip sort split start state stop store strip summarize take test
+treat try update use validate verify wait warn write
+""".split())
+
+MODAL_RE = re.compile(r"\b(must not|must|never|always|only|should not|should|may not|may|do not|don't|cannot|can't)\b", re.I)
+CONDITION_RE = re.compile(r"\b(if|when|unless|before|after|until|once|otherwise)\b", re.I)
+OUTPUT_RE = re.compile(r"\b(returns?|prints?|outputs?|writes?|emits?|reads?)\b|\boutput is\b|\bthe result is\b", re.I)
+NUMBER = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+QUANTITY_RE = re.compile(
+    r"\b(?:at most|at least|up to|no more than|exactly|max(?:imum)?|cap(?:ped)?(?: at)?)\s+%s\b"
+    r"|\b%s\s+(?:items?|lines?|words?|characters?|chars|tokens?|rounds?|retries|retry)\b" % (NUMBER, NUMBER), re.I)
+KEY_RE = re.compile(r"\b[A-Z][A-Z0-9_]{2,}=")
+EXIT_RE = re.compile(r"\bexit(?:s| code)?\s+\d+\b", re.I)
+INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
+TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+TABLE_HEADER_RE = re.compile(r"\b(rule|step|verb|key|exit|action)s?\b", re.I)
+FORMS = ("table-rule", "contract", "output", "quantity", "condition", "modal", "imperative")
+
+
+def instr_form(text, table_rule=False):
+    """Return the form label of a unit, or None. The most specific form wins."""
+    if table_rule:
+        return "table-rule"
+    if KEY_RE.search(text) or EXIT_RE.search(text) or INLINE_CODE_RE.search(text):
+        return "contract"
+    if OUTPUT_RE.search(text):
+        return "output"
+    if QUANTITY_RE.search(text):
+        return "quantity"
+    if CONDITION_RE.search(text):
+        return "condition"
+    if MODAL_RE.search(text):
+        return "modal"
+    words = re.findall(r"[A-Za-z']+", text)
+    if words and words[0].lower() in IMPERATIVES:
+        return "imperative"
+    return None
+
+
+def normalize_text(text):
+    text = re.sub(r"[*_]{1,3}(?=\S)([^*_]*?\S)[*_]{1,3}", r"\1", text) if "*" in text or "_" in text else text
+    return re.sub(r"\s+", " ", text.replace("|", "/")).strip()
+
+
+def body_start(lines):
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() == "---":
+                return i + 1
+    return 0
+
+
+def instr_units(text):
+    """Return [(line, text, table_rule)] for sentences, list items and table rows.
+
+    Frontmatter, fenced code and headings are skipped; a table row counts as one unit.
+    """
+    lines = text.split("\n")
+    units, cur = [], []
+
+    def flush():
+        if cur and cur[1].strip():
+            at, body, begin = cur[0], cur[1], 0
+            parts = []
+            # Split on a sentence end, but never inside an inline code span.
+            masked = INLINE_CODE_RE.sub(lambda m: "\0" * len(m.group(0)), body)
+            for m in SENTENCE_END_RE.finditer(masked):
+                parts.append(body[begin:m.end()].strip())
+                begin = m.end()
+            if body[begin:].strip():
+                parts.append(body[begin:].strip())
+            for part in parts:
+                units.append((at, part, False))
+        del cur[:]
+
+    in_fence = False
+    header_rule = None
+    for no in range(body_start(lines), len(lines)):
+        raw, lineno = lines[no], no + 1
+        if FENCE_RE.match(raw):
+            flush()
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if TABLE_ROW_RE.match(raw):
+            flush()
+            if TABLE_SEP_RE.match(raw):
+                continue
+            nxt = lines[no + 1] if no + 1 < len(lines) else ""
+            if header_rule is None and TABLE_SEP_RE.match(nxt):
+                header_rule = bool(TABLE_HEADER_RE.search(raw))
+                continue
+            cells = [c.strip() for c in raw.strip().strip("|").split("|")]
+            units.append((lineno, " ; ".join(c for c in cells if c), bool(header_rule)))
+            continue
+        header_rule = None
+        if not raw.strip() or HEADING_RE.match(raw):
+            flush()
+            continue
+        li = LIST_RE.match(raw)
+        if li:
+            flush()
+            cur.extend([lineno, li.group(1).strip()])
+        elif cur:
+            cur[1] += " " + raw.strip()
+        else:
+            cur.extend([lineno, raw.strip()])
+    flush()
+    return units
+
+
+def run_instr(path, prefix):
+    text = read_text(path)
+    n = 0
+    for lineno, unit, table_rule in instr_units(text):
+        form = instr_form(unit, table_rule)
+        if form is None:
+            continue
+        n += 1
+        print("INSTR=%s%d|%d|%s|%s" % (prefix, n, lineno, form, normalize_text(unit)))
+    print("INSTRS=%d" % n)
+
+
+TOOL_NAMES = ("Read", "Write", "Edit", "Bash", "Grep", "Glob", "Task", "Agent", "WebFetch", "WebSearch",
+              "NotebookEdit", "TodoWrite", "Skill")
+TOOL_RE = re.compile(r"\b(%s)\b" % "|".join(TOOL_NAMES))
+PATH_RE = re.compile(r"(?<![\w/.$-])(?:~/|\./|\.\./|\$\{?\w+\}?/)?[\w.-]+(?:/[\w.${}*-]+)+/?|(?<![\w/.-])[\w-]+\.(?:md|py|sh|json|txt|yaml|yml|toml)\b")
+QUOTED_RE = re.compile(r'"[^"\n]{2,}"|“[^”\n]{2,}”')
+COMMAND_WORDS = ("git", "gh", "bash", "sh", "python", "python3", "npm", "npx", "node", "grep", "sed", "awk",
+                 "cat", "ls", "cd", "curl", "jq", "make", "chmod", "mkdir", "rm", "cp", "mv", "echo", "find")
+TEMPLATE_RE = re.compile(r"<[A-Za-z][\w .:|/-]*>|\{\{[^}]+\}\}|\b[A-Z][A-Z0-9_]{2,}=")
+
+
+def load_patterns(path):
+    pats = []
+    for raw in read_text(path).split("\n"):
+        raw = raw.strip()
+        if raw and not raw.startswith("#"):
+            try:
+                pats.append(re.compile(raw))
+            except re.error as exc:
+                raise Unreadable("%s: bad pattern %r: %s" % (path, raw, exc))
+    return pats
+
+
+def classify_code(body):
+    first = body.split()[0] if body.split() else body
+    if TOOL_RE.fullmatch(body):
+        return "tool-name"
+    if first in COMMAND_WORDS or (" " in body and re.match(r"^[\w./-]+ ", body) and not PATH_RE.fullmatch(body)):
+        return "command"
+    if PATH_RE.fullmatch(body):
+        return "path"
+    return "code"
+
+
+def protected_spans(text, patterns):
+    """Return a list of (line, kind, text) for every protected span of `text`."""
+    spans = []
+    lines = text.split("\n")
+    start = body_start(lines)
+    if start:
+        spans.append((1, "frontmatter", "\n".join(lines[:start])))
+    in_fence = False
+    for no in range(start, len(lines)):
+        raw, lineno = lines[no], no + 1
+        if FENCE_RE.match(raw):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            kind = "template" if TEMPLATE_RE.search(raw) else "code"
+            if raw.strip():
+                spans.append((lineno, kind, raw.strip()))
+            continue
+        for pat in patterns:
+            if pat.search(raw):
+                spans.append((lineno, "lint-pattern", raw.strip()))
+                break
+        rest = raw
+        for m in INLINE_CODE_RE.finditer(raw):
+            body = m.group(0)[1:-1]
+            spans.append((lineno, classify_code(body), body))
+        rest = INLINE_CODE_RE.sub(" ", rest)
+        for m in QUOTED_RE.finditer(rest):
+            spans.append((lineno, "quoted", m.group(0)))
+        rest = QUOTED_RE.sub(" ", rest)
+        for m in TEMPLATE_RE.finditer(rest):
+            spans.append((lineno, "template", m.group(0)))
+        for m in PATH_RE.finditer(rest):
+            spans.append((lineno, "path", m.group(0)))
+        for m in TOOL_RE.finditer(rest):
+            spans.append((lineno, "tool-name", m.group(0)))
+        for m in MODAL_RE.finditer(rest):
+            spans.append((lineno, "modal", m.group(0).lower()))
+    return spans
+
+
+def run_protect(before, after, patterns_path):
+    patterns = load_patterns(patterns_path)
+    sb = protected_spans(read_text(before), patterns)
+    sa = protected_spans(read_text(after), patterns)
+    count_b, count_a = {}, {}
+    for _, kind, txt in sb:
+        count_b[(kind, txt)] = count_b.get((kind, txt), 0) + 1
+    for _, kind, txt in sa:
+        count_a[(kind, txt)] = count_a.get((kind, txt), 0) + 1
+    touched = []
+    seen = {}
+    for line, kind, txt in sb:  # a span that is gone or occurs fewer times
+        key = (kind, txt)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > count_a.get(key, 0):
+            touched.append((line, kind))
+    seen = {}
+    for line, kind, txt in sa:  # a span that is new or occurs more often
+        key = (kind, txt)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > count_b.get(key, 0):
+            touched.append((line, kind))
+    for line, kind in touched:
+        print("PROTECTED_TOUCH=%d|%s" % (line, kind))
+    print("TOUCHED=%d" % len(touched))
+    return 10 if touched else 0
+
+
+class Malformed(Exception):
+    pass
+
+
+def instr_ids(path):
+    ids = []
+    for raw in read_text(path).split("\n"):
+        if raw.startswith("INSTR="):
+            ids.append(raw[len("INSTR="):].split("|", 1)[0])
+    return ids
+
+
+def run_judge_parse(before, after, judge):
+    b_ids, a_ids = instr_ids(before), instr_ids(after)
+    b_set, a_set = set(b_ids), set(a_ids)
+    seen, blocked = set(), 0
+    for no, raw in enumerate(read_text(judge).split("\n"), 1):
+        if not raw.strip():
+            continue
+        if not raw.startswith("JUDGE="):
+            raise Malformed("line %d is not a JUDGE= line" % no)
+        parts = raw[len("JUDGE="):].split("|", 2)
+        ident, value = parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""
+        if ident not in b_set and ident not in a_set:
+            raise Malformed("line %d: unknown id %s" % (no, ident))
+        if ident in seen:
+            raise Malformed("line %d: duplicate id %s" % (no, ident))
+        seen.add(ident)
+        if ident in b_set:
+            if value not in ("same", "weakened", "dropped"):
+                raise Malformed("line %d: %s needs same, weakened or dropped, got %r" % (no, ident, value))
+        elif value != "added":
+            raise Malformed("line %d: %s needs added, got %r" % (no, ident, value))
+        if value != "same":
+            blocked += 1
+    missing = [i for i in b_ids if i not in seen]
+    if missing:
+        raise Malformed("no judge line for %s" % ", ".join(missing))
+    print("VERDICT=%s" % ("block" if blocked else "pass"))
+    print("BLOCKED=%d" % blocked)
+
+
+def main_check(verb, rest):
+    opts = {}
+    allowed = {"instr": ("--file", "--prefix"), "protect": ("--before", "--after", "--patterns"),
+               "judge-parse": ("--before", "--after", "--judge")}[verb]
+    while rest:
+        flag = rest.pop(0)
+        if flag in allowed and rest:
+            opts[flag] = rest.pop(0)
+        else:
+            usage("unknown or incomplete option %s" % flag)
+    need = {"instr": ("--file",), "protect": ("--before", "--after"), "judge-parse": ("--before", "--after", "--judge")}[verb]
+    for flag in need:
+        if flag not in opts:
+            usage("%s is required" % flag)
+    try:
+        if verb == "instr":
+            prefix = opts.get("--prefix", "I")
+            if not re.fullmatch(r"[A-Za-z]+", prefix):
+                usage("--prefix must be letters")
+            run_instr(opts["--file"], prefix)
+            return 0
+        if verb == "protect":
+            default = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "protected-patterns.txt")
+            return run_protect(opts["--before"], opts["--after"], opts.get("--patterns", default))
+        try:
+            run_judge_parse(opts["--before"], opts["--after"], opts["--judge"])
+        except Malformed as exc:
+            print("REASON=%s" % exc)
+            sys.stderr.write("prompt-audit.py: malformed judge output: %s\n" % exc)
+            return 10
+    except Unreadable as exc:
+        sys.stderr.write("prompt-audit.py: %s\n" % exc)
+        return 20
+    return 0
+
+
 def main(argv):
-    if not argv or argv[0] not in ("load", "dups", "report"):
+    if not argv or argv[0] not in ("load", "dups", "report", "instr", "protect", "judge-parse"):
         usage("unknown or missing verb")
     verb = argv[0]
+    if verb in ("instr", "protect", "judge-parse"):
+        return main_check(verb, argv[1:])
     opts, rest = {}, argv[1:]
     while rest:
         flag = rest.pop(0)

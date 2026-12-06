@@ -11,6 +11,7 @@
     "./lore/agents/lore.md",
     "./agents/reven.md",
     "./modules/readiness/agents/challenge.md",
-    "./modules/readiness/agents/reader.md"
+    "./modules/readiness/agents/reader.md",
+    "./modules/prompt-audit/agents/instruction-judge.md"
   ]
 }
