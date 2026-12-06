@@ -202,6 +202,18 @@ words are never findings. A step list is any numbered list under any heading plu
 bulleted lists under the procedure headings. A glossary that defines a term twice
 exits 2 with the term on stderr; an unknown `--profile` value exits 2.
 
+## Exception: `prompt-audit.py`
+
+`claude/modules/prompt-audit/hooks/prompt-audit.py <verb>` (standard library only) is one script with
+verbs. The verb `load` exists now; `dups`, `report`, `instr`, `protect`, `judge-parse`, `fix-gate` and
+`budget` come in later issues. `load --plugin-root <dir> [--config <load-classes.json>]
+[--budget <prompt-budget.json>]` reads `plugin.json` and the skill and agent frontmatter, and estimates
+tokens as `ceil(characters / chars_per_token)` with no network. Stdout: `FILE=<path>|<class>|<est_tokens>|<weight>|<weighted>`
+(class `always`, `preloaded`, `invocation` or `ralph`), `CTX=<context>|<path>`, `CLASS_TOTAL=<class>|<tokens>|<weighted>`,
+`ALWAYS_LOADED=<tokens>`, `RALPH_WEIGHTED=<weighted>`, `UNMEASURED=<hook script>` per runtime hook, then
+`OUTCOME=ok`. It writes nothing, so it emits no `CHANGED`. Exit 0 ok, 2 usage, 20 unreadable
+`plugin.json`, config or budget; exit 10 is not used.
+
 ## The `ste.sh` verb
 
 `claude/modules/readiness/hooks/ste.sh lint --file <path>` runs `ste-lint.py` on

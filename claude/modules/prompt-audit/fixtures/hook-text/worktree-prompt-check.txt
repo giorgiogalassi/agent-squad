@@ -1,0 +1,1 @@
+Worktree check: the prompt names an issue that already has a worktree. Work in that worktree and do not switch branches.

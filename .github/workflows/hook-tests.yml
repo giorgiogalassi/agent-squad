@@ -90,6 +90,9 @@ on:
       - "scripts/test-squad-readiness.sh"
       - "claude/hooks/squad-suite.sh"
       - "scripts/test-squad-suite.sh"
+      - "scripts/test-prompt-audit.sh"
+      - "claude/modules/prompt-audit/**"
+      - "claude/core/prompt-budget.json"
       - ".github/workflows/hook-tests.yml"
 
 permissions:
@@ -242,3 +245,7 @@ jobs:
       - name: Run scripts/test-squad-graph.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-graph.sh; else bash scripts/test-squad-graph.sh; fi
+
+      - name: Run scripts/test-prompt-audit.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit.sh; else bash scripts/test-prompt-audit.sh; fi

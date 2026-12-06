@@ -1,0 +1,17 @@
+{
+  "claude_code_version": "2.1.337",
+  "docs_checked": "2026-12-06",
+  "docs_sources": [
+    "https://code.claude.com/docs/en/skills",
+    "https://code.claude.com/docs/en/sub-agents",
+    "https://code.claude.com/docs/en/hooks"
+  ],
+  "listing": {
+    "max_desc_chars": 1536,
+    "budget_fraction": 0.01
+  },
+  "chars_per_token": 3.5,
+  "calibrated": false,
+  "always_loaded_budget_tokens": 0,
+  "ralph_weighted_warn": null
+}

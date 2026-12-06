@@ -693,7 +693,7 @@ check_chisel_categories() {
 # Check 16: module boundary (ADR-0006). Files under claude/modules/readiness/
 # reference only claude/core/ and the module's own directory.
 # ---------------------------------------------------------------------
-MODULE_DIRS="claude/modules/readiness"
+MODULE_DIRS="claude/modules/readiness claude/modules/prompt-audit"
 
 # normpath <path>: collapse . and .. segments (the path is relative to the repo root).
 normpath() {
