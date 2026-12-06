@@ -81,16 +81,29 @@ def write_if_changed(path, text):
     return True
 
 
-def state_name(vault):
-    """The vault's state directory name, as decided by path-resolve.sh."""
-    env = dict(os.environ, SECOND_BRAIN_PATH=vault)
+SQUAD_LORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "squad-lore")
+
+
+def squad_lore(args, env=None, timeout=180):
+    """Run `squad-lore <args>`: (exit code, stdout). Its stderr (the fix message when Lore
+    is missing, exit 20) passes through to ours. The exit code is returned unchanged."""
     try:
-        out = subprocess.run(
-            ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "path-resolve.sh"),
-             "--state-name"], capture_output=True, text=True, timeout=30, env=env).stdout.strip()
+        p = subprocess.run([SQUAD_LORE] + list(args), stdout=subprocess.PIPE, stderr=None,
+                           text=True, timeout=timeout, env=env)
     except (OSError, subprocess.TimeoutExpired):
-        out = ""
-    return out or ".lore"
+        return 20, ""
+    return p.returncode, p.stdout
+
+
+def state_name(vault):
+    """The vault's state directory name: the last part of STATE_DIR from `squad-lore resolve`."""
+    env = dict(os.environ, SECOND_BRAIN_PATH=vault)
+    rc, out = squad_lore(["resolve"], env=env)
+    sd = ""
+    for line in out.splitlines():
+        if line.startswith("STATE_DIR="):
+            sd = line.split("=", 1)[1].strip()
+    return os.path.basename(sd.rstrip("/")) if sd else ".lore"
 
 
 def state_dir(paths):
@@ -117,18 +130,14 @@ def lore_root(paths, read=False):
     vault, name = paths.get("VAULT_PATH") or "", _project(paths)
     if not vault or not name:
         return 10, {}
-    argv = ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lore-core"),
-            "root", "--vault", vault, "--project", name] + (["--read"] if read else [])
-    try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=180)
-    except (OSError, subprocess.TimeoutExpired):
-        return 20, {}
+    argv = ["root", "--vault", vault, "--project", name] + (["--read"] if read else [])
+    rc, out = squad_lore(argv)
     kv = {}
-    for line in p.stdout.splitlines():
+    for line in out.splitlines():
         if "=" in line:
             k, v = line.split("=", 1)
             kv[k] = v
-    return p.returncode, kv
+    return rc, kv
 
 
 _LAST = {}
@@ -175,12 +184,8 @@ def commit_paths(paths, targets, message):
     if not root or not name or os.path.realpath(root) == os.path.realpath(vault):
         return 0
     rels = [os.path.relpath(os.path.realpath(t), os.path.realpath(root)) for t in targets]
-    argv = ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lore-core"), "commit",
-            "--vault", vault, "--project", name, "--message", message, "--paths"] + rels
-    try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=180).returncode
-    except (OSError, subprocess.TimeoutExpired):
-        return 20
+    argv = ["commit", "--vault", vault, "--project", name, "--message", message, "--paths"] + rels
+    return squad_lore(argv)[0]
 
 
 def snapshot_sha256(path):

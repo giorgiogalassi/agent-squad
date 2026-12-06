@@ -11,7 +11,7 @@ and this script follows, with no code edit.
 
 Usage: chisel-config-validate.py [--prune]
 No positional arguments. Discovers every
-<vault>/projects/*/<state_dir>/chisel-config.json via path-resolve.sh (the
+<vault>/projects/*/<state_dir>/chisel-config.json via `squad-lore resolve` (the
 vault is never assumed to be CWD, never hardcoded).
 
 By default the script is strictly read-only: it only reports violations
@@ -40,7 +40,7 @@ Exit codes:
       disavowed key, wrong mode value, empty/fieldless config, etc).
       With --prune, this reflects the post-prune state.
   2 — the schema source of truth itself could not be resolved or
-      parsed (path-resolve.sh missing/failed, SKILL.md not found, the
+      parsed (squad-lore missing/failed, SKILL.md not found, the
       expected fences/sections missing or malformed). This is a setup
       failure, distinct from a config being invalid, and is fatal:
       the script cannot validate anything without the schema.
@@ -67,16 +67,14 @@ SKILL_MD_PARTS = ("skills", "chisel", "SKILL.md")
 
 
 def resolve_paths():
-    """Run path-resolve.sh and return (vault_path, project_root, state_dir_name)."""
-    script = PLUGIN_ROOT / "core" / "hooks" / "path-resolve.sh"
+    """Run `squad-lore resolve` and return (vault_path, project_root, state_dir_name)."""
+    script = PLUGIN_ROOT / "core" / "hooks" / "squad-lore"
     if not script.exists():
-        fail(f"path-resolve.sh not found at {script}; cannot resolve vault path.")
-    try:
-        out = subprocess.run(
-            ["bash", str(script)], capture_output=True, text=True, check=True
-        ).stdout
-    except subprocess.CalledProcessError as exc:
-        fail(f"path-resolve.sh failed: {exc}")
+        fail(f"squad-lore not found at {script}; cannot resolve vault path.")
+    proc = subprocess.run([str(script), "resolve"], stdout=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        fail(f"squad-lore resolve failed (exit {proc.returncode})")
+    out = proc.stdout
 
     values = {}
     for line in out.splitlines():
@@ -87,14 +85,9 @@ def resolve_paths():
     vault = values.get("VAULT_PATH")
     root = values.get("PROJECT_ROOT")
     if not vault:
-        fail("path-resolve.sh did not report VAULT_PATH.")
-    try:
-        state = subprocess.run(
-            ["bash", str(script), "--state-name"], capture_output=True, text=True,
-            env={**os.environ, "SECOND_BRAIN_PATH": vault},
-        ).stdout.strip() or ".lore"
-    except OSError:
-        state = ".lore"
+        fail("squad-lore resolve did not report VAULT_PATH.")
+    state_dir = values.get("STATE_DIR", "")
+    state = os.path.basename(state_dir.rstrip("/")) if state_dir else ".lore"
     return vault, root, state
 
 

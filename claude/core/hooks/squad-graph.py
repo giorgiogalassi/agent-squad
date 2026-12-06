@@ -16,7 +16,7 @@ Verbs (stdout follows SCRIPT_CONTRACT.md: KEY=value lines only):
       tree, tracked and untracked-not-ignored files). `--level file` (default)
       writes one node per source file; `--level unit` writes unit-to-unit
       edges only, filling the incremental cache. Defaults: root and scout-cache
-      from path-resolve.sh, out <SQUAD_DIR>/graph.json. graph.json is knowledge
+      from `squad-lore resolve`, out <SQUAD_DIR>/graph.json. graph.json is knowledge
       (committed with Seed's files), so with no --out it is written under the
       `lore root` write root: the session worktree in a PR-mode vault, whatever a
       stale $SQUAD_DIR says; the vault checkout is never touched.
@@ -235,8 +235,8 @@ def resolve_paths():
     if env["PROJECT_ROOT"] and env["DIR"] and env["VAULT_PATH"] and not sessions:
         return env
     try:
-        out = subprocess.run(["bash", os.path.join(HERE, "path-resolve.sh")],
-                             capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run([os.path.join(HERE, "squad-lore"), "resolve"],
+                             stdout=subprocess.PIPE, text=True, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return env
     explicit = dict(env)
