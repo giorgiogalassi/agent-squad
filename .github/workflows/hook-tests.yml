@@ -19,7 +19,6 @@ on:
   pull_request:
     paths:
       - "claude/hooks/worktree.sh"
-      - "claude/core/hooks/path-resolve.sh"
       - "scripts/test-path-resolve.sh"
       - "scripts/test-worktree.sh"
       - "scripts/test-gh-shim.sh"
@@ -31,7 +30,6 @@ on:
       - "claude/hooks/squad-session.sh"
       - "claude/core/hooks/squad-route.sh"
       - "scripts/test-squad-progress.sh"
-      - "claude/core/hooks/squad-progress.sh"
       - "claude/core/hooks/squad-run.sh"
       - "claude/hooks/squad-pr-desc.sh"
       - "claude/core/hooks/squad-labels.sh"

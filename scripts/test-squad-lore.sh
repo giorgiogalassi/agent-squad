@@ -56,7 +56,7 @@ case "$out" in *"$FIX"*"rc=20") ok "XDG unset, empty HOME: exit 20" ;; *) bad "e
 
 # LORE_OWNER=lore: install_lore_shim leaves the shim byte-identical.
 mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/hooks" "$TMPROOT/.claude-plugin"
-cp "$REPO_ROOT"/claude/core/hooks/squad-env.sh "$REPO_ROOT"/claude/core/hooks/path-resolve.sh "$REPO_ROOT"/claude/core/hooks/squad-common.sh "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/squad-env.sh "$REPO_ROOT"/claude/core/hooks/squad-common.sh "$TMPROOT/core/hooks/"
 cp "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"; cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
 printf '#!/bin/sh\nLORE_OWNER=lore\nLORE_VERSION='"'1.0.0'"'\nexec true\n' > "$SHIM"; before="$(cat "$SHIM")"
 printf '{"cwd":"%s"}' "$TMPROOT" | CLAUDE_ENV_FILE="$TMPROOT/envf" bash "$TMPROOT/core/hooks/squad-env.sh" >/dev/null 2>&1

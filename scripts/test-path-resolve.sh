@@ -99,7 +99,7 @@ if command -v jq >/dev/null 2>&1; then
   mkdir -p "$H/" "$H/../core/hooks"
   cp "$REPO_ROOT"/claude/hooks/squad-incidents.sh "$H/"
   mkdir -p "$H/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$H/../lore/hooks/"
-  cp "$REPO_ROOT"/claude/core/hooks/{squad-env.sh,squad-common.sh,squad-lore,path-resolve.sh} "$H/../core/hooks"
+  cp "$REPO_ROOT"/claude/core/hooks/{squad-env.sh,squad-common.sh,squad-lore} "$H/../core/hooks"
   V4="$TMPROOT/v440"; R4="$TMPROOT/r440"; git init -q "$R4"
   mkdir -p "$V4"
   printf '{"projects":{},"vault_main":"pr"}\n' > "$V4/lore-config.json"

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Tests the public `lore` verbs added in #591: resolve, progress append|log|where, checkpoint --note,
 # decide, check, status-seed, journal-pointer, pr. Each verb run through the dispatcher must give
-# the same stdout keys and exit code as the script it wraps; squad-progress.sh (step-1 stub)
-# must match `lore progress` byte for byte. Plain bash 3.2; fixture vault; never touches ~/second-brain.
+# the same stdout keys and exit code as the script it wraps. Plain bash 3.2; fixture vault; never touches ~/second-brain.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
@@ -15,7 +14,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3
 export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$TMPROOT/lore/hooks" "$TMPROOT/core/hooks"
 cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-run.sh,squad-lore,squad-common.sh,lore-core} "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-run.sh,squad-lore,squad-common.sh} "$TMPROOT/core/hooks/"
 # A fixed path-resolve stub: one mapped project "proj" in the fixture vault.
 cat > "$TMPROOT/lore/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
@@ -24,7 +23,6 @@ echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 EOP
-cp "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
 
 # The Lore shim squad-run.sh reaches the vault through (squad_lore); LORE_PLUGIN_DIR is the fixture tree.
 export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/bin"
@@ -68,16 +66,6 @@ run "$LORE" progress where --file progress
 case "$OUT" in FILE=*progress.txt*) ok "progress where: progress path" ;; *) bad "progress where: progress path [$OUT]" ;; esac
 run "$LORE" progress where --file log; check "progress where: log exit 0" 0 "$RC"
 for f in run env bogus; do run "$LORE" progress where --file "$f"; check "progress where --file $f exits 2" 2 "$RC"; done
-
-# squad-progress.sh stub parity: byte-identical stdout and same exit code
-SP="$TMPROOT/core/hooks/squad-progress.sh"
-run "$LORE" progress append --issue 2 --line y   # state first: both sides then see "unchanged"
-for args in "append --issue 2 --line y" "append --issue 2" "log --line z" "log --source t --line z" "where --file progress" "where --file log"; do
-  run "$LORE" progress $args; a_out="$OUT"; a_rc=$RC
-  run "$SP" $args;            b_out="$OUT"; b_rc=$RC
-  check "squad-progress parity: $args" "$a_rc:$a_out" "$b_rc:$b_out"
-done
-run "$SP" where --file run; check "squad-progress where --file run still served (exit 0)" 0 "$RC"
 
 # checkpoint --note
 git init -q -b main "$TMPROOT/projrepo"; git -C "$TMPROOT/projrepo" commit -q --allow-empty -m init

@@ -18,7 +18,7 @@ export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_
 HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS" "$TMPROOT/bin"
 mkdir -p "$HOOKS/" "$HOOKS/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,worktree.sh,squad-session.sh} "$HOOKS/" 2>/dev/null
-cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,squad-progress.sh,squad-run.sh,squad-lore} "$HOOKS/../core/hooks" 2>/dev/null
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,squad-run.sh,squad-lore} "$HOOKS/../core/hooks" 2>/dev/null
 mkdir -p "$HOOKS/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$HOOKS/../lore/hooks/"
 LORE="$HOOKS/../lore/hooks/lore"
 cat > "$TMPROOT/bin/gh" <<'EOP'

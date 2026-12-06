@@ -12,7 +12,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-PR="$REPO_ROOT/claude/core/hooks/path-resolve.sh"
+PR="$REPO_ROOT/claude/lore/hooks/path-resolve.sh"
 
 P="$TMP/repoproj"; mkdir -p "$P/.squad"; git -C "$P" init -q -b main
 echo '{"schema_version":0,"memory":"repo","project":"rp"}' > "$P/.squad/config.json"
