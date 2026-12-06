@@ -10,6 +10,7 @@ ATLAS="$REPO_ROOT/claude/hooks/squad-atlas.py"
 RETRO="$REPO_ROOT/claude/hooks/squad-retro.py"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-atlas
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }

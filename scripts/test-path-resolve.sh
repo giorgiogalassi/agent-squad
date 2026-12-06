@@ -8,6 +8,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PR="$REPO_ROOT/claude/lore/hooks/path-resolve.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-path-resolve
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
@@ -98,7 +99,7 @@ if command -v jq >/dev/null 2>&1; then
   mkdir -p "$H/" "$H/../core/hooks"
   cp "$REPO_ROOT"/claude/hooks/squad-incidents.sh "$H/"
   mkdir -p "$H/../lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$H/../lore/hooks/"
-  cp "$REPO_ROOT"/claude/core/hooks/{squad-env.sh,squad-common.sh,path-resolve.sh} "$H/../core/hooks"
+  cp "$REPO_ROOT"/claude/core/hooks/{squad-env.sh,squad-common.sh,squad-lore,path-resolve.sh} "$H/../core/hooks"
   V4="$TMPROOT/v440"; R4="$TMPROOT/r440"; git init -q "$R4"
   mkdir -p "$V4"
   printf '{"projects":{},"vault_main":"pr"}\n' > "$V4/lore-config.json"
