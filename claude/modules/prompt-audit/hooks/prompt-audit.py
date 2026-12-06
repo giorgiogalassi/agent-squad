@@ -32,6 +32,14 @@ Stdout: REPORT, SUMMARY_FILES, SUMMARY_ALWAYS_LOADED, SUMMARY_WASTE,
 SUMMARY_DRIFT, SUMMARY_FINDINGS, SUMMARY_WARNINGS, SUMMARY_SAVINGS. Exit 0 ok,
 2 usage, 20 a script failed (REASON=<text>, nothing written).
 
+Verb `budget`: run `load` and compare ALWAYS_LOADED with `always_loaded_budget_tokens`.
+
+  prompt-audit.py budget --plugin-root <dir> [--budget <prompt-budget.json>] [--config <load-classes.json>]
+
+Stdout: ALWAYS_LOADED, BUDGET, CLASS_TOTAL lines, RALPH_WEIGHTED, WARN=ralph-weighted|<value>|<limit>
+(only when `ralph_weighted_warn` is set and exceeded; never fails), OUTCOME=within|over. Exit 0 within,
+10 over (REASON=over-budget), 2 usage, 20 unreadable.
+
 Verb `instr`: list the behaviour-bearing sentences, list items and table rows
 of one file, one INSTR line each. Verb `protect`: report protected spans a
 rewrite touched. Verb `judge-parse`: check the instruction judge's output and
@@ -69,7 +77,7 @@ class Unreadable(Exception):
 
 def usage(msg):
     sys.stderr.write("prompt-audit.py: %s\n" % msg)
-    sys.stderr.write("usage: prompt-audit.py <load|dups|report|instr|protect|judge-parse|fix-gate> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
+    sys.stderr.write("usage: prompt-audit.py <load|dups|report|budget|instr|protect|judge-parse|fix-gate> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
     sys.exit(2)
 
 
@@ -281,6 +289,46 @@ def run_load(root, config_path, budget_path):
     for script in unmeasured:
         print("UNMEASURED=%s" % script)
     print("OUTCOME=ok")
+
+
+def run_budget(root, config_path, budget_path):
+    """Compare ALWAYS_LOADED (from `load`) with always_loaded_budget_tokens. Return the exit code."""
+    budget = read_json(budget_path)
+    try:
+        limit = int(budget["always_loaded_budget_tokens"])
+        warn = budget.get("ralph_weighted_warn")
+        warn = None if warn is None else float(warn)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Unreadable("budget missing or invalid key: %s" % exc)
+    cmd = [sys.executable, "-I", os.path.abspath(__file__), "load",
+           "--plugin-root", root, "--config", config_path, "--budget", budget_path]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          universal_newlines=True)
+    if proc.returncode != 0:
+        raise Unreadable("load failed: %s" % proc.stderr.strip())
+    always, ralph, totals = None, None, []
+    for line in proc.stdout.splitlines():
+        if line.startswith("ALWAYS_LOADED="):
+            always = int(line.split("=", 1)[1])
+        elif line.startswith("RALPH_WEIGHTED="):
+            ralph = float(line.split("=", 1)[1])
+        elif line.startswith("CLASS_TOTAL="):
+            totals.append(line)
+    if always is None or ralph is None:
+        raise Unreadable("load printed no ALWAYS_LOADED or RALPH_WEIGHTED line")
+    print("ALWAYS_LOADED=%d" % always)
+    print("BUDGET=%d" % limit)
+    for line in totals:
+        print(line)
+    print("RALPH_WEIGHTED=%s" % fmt(ralph))
+    if warn is not None and ralph > warn:
+        print("WARN=ralph-weighted|%s|%s" % (fmt(ralph), fmt(warn)))
+    if always > limit:
+        print("OUTCOME=over")
+        print("REASON=over-budget")
+        return 10
+    print("OUTCOME=within")
+    return 0
 
 
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -1034,7 +1082,7 @@ def main_check(verb, rest):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("load", "dups", "report", "instr", "protect", "judge-parse", "fix-gate"):
+    if not argv or argv[0] not in ("load", "dups", "report", "budget", "instr", "protect", "judge-parse", "fix-gate"):
         usage("unknown or missing verb")
     verb = argv[0]
     if verb in ("instr", "protect", "judge-parse", "fix-gate"):
@@ -1060,13 +1108,15 @@ def main(argv):
                 usage("--scope and --out are required")
             run_report(root, opts["--scope"], opts["--out"], config, budget,
                        opts.get("--glossary", os.path.join(root, "core", "prompt-glossary.md")))
+        elif verb == "budget":
+            return run_budget(root, config, budget)
         elif verb == "dups":
             run_dups(root, config, opts.get("--budget"))
         else:
             run_load(root, config, budget)
     except Unreadable as exc:
         sys.stderr.write("prompt-audit.py: %s\n" % exc)
-        if verb == "report":
+        if verb in ("report", "budget"):
             print("REASON=%s" % str(exc).replace("\n", " "))
         return 20
     return 0

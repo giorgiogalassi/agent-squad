@@ -92,6 +92,10 @@ on:
       - "scripts/test-squad-suite.sh"
       - "scripts/test-prompt-audit.sh"
       - "scripts/test-prompt-audit-report.sh"
+      - "scripts/test-prompt-audit-dups.sh"
+      - "scripts/test-prompt-audit-instr.sh"
+      - "scripts/test-prompt-audit-fix.sh"
+      - "scripts/test-prompt-audit-budget.sh"
       - "claude/modules/prompt-audit/**"
       - "claude/core/prompt-budget.json"
       - ".github/workflows/hook-tests.yml"
@@ -254,3 +258,19 @@ jobs:
       - name: Run scripts/test-prompt-audit-report.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-report.sh; else bash scripts/test-prompt-audit-report.sh; fi
+
+      - name: Run scripts/test-prompt-audit-dups.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-dups.sh; else bash scripts/test-prompt-audit-dups.sh; fi
+
+      - name: Run scripts/test-prompt-audit-instr.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-instr.sh; else bash scripts/test-prompt-audit-instr.sh; fi
+
+      - name: Run scripts/test-prompt-audit-fix.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-fix.sh; else bash scripts/test-prompt-audit-fix.sh; fi
+
+      - name: Run scripts/test-prompt-audit-budget.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-budget.sh; else bash scripts/test-prompt-audit-budget.sh; fi

@@ -205,8 +205,7 @@ exits 2 with the term on stderr; an unknown `--profile` value exits 2.
 ## Exception: `prompt-audit.py`
 
 `claude/modules/prompt-audit/hooks/prompt-audit.py <verb>` (standard library only) is one script with
-verbs. The verbs `load`, `dups`, `report`, `instr`, `protect` and `judge-parse` and `fix-gate` exist now; `budget`
-comes in later issues. `load --plugin-root <dir> [--config <load-classes.json>]
+verbs. The verbs `load`, `dups`, `report`, `budget`, `instr`, `protect`, `judge-parse` and `fix-gate` exist. `load --plugin-root <dir> [--config <load-classes.json>]
 [--budget <prompt-budget.json>]` reads `plugin.json` and the skill and agent frontmatter, and estimates
 tokens as `ceil(characters / chars_per_token)` with no network. Stdout: `FILE=<path>|<class>|<est_tokens>|<weight>|<weighted>`
 (class `always`, `preloaded`, `invocation` or `ralph`), `CTX=<context>|<path>`, `CLASS_TOTAL=<class>|<tokens>|<weighted>`,
@@ -250,6 +249,15 @@ no judge file is read), then `judge-parse` logic on both judge files over the `i
 files, and compares the two runs. Stdout `GATE=pass|block`; on block one `REASON=` in this order:
 `protected`, `disagreement` (the runs differ), `weakened`, `dropped`, `added`. A block is exit 0. Exit 10
 with `REASON=<text>` for malformed judge output, 2 usage, 20 unreadable. Tests: `scripts/test-prompt-audit-fix.sh`.
+
+`budget --plugin-root <dir> [--budget <prompt-budget.json>] [--config <load-classes.json>]` runs `load` as a
+subprocess and compares `ALWAYS_LOADED` with `always_loaded_budget_tokens` in `prompt-budget.json`. Stdout:
+`ALWAYS_LOADED=<tokens>`, `BUDGET=<tokens>`, the `CLASS_TOTAL=` lines of `load`, `RALPH_WEIGHTED=<tokens>`,
+`WARN=ralph-weighted|<value>|<limit>` only when `ralph_weighted_warn` is set (null means none) and the
+weighted total is above it (a warning never fails), then `OUTCOME=within|over`. Exit 0 within, 10 over
+with `REASON=over-budget`, 2 usage, 20 unreadable input or `load` exit 20. CI runs it on every pull request
+to main (`.github/workflows/squad-lint.yml`, no path filter); raising the budget is an explicit commit to
+`claude/core/prompt-budget.json`. Tests: `scripts/test-prompt-audit-budget.sh`.
 
 ## The `ste.sh` verb
 

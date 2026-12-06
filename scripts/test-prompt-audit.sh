@@ -86,7 +86,7 @@ assert b["claude_code_version"] == "2.1.337" and b["docs_checked"] == "2026-12-0
 assert isinstance(b["docs_sources"], list) and all(isinstance(u, str) for u in b["docs_sources"])
 assert b["listing"]["max_desc_chars"] == 1536 and b["listing"]["budget_fraction"] == 0.01
 assert b["chars_per_token"] == 3.5 and b["calibrated"] is False
-assert b["always_loaded_budget_tokens"] == 0 and b["ralph_weighted_warn"] is None
+assert b["always_loaded_budget_tokens"] == 2500 and b["ralph_weighted_warn"] is None
 PY
 HARD="$(grep -rnE '1536|0\.01' "$REPO_ROOT/claude/modules/prompt-audit/hooks" || true)"
 [ -z "$HARD" ] && ok "no script hardcodes the cap or fraction" || bad "hardcoded: $HARD"
