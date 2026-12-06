@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Squad SessionStart env export. Runs path-resolve.sh once and appends the six
+# Squad SessionStart env export. Runs `squad-lore resolve` once and appends the six
 # resolved values to $CLAUDE_ENV_FILE as shell-quoted `export` lines, so every
 # later Bash call in the session (skills and subagents included) sees
 # SQUAD_VAULT_PATH, SQUAD_PROJECT_ROOT, SQUAD_DISPLAY_NAME, SQUAD_DIR and
 # SQUAD_TRACKER_MODE, SQUAD_STATE_DIR and LORE_STATE_DIR (same value: the
 # per-project vault state directory) and LORE_BIN (the dispatcher shim path)
-# without re-running the script. path-resolve.sh stays the
-# single source of the algorithm (PATH_RESOLUTION.md); this hook only transports
-# its output.
+# without re-running the script. Lore owns the algorithm (PATH_RESOLUTION.md);
+# this hook only transports the output of `squad-lore resolve`.
 #
 # Registered by hooks/hooks.json (SessionStart), matcher startup|clear|compact|resume,
 # in its own entry: lore-orient early-exits on resume, so it cannot share one.
 # A resumed session likely gets a fresh env file, hence resume is included.
-# CwdChanged is deliberately not registered: path-resolve.sh resolves a linked
+# CwdChanged is deliberately not registered: `lore resolve` resolves a linked
 # worktree to its main project, so the values do not change when the session
 # works inside a `claude -w` worktree, and a Bash `cd` never changes the project.
 #
@@ -23,7 +22,6 @@
 [ -n "${CLAUDE_ENV_FILE:-}" ] || exit 0
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-[ -f "$HOOK_DIR/path-resolve.sh" ] || exit 0
 
 # The session's own directory comes from the hook input (cwd), when given.
 HOOK_INPUT=""
@@ -101,6 +99,9 @@ install_lore_shim() {
 
 install_lore_shim
 
+# Lore missing (squad-lore exit 20): its fix message is already on stderr; pass the code on.
+RESOLVE_OUT="$("$HOOK_DIR/squad-lore" resolve)"; RESOLVE_RC=$?
+[ "$RESOLVE_RC" != 20 ] || exit 20
 # Parsed line by line, never eval'd: the output is not shell-quoted.
 V_VAULT=""; V_ROOT=""; V_NAME=""; V_DIR=""; V_MODE=""; V_STATE=""; GOT_ROOT=0
 while IFS='=' read -r _k _v; do
@@ -112,7 +113,9 @@ while IFS='=' read -r _k _v; do
     TRACKER_MODE) V_MODE="$_v" ;;
     STATE_DIR) V_STATE="$_v" ;;
   esac
-done < <(bash "$HOOK_DIR/path-resolve.sh" 2>/dev/null)
+done <<EOF_RESOLVE
+$RESOLVE_OUT
+EOF_RESOLVE
 [ "$GOT_ROOT" = 1 ] || exit 0
 
 # Drop earlier lines for our own keys (idempotence), keep everything else.

@@ -7,17 +7,13 @@
 # Functions that RETURN a code (no exit):   squad_resolve, squad_gh_write, squad_gh_write_out,
 #                                           squad_apply_on,
 #                                           squad_record_local, squad_emit
-# The vault functions (squad_vault_*, squad_local_only, squad_public_name, ...) moved to
-# lore/hooks/lore-common.sh as lore_* (#590); squad_fail, squad_emit, squad_resolve and
-# squad_incident exist on both sides.
+# The vault functions (squad_vault_*, squad_local_only, ...) live in Lore; reach them with
+# squad_lore <verb> (squad-lore).
 # Return codes: squad_resolve 0/20; squad_gh_write 0/20;
 #   squad_record_local 0 changed / 1 unchanged / 20 I/O error;
 #   squad_emit 0/2. The 1 is library-only, never a script exit code; callers
 #   under `set -e` must guard it (`squad_record_local ... || rc=$?`).
 #
-# path-resolve.sh is a one-line stub beside this file in core/hooks/ that runs the
-# real one in lore/hooks/ (removed with D7), so it works from the repo and from the
-# plugin root, whichever script sources this one.
 
 # Directory of this file (core/hooks/).
 SQUAD_COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,20 +21,6 @@ SQUAD_HOOKS_DIR="$SQUAD_COMMON_DIR"
 # Directory of the non-core scripts (squad-incidents.sh, lore): the sibling hooks/. Core
 # works without it (ADR-0006): empty when absent, and every use below checks the file.
 SQUAD_PLUGIN_HOOKS_DIR="$(cd "$SQUAD_COMMON_DIR/../../hooks" 2>/dev/null && pwd)" || SQUAD_PLUGIN_HOOKS_DIR=""
-
-# Temporary (#590, removed by D6): squad scripts still call the vault functions that moved
-# to lore-common.sh (lore_state_name, lore_vault_wroot, ...). Core used alone has no lore/
-# beside it, so the source is guarded.
-SQUAD_LORE_COMMON="$SQUAD_COMMON_DIR/../../lore/hooks/lore-common.sh"
-# shellcheck source=../../lore/hooks/lore-common.sh
-[ -f "$SQUAD_LORE_COMMON" ] && . "$SQUAD_LORE_COMMON"
-
-# squad_lore_path: print the path of the `lore` dispatcher and return 0; return 1 when the
-# plugin's hooks/ is not beside core (core used alone).
-squad_lore_path() {
-  [ -n "$SQUAD_PLUGIN_HOOKS_DIR" ] && [ -f "$SQUAD_PLUGIN_HOOKS_DIR/lore" ] || return 1
-  printf '%s' "$SQUAD_PLUGIN_HOOKS_DIR/lore"
-}
 
 # squad_lore <verb> [args]: run the Lore shim through squad-lore (exit 20 with the fix message
 # when Lore is not installed). Returns the exit code; stdout passes through.
@@ -75,13 +57,14 @@ squad_fail_incident() {
   squad_fail "$2" "$3"
 }
 
-# squad_resolve: run path-resolve.sh and export VAULT_PATH, PROJECT_ROOT,
-# DISPLAY_NAME, SQUAD_DIR, TRACKER_MODE, STATE_DIR. Returns 0, or 20 if resolution fails.
+# squad_resolve: run `squad_lore resolve` and export VAULT_PATH, PROJECT_ROOT,
+# DISPLAY_NAME, SQUAD_DIR, TRACKER_MODE, STATE_DIR. Returns 0, or 20 if resolution fails
+# or Lore is missing (squad-lore prints the fix message).
 squad_resolve() {
   local out line key val
   unset TRACKER_MODE
-  if ! out="$(bash "$SQUAD_HOOKS_DIR/path-resolve.sh" 2>/dev/null)"; then
-    echo "squad: path-resolve.sh failed" >&2
+  if ! out="$(squad_lore resolve)"; then
+    echo "squad: lore resolve failed" >&2
     return 20
   fi
   while IFS= read -r line; do
@@ -94,7 +77,7 @@ squad_resolve() {
 $out
 EOF2
   if [ -z "${TRACKER_MODE:-}" ]; then
-    echo "squad: path-resolve.sh did not emit TRACKER_MODE" >&2
+    echo "squad: lore resolve did not emit TRACKER_MODE" >&2
     return 20
   fi
   return 0
