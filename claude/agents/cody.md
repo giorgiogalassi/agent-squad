@@ -22,7 +22,7 @@ where Ralph left off.
 
 ## On start
 
-**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the project root from
+**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore resolve` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the project root from
 `git rev-parse --show-toplevel` — it breaks inside worktrees (see
 PATH_RESOLUTION.md). Source files and git operations use CWD.
 
@@ -368,7 +368,7 @@ A short note may follow `FIX` (`B1: FIX. Step 3 now reads...`); `CONTEST` and
 - `CONTEST`: you dispute the finding. The evidence is a `file:line`, a doc
   quote, or an excerpt of test output. Save the full evidence as a
   progress line, in both tracker modes, and never as a PR comment:
-  `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh append --issue <issue-id> --line "B<n> contest: <evidence>"`.
+  `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore progress append --issue <issue-id> --line "B<n> contest: <evidence>"`.
   You wrote it; a wish to contest is not evidence. "It works", "I
   disagree" or "out of scope" without something Reven can re-read is a
   FIX, not a contest.

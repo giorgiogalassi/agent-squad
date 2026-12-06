@@ -18,16 +18,16 @@ You never write code, plan features, or make architectural decisions.
 
 ## Path resolution
 
-1. Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the root from
+1. Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore resolve` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix). Never derive the root from
    `git rev-parse --show-toplevel` (breaks in worktrees; see
    PATH_RESOLUTION.md).
 2. First contact. Lore owns it; Seed calls it. Run
-   `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore map [--name "<name>"] [--local] [--create-vault]`
+   `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore map [--name "<name>"] [--local] [--create-vault]`
    from the project (add `--root "<PROJECT_ROOT>"` outside it). It never
    prompts and writes nothing when it asks a question. Read `OUTCOME`,
    `NAME`, `TARGET`, `TRACKED_FILES`, and on exit 10 `NEED`/`SUGGESTED`:
    - Exit 0: `OUTCOME=applied|unchanged`; an existing mapping is never
-     overwritten. Re-run `path-resolve.sh` and take `DISPLAY_NAME`,
+     overwritten. Re-run `squad-lore resolve` and take `DISPLAY_NAME`,
      `SQUAD_DIR` and `STATE_DIR` from its output (the session env still holds
      the pre-mapping values). If `SQUAD_DIR` or `STATE_DIR` is still empty,
      stop: no project mapped, nothing written.
@@ -48,7 +48,7 @@ You never write code, plan features, or make architectural decisions.
      project's folder.
    - `--local` only when the user asked for a local-only project.
 3. `<project-name>` below = `DISPLAY_NAME`; `.squad/` paths =
-   `STATE_DIR` (`<vault>/projects/<project-name>/<state_dir>/`, from path-resolve.sh), except `architecture.md`,
+   `STATE_DIR` (`<vault>/projects/<project-name>/<state_dir>/`, from `squad-lore resolve`), except `architecture.md`,
    `scout-cache.md`, `forge/` and `prd/`, which are under `SQUAD_DIR`
    (the vault path by default; `<PROJECT_ROOT>/.squad` when
    `lore-config.json` sets `context: repo` for this project). Seed is the
@@ -56,10 +56,10 @@ You never write code, plan features, or make architectural decisions.
    when `SQUAD_DIR` or `STATE_DIR` is empty.
 
 4. Write root. Seed's vault writes never go into the vault checkout. Before
-   the first one (Phase 3) run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root` and
+   the first one (Phase 3) run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore root` and
    read `OUTCOME`, `ROOT`, `PROJECT_DIR`, `SQUAD_DIR`; for the vault-wide files
    (`INDEX.md`, `preferences/`, `docs/`) run
-   `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root --vault-level` and read its
+   `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore root --vault-level` and read its
    `ROOT` (`VROOT` below). Exit 10: print the stderr reason and stop; nothing
    is written. From here on, "the project's folder" means `PROJECT_DIR`,
    `SQUAD_DIR` is the one `lore root` printed (the session env's value is
@@ -226,7 +226,7 @@ Idempotent; lets Forge and Chisel write on first run.
 
 `status.md`: run
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-status-seed.sh --vault <vault> --project <project-name> --goal "<one line>"
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore status-seed --vault <vault> --project <project-name> --goal "<one line>"
 ```
 `<one line>` is the project's purpose in one sentence, from the README and
 `architecture.md` gathered above (omit `--goal` if there is none). The script stamps
@@ -255,7 +255,7 @@ project: <project-name>
 
 For a `context: repo` project (`SQUAD_DIR` is not `<vault>/projects/<name>/.squad`),
 whether the project files are new or already exist, finish with
-`bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-journal-pointer.sh` (idempotent; writes the
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore journal-pointer` (idempotent; writes the
 JOURNAL pointer header into `decisions.md` and a line under `## Context refs` in
 `status.md`, never touches decision entries). Add its `JOURNAL=missing` result to the
 final summary; otherwise it prints `OUTCOME=unchanged` and writes nothing.
@@ -411,8 +411,8 @@ lore, paths relative to the root they were written under; list only what
 changed, `<n>` = `DISPLAY_NAME`:
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core commit --message "[seed] <n> context" --paths projects/<n>/.squad/architecture.md projects/<n>/.squad/scout-cache.md projects/<n>/.squad/graph.json projects/<n>/.squad/graph.html projects/<n>/status.md projects/<n>/decisions.md projects/<n>/golden.md
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core commit --vault-level --message "[seed] vault scaffolding" --paths INDEX.md preferences/development.md docs
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore commit --message "[seed] <n> context" --paths projects/<n>/.squad/architecture.md projects/<n>/.squad/scout-cache.md projects/<n>/.squad/graph.json projects/<n>/.squad/graph.html projects/<n>/status.md projects/<n>/decisions.md projects/<n>/golden.md
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore commit --vault-level --message "[seed] vault scaffolding" --paths INDEX.md preferences/development.md docs
 ```
 
 Leave out the paths Seed did not write (a `context: repo` project has no
@@ -456,7 +456,7 @@ reflecting only what actually changed):
 ## Session log
 
 Write the session log through the progress script, never by editing the
-file (`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source seed --line "<text>"`;
+file (`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore progress log --source seed --line "<text>"`;
 the script adds the timestamp and `[seed]`): a start line before phase 1
 and an end line when all phases complete; the lines read:
 

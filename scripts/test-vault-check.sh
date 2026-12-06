@@ -21,7 +21,7 @@ mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh} "$TMPROOT/hooks/../core/hooks"
 VC="$TMPROOT/lore/hooks/vault-check.sh"
 
 # mkvault <dir>: clean vault with project "clean" (everything consistent).

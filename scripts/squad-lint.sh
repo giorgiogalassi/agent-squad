@@ -91,6 +91,12 @@
 #      outside claude/lore/ (a `source`/`.` or `bash` whose target names core/hooks, ../../ or a
 #      squad-*.sh / worktree.sh script). Allowed: the `lore_squad_optional` calls (they do
 #      nothing when the squad script is absent). Escape: `lint:lore-own-ok` on the same line.
+#  23. squad prose and scripts call Lore through squad-lore (#595): no file under claude/
+#      outside claude/lore/ names a file under claude/lore/ (`lore/hooks/`), `path-resolve.sh`,
+#      `lore-core` or `squad-progress.sh`. Allowed: claude/hooks/hooks.json (the hook
+#      registrations), claude/hooks/lore (the shim stub), claude/core/hooks/squad-env.sh
+#      (install_lore_shim) and the worktree-orient eval, which runs the registered
+#      SessionStart hook. Escape: `lint:lore-call-ok` on the same line.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -196,8 +202,8 @@ check_path_resolution_protocol() {
     # started without the hook (claude -p, evals).
     if grep -Eq 'Path resolution protocol|path-resolve\.sh`? ?(and read|; read)|from the `path-resolve\.sh` output' "$f"; then
       fail "$f: carries the full path-resolution protocol block — replace it with the SQUAD_* env fallback line"
-    elif ! grep -q 'SQUAD_PROJECT_ROOT' "$f" || ! grep -Eq "bash [^ ]*path-resolve\.sh" "$f"; then
-      fail "$f: no env fallback (\$SQUAD_PROJECT_ROOT plus 'bash .../path-resolve.sh') and no 'squad-lint: stateless' marker — the path-resolution fallback line is missing"
+    elif ! grep -q 'SQUAD_PROJECT_ROOT' "$f" || ! grep -Eq "bash [^ ]*(path-resolve\.sh|squad-lore resolve)" "$f"; then
+      fail "$f: no env fallback (\$SQUAD_PROJECT_ROOT plus 'bash .../squad-lore resolve') and no 'squad-lint: stateless' marker — the path-resolution fallback line is missing"
     fi
   done
 
@@ -859,6 +865,28 @@ EOF6
   [ "$VIOLATIONS" -eq "$before" ] && ok "no claude/lore file depends on a file outside claude/lore"
 }
 
+# ---------------------------------------------------------------------
+# Check 23: squad files reach Lore only through squad-lore (#595).
+# ---------------------------------------------------------------------
+check_lore_through_squad_lore() {
+  local before="$VIOLATIONS" f hit line
+  section "23. squad files call Lore through squad-lore"
+  while IFS= read -r f; do
+    case "$f" in
+      claude/lore/*|claude/hooks/hooks.json|claude/hooks/lore|claude/core/hooks/squad-env.sh|claude/evals/worktree-orient/*) continue ;;
+    esac
+    [ -f "$f" ] || continue
+    hit="$(grep -nE 'lore/hooks/|path-resolve\.sh|lore-core|squad-progress\.sh' "$f" 2>/dev/null | grep -vF 'lint:lore-call-ok')"
+    [ -n "$hit" ] && while IFS= read -r line; do
+      fail "$f:${line%%:*}: names a Lore file or a removed forwarder (#595): call squad-lore / squad-run.sh instead"
+    done <<EOF7
+$hit
+EOF7
+  done < <(find claude -type f 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no claude file outside claude/lore names a Lore file"
+}
+
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -881,6 +909,7 @@ check_module_agent_web_tools
 check_no_moved_path_refs
 check_no_removed_ready_refs
 check_lore_own_library
+check_lore_through_squad_lore
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

@@ -334,7 +334,7 @@ later, a scheduled GitHub Action would need a fine-grained PAT with `project`
 scope stored as a secret (the Projects API is GraphQL-only and `GITHUB_TOKEN`
 cannot read user projects).
 
-`path-resolve.sh` is not optional: every skill and agent's "Path
+`squad-lore resolve` is not optional: every skill and agent's "Path
 resolution protocol" calls it as its first step (see
 `PATH_RESOLUTION.md`). Without it, nothing in the squad can
 resolve which vault project it's talking to. It prints five `KEY=value`
@@ -348,7 +348,7 @@ a missing file or `jq`, means `detached`).
 Steps that must be deterministic are scripts in `claude/hooks/`, and the
 agent prose only calls them (the rule is in `CLAUDE.md`):
 
-- `path-resolve.sh` prints the five path/mode lines, including `TRACKER_MODE`.
+- `squad-lore resolve` prints the five path/mode lines, including `TRACKER_MODE`.
 - `squad-common.sh` is the shared guard: `squad_gh_write` is the only
   mutating `gh` path and refuses in detached mode.
 - `squad-labels.sh` (ensure, claim, review, escalate, with `--handoff`)
@@ -370,7 +370,7 @@ agent prose only calls them (the rule is in `CLAUDE.md`):
 
 Output is `KEY=value` lines and exit codes 0, 2, 10 and 20, specified in
 [`SCRIPT_CONTRACT.md`](SCRIPT_CONTRACT.md). `TRACKER_MODE` is resolved by
-`path-resolve.sh`, never passed by a model, and defaults to `detached`
+`squad-lore resolve`, never passed by a model, and defaults to `detached`
 unless `chisel.mode` is provably `connected`. Run-state and PR scripts are
 not scripted yet (planned batch 1b).
 
@@ -383,9 +383,9 @@ an executable, testable mechanism. The `WorktreeCreate` and
 `hook-create` and `hook-remove` entry points, and Ralph's future epic mode
 is specified against the same `create`/`path`/`remove`/`deps` contract.
 
-It follows `path-resolve.sh`'s conventions: `KEY=VALUE` lines on
+It follows `squad-lore resolve`'s conventions: `KEY=VALUE` lines on
 stdout, mechanism only (no policy — it never decides what to say or when to ask the user for confirmation), no interactive
-prompts. It resolves its own project root via `path-resolve.sh`
+prompts. It resolves its own project root via `squad-lore resolve`
 (expected as a sibling file) and never calls
 `git rev-parse --show-toplevel`, which returns a linked worktree's own
 directory rather than the main project's when run from inside one.
@@ -407,7 +407,7 @@ Claude Code fail the creation.
 
 Depends only on `git` and POSIX shell utilities — no `jq`.
 
-It ships in the plugin's `hooks/` directory next to `path-resolve.sh`; a
+It ships in the plugin's `hooks/` directory next to `squad-lore`; a
 merged change reaches users once the plugin version is bumped
 (see [Plugin manifest](#plugin-manifest)) and they run `claude plugin update`.
 
@@ -423,7 +423,7 @@ keys; read-only otherwise).
 A hook can inject "where you left off" at the start of every
 session, so you do not have to ask. It never blocks; its only write is the
 starting-HEAD record of a linked-worktree session. It
-also calls `path-resolve.sh`. The plugin registers it in
+also calls `squad-lore resolve`. The plugin registers it in
 `claude/hooks/hooks.json`; there is nothing to install.
 The hook also skips `resume` on its own, so switching sessions in agent
 view does not re-inject the orientation.
@@ -441,7 +441,7 @@ project); it is not a per-session step.
 
 `status.md` otherwise rebuilds only through `lore recover`. This hook keeps
 it current when a session ends. It never blocks exit; any failure prints
-one line and exits 0. Registered by `claude/hooks/hooks.json`; needs `path-resolve.sh`; `jq` is optional (without it the hook falls back to `$PWD` instead of the session `cwd`).
+one line and exits 0. Registered by `claude/hooks/hooks.json`; needs `squad-lore resolve`; `jq` is optional (without it the hook falls back to `$PWD` instead of the session `cwd`).
 
 - Session in a linked worktree: appends one checkpoint line for the
   branch (capped to the last 3), never rebuilds.
@@ -462,7 +462,7 @@ one line and exits 0. Registered by `claude/hooks/hooks.json`; needs `path-resol
   `uncommitted work on <branch>: N files` (no `progress.txt` line, never a
   commit). If the session was killed, `lore-orient.sh` lists dirty linked
   worktrees at the next SessionStart.
-- Checkpoint lines: `lore-checkpoint.sh --note "<line>"` inserts one inside
+- Checkpoint lines: `squad-lore checkpoint --note "<line>"` inserts one inside
   `## Last checkpoint` (cap 3); stray dated lines under `## Context refs`
   are moved there on the next run.
 - Model: `SQUAD_LORE_MODEL` (default `haiku`).
@@ -505,7 +505,7 @@ On the first `/seed`, Seed creates the vault mapping (and the vault, after askin
 - Optional per-project `context` in `lore-config.json`
   (`"context": {"<project root>": "repo"}`, default `vault`) moves project
   knowledge (`architecture.md`, `scout-cache.md`, `forge/`, `prd/`) to
-  `<project>/.squad/` so it is versioned with the code. `path-resolve.sh`
+  `<project>/.squad/` so it is versioned with the code. `squad-lore resolve`
   reports the choice as `SQUAD_DIR`. Status, decisions, preferences and
   session log stay in the vault. Never both; keep client repos on `vault`.
 - `"vault_main": "local-only"` in `lore-config.json` (also what detection picks
@@ -751,7 +751,7 @@ tenths of a dollar per run, capped by `--max-cost-usd`):
 PATH="$PWD/scripts/gh-shim:$PATH" claude plugin eval claude/ \
   --trust-plugin --ablation none --scaffold \
   --allow-tools 'Bash(*squad-labels.sh *)' 'Bash(*squad-branch.sh *)' \
-    'Bash(*path-resolve.sh*)' 'Bash(git *)' \
+    'Bash(*squad-lore*)' 'Bash(git *)' \
   --max-cost-usd 5 --model claude-sonnet-5-5 --threshold 0 \
   --no-publish --json /path/outside/repo/results.json
 ```
@@ -786,7 +786,7 @@ Findings from building it (Claude Code 2.1.296):
 - The `agent-squad:` plugin prefix has no runtime impact: the agent is invoked
   as `agent-squad:cody` and the same prose and `${CLAUDE_PLUGIN_ROOT}/hooks/` scripts run.
 - On macOS the stock `/usr/bin/git` shim fails inside the sandbox (it cannot
-  write its xcrun cache in the system temp dir), which breaks `path-resolve.sh`
+  write its xcrun cache in the system temp dir), which breaks `squad-lore resolve`
   and `squad-branch.sh` locally. Unverified: that the Linux CI runner is
   unaffected (not yet exercised via `workflow_dispatch`).
 - Cody's prose skips the claim in detached mode, so `detached-claim` asserts
@@ -804,7 +804,7 @@ what was tried and rejected, and when to add the next layer.
 (the matcher lives in `hooks/hooks.json`: plugin subagents ignore per-agent
 `hooks` frontmatter). When Cody finishes or is stopped at `maxTurns` with a
 commit, it reads branch, HEAD and open PR from git, writes the `status.md`
-checkpoint line through `lore-checkpoint.sh --note`, and for an open PR
+checkpoint line through `squad-lore checkpoint --note`, and for an open PR
 appends the `progress.txt` line. It only records and never blocks the stop.
 Ralph 2b reads the `KEY=value` summary it leaves in
 `<vault>/projects/<name>/.squad/cody-checkpoint.env` before its own git checks.

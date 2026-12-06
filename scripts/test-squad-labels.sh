@@ -40,7 +40,7 @@ check() {  # check <name> <expected> <actual>
 }
 
 mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/core/hooks-conn" "$TMPROOT/lore/hooks" "$TMPROOT/stubbin" "$TMPROOT/shimbin" "$TMPROOT/nojq"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/squad-lore" "$SUT_DIR/path-resolve.sh" "$TMPROOT/core/hooks/" 2>/dev/null \
+cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/squad-lore" "$TMPROOT/core/hooks/" 2>/dev/null \
   || { echo "error: override dir lacks squad-common.sh/path-resolve.sh" >&2; exit 2; }
 # core/hooks-conn: same script, but path-resolve.sh is replaced by a stub that always
 # reports connected (the real one needs jq to say "connected", and has its own

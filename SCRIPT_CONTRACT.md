@@ -1,7 +1,7 @@
 # Script contract
 
-Every scripted squad verb (the label and branch scripts shipped next to
-`path-resolve.sh` in the plugin's `hooks/` directory) follows this contract. Shared
+Every scripted squad verb (the label and branch scripts shipped in the plugin's
+`core/hooks/` directory) follows this contract. Shared
 code lives in `claude/core/hooks/squad-common.sh`, which scripts source.
 
 ## Stdout
@@ -119,8 +119,8 @@ verbs (`summary`, `resolve`) follow the contract above.
   (`claude/lore/hooks/lore-progress.sh`). Emits `OUTCOME=applied|unchanged` and `CHANGED=yes|no`
   (`where`: `FILE=<path>`). Exit 0 ok, 2 usage (no sub-verb, unknown sub-verb, `where --file` other
   than `progress|log`), 10 no project mapped or the vault is off its default branch in direct mode,
-  20 resolution or I/O failure. `squad-progress.sh append|log|where --file progress|log` forwards here until #595 deletes it.
-- `checkpoint --note <line>`: records one checkpoint event, the same as `lore-checkpoint.sh --note`
+  20 resolution or I/O failure.
+- `checkpoint --note <line>`: records one checkpoint event, the same as the SessionEnd hook's `--note`
   (folded into `status.md` later). Exit 2 without `--note <line>`.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
@@ -273,7 +273,7 @@ no duplicate.
 
 ## Mode and `--handoff`
 
-Scripts resolve mode by running `path-resolve.sh` (`TRACKER_MODE`), never
+Scripts resolve mode by running `squad-lore resolve` (`TRACKER_MODE`), never
 by re-parsing config. In detached mode scripts make zero `gh` calls,
 reads included, and `squad_gh_write` refuses with 20. `--handoff <path>`
 is required in detached mode and ignored in connected mode.
@@ -311,4 +311,4 @@ replaces `cody-checkpoint.env` atomically (temp file, then `mv`); emits `OUTCOME
 `CHANGED`, `FILE=<target>`. Exit 0 ok, 2 usage (including an extra argument), 10 precondition
 (`REASON=no-project` from `lore root` exit 10, or no `ralph-run.md` / row / column), 20 Lore missing
 (the `squad-lore` fix message), unreadable `env-write` source, or I/O failure. `squad-progress.sh`
-forwards `run-*` and `where --file run|env` here until #595 deletes it.
+was deleted in #595; its callers use `squad-lore progress` and `squad-run.sh`.

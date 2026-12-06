@@ -16,7 +16,7 @@ mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{lore,batch-audit.sh,squad-incidents.sh} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,squad-lore,path-resolve.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh,squad-lore} "$TMPROOT/hooks/../core/hooks"
 BA="$TMPROOT/hooks/batch-audit.sh"
 test_lore_shim "$TMPROOT" "$TMPROOT/xdg"
 export SQUAD_INCIDENTS=off

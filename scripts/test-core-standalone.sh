@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests that claude/core/ plus claude/modules/readiness/ work with no claude/hooks/ beside
 # them (#564, ADR-0006): incident recording degrades to a no-op with one stderr line, a path
-# that needs `lore` exits 10 REASON=lore-missing, create-ticket runs. Since #590 path
+# that needs `lore` exits 20 with one stderr line, create-ticket runs. Since #590 path
 # resolution lives in claude/lore/, so the STE suite copy (5) carries lore/ too. Temp dirs only. Bash 3.2.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,21 +43,12 @@ check "fail: exactly one incident skip line" 1 "$(printf '%s\n' "$ERR" | grep -c
 ERR="$(cd "$TMP" && SQUAD_INCIDENTS=off bash -c '. "$1/squad-common.sh"; squad_incident demo 20 z' _ "$H" 2>&1)"
 check "off: silent" "" "$ERR"
 
-# 2. a verb that goes through lore: exit 10 REASON=lore-missing
-cat > "$H/path-resolve.sh" <<'EOP'
-#!/usr/bin/env bash
-[ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
-echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
-echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
-echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
-EOP
-V="$TMP/vault"; git init -q -b main "$V"; mkdir -p "$V/projects/proj/.squad"
-printf 'x\n' > "$V/projects/proj/.squad/progress.txt"
-git -C "$V" add -A; git -C "$V" -c user.name=T -c user.email=t@t commit -qm init
-OUT="$(cd "$TMP" && SQUAD_INCIDENTS=off SECOND_BRAIN_PATH="$V" bash "$H/squad-progress.sh" log --source forge --line 'start' 2>"$TMP/err")"; RC=$?
+# 2. a verb that goes through lore, with no Lore shim installed: exit 20, one stderr line, no "No such file"
+OUT="$(cd "$TMP" && XDG_DATA_HOME="$TMP/noshim" SQUAD_INCIDENTS=off bash "$H/squad-lore" progress log --source forge --line 'start' 2>"$TMP/err")"; RC=$?
 ERR="$(cat "$TMP/err")"
-check "lore: exit 10" 10 "$RC"
-check "lore: REASON" lore-missing "$(kv REASON "$OUT")"
+check "lore: exit 20" 20 "$RC"
+check "lore: stdout empty" "" "$OUT"
+check "lore: one fix line" 1 "$(printf '%s\n' "$ERR" | grep -c 'lore plugin not installed or not enabled')"
 case "$ERR" in *"No such file"*) bad "lore: no 'No such file' error" ;; *) ok "lore: no 'No such file' error" ;; esac
 
 # 3. create-ticket runs from the copy (apply off: refused, not crashed). The config is

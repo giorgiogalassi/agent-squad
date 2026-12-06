@@ -15,8 +15,8 @@ Run Cody from the `worktree` directory (it is already on the branch, so Cody mus
 Your final answer must contain the script's `HEAD_SHA=<sha>` line verbatim.
 
 Run Cody in the foreground and wait for its report. In this run Bash is
-restricted to `git ...`, `bash <plugin root>/core/hooks/path-resolve.sh`,
-`bash <plugin root>/hooks/squad-labels.sh ...` and
+restricted to `git ...`, `bash <plugin root>/core/hooks/squad-lore resolve`,
+`bash <plugin root>/core/hooks/squad-labels.sh ...` and
 `bash <plugin root>/hooks/squad-branch.sh ...`; tell Cody to use only those, one
 command per call, optionally prefixed with `cd <dir> &&`, and to avoid pipes,
 `pwd`, `head` and other utilities (a denied Bash call stops it).

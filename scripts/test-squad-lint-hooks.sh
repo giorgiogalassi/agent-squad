@@ -126,5 +126,16 @@ fixture "$TMP/l"; printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/../../cor
 c22 "$TMP/l" | grep -q 'claude/lore/hooks/seeded.sh:2' && ok "lore file sourcing squad-common.sh is reported with file and line" || bad "lore file sourcing squad-common.sh is reported with file and line"
 bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/l" >/dev/null 2>&1 && bad "lore dependency exits non-zero" || ok "lore dependency exits non-zero"
 
+# Check 23: squad files call Lore through squad-lore (#595).
+c23() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 23/,/== summary/p'; }
+c23 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 23" || ok "pristine copy passes check 23"
+c23 "$TMP/a" | grep -q '\[ok\]' && ok "check 23 ran" || bad "check 23 ran"
+n=0
+for L in 'bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh' 'bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-core root' 'bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log'; do
+  n=$((n+1)); fixture "$TMP/t$n"; printf '\n%s\n' "$L" >> "$TMP/t$n/claude/skills/stats/SKILL.md"
+  c23 "$TMP/t$n" | grep -q 'claude/skills/stats/SKILL.md' && ok "by-path Lore call '$L' is reported with the file" || bad "by-path Lore call '$L' is reported with the file"
+done
+bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/t1" >/dev/null 2>&1 && bad "by-path Lore call exits non-zero" || ok "by-path Lore call exits non-zero"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

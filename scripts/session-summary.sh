@@ -64,7 +64,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 PATH_RESOLVE=""
 for candidate in \
-  "$REPO_ROOT/claude/core/hooks/path-resolve.sh"
+  "$REPO_ROOT/claude/lore/hooks/path-resolve.sh"
 do
   if [ -x "$candidate" ] || [ -f "$candidate" ]; then
     PATH_RESOLVE="$candidate"

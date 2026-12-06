@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/core/hooks/squad-progress.sh (#370): Ralph's idempotent progress.txt,
+# Tests the progress writers: `squad-lore progress` and claude/core/hooks/squad-run.sh (#370, #595): Ralph's idempotent progress.txt,
 # session.log and ralph-run.md writes, direct and PR-mode vaults. Working state is
 # written directly and never committed by the writer (#424): the fold snapshots it;
 # session.log lines are events.
@@ -18,7 +18,7 @@ mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-run.sh,squad-lore,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-run.sh,squad-lore,squad-common.sh} "$TMPROOT/hooks/../core/hooks"
 # The Lore shim squad-run.sh reaches the vault through (squad_lore): LORE_PLUGIN_DIR is the fixture plugin tree.
 export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/bin"
 printf '#!/bin/sh\nLORE_PLUGIN_DIR='"'%s'"'\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$TMPROOT" > "$XDG_DATA_HOME/lore/bin/lore"
@@ -30,7 +30,6 @@ echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 EOP
-cp "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
 
 mkvault() {  # mkvault <name> [config-json]
   git init -q --bare -b main "$TMPROOT/$1-origin.git"
@@ -42,9 +41,15 @@ mkvault() {  # mkvault <name> [config-json]
   git -C "$TMPROOT/$1" remote add origin "$TMPROOT/$1-origin.git"
   git -C "$TMPROOT/$1" push -q -u origin main 2>/dev/null
 }
+sp_run() {  # append|log|where --file progress|log -> squad-lore progress; run-*|where --file run|env -> squad-run.sh
+  case "$1:${3:-}" in
+    append:*|log:*|where:progress|where:log) bash "$TMPROOT/core/hooks/squad-lore" progress "$@" ;;
+    *) bash "$TMPROOT/core/hooks/squad-run.sh" "$@" ;;
+  esac
+}
 sp() {  # sp <vault> <args...>
   local v="$1"; shift
-  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$v" bash "$TMPROOT/core/hooks/squad-progress.sh" "$@" >"$TMPROOT/out" 2>"$TMPROOT/err")
+  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$v" sp_run "$@" >"$TMPROOT/out" 2>"$TMPROOT/err")
   RC=$?; OUT="$(cat "$TMPROOT/out")"
   if [ -n "$OUT" ] && printf '%s\n' "$OUT" | grep -Eqv '^[A-Z_]+='; then bad "stdout has non-KEY=value line"; fi
 }
@@ -112,7 +117,7 @@ fold "$V"
 check "log: non-git root, detached becomes none" 1 "$(cnt "$V/projects/proj/.squad/session.log" '\[seed\] start — branch: none$')"
 # a real git root keeps "detached"
 (cd "$TMPROOT" && git init -q gitroot) ; mkdir -p "$TMPROOT/gitroot"
-(cd "$TMPROOT/gitroot" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/core/hooks/squad-progress.sh" log --source ralph --line 'start — branch: detached' >/dev/null 2>&1)
+(cd "$TMPROOT/gitroot" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/core/hooks/squad-lore" progress log --source ralph --line 'start — branch: detached' >/dev/null 2>&1)
 fold "$V"
 check "log: git root keeps detached" 1 "$(cnt "$V/projects/proj/.squad/session.log" '\[ralph\] start — branch: detached$')"
 # the ID prefix is never doubled, whether or not the caller passes it
@@ -278,7 +283,7 @@ check "off main direct: nothing written" "" "$(git -C "$V" status --porcelain)"
 # Local-only vaults (no origin) are out of scope here by design (#427).
 # The fixture must reach the writers: every sourced helper copied, path-resolve.sh executable.
 :
-chmod +x "$TMPROOT/lore/hooks/path-resolve.sh" "$TMPROOT/core/hooks/path-resolve.sh"
+chmod +x "$TMPROOT/lore/hooks/path-resolve.sh"
 mkdir -p "$TMPROOT/cpbin"; printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$TMPROOT/cpbin/claude"; chmod +x "$TMPROOT/cpbin/claude"
 for MODE502 in pr direct; do
   mkvault c-$MODE502 "{\"vault_main\": \"$MODE502\"}"; V="$TMPROOT/c-$MODE502"
@@ -332,7 +337,7 @@ check "run-rename: missing --branch exits 2" 2 "$RC"
 
 # no project (#441): exit 10 with the reason, never a usage error
 mkdir -p "$TMPROOT/hooks-np"
-cp "$TMPROOT"/core/hooks/{squad-progress.sh,squad-run.sh,squad-lore,squad-common.sh} "$TMPROOT/hooks-np/"
+cp "$TMPROOT"/core/hooks/{squad-run.sh,squad-lore,squad-common.sh} "$TMPROOT/hooks-np/"
 cat > "$TMPROOT/hooks-np/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
@@ -340,8 +345,10 @@ echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT="; echo "DISPLAY_NAME="
 echo "SQUAD_DIR="; echo "TRACKER_MODE=detached"; echo "STATE_DIR="
 EOP
 mkvault np
-for args in "log --source seed --line x" "append --issue #1 --line x" "run-status --value Done" "run-write --from /dev/null"; do
-  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$TMPROOT/np" bash "$TMPROOT/hooks-np/squad-progress.sh" $args >/dev/null 2>"$TMPROOT/err"); RC=$?
+# (log/append are Lore verbs now: `lore progress` owns their no-project exit.)
+for args in "run-status --value Done" "run-write --from /dev/null"; do
+  NPX="$TMPROOT/hooks-np/squad-run.sh"
+  (cd "$TMPROOT" && SECOND_BRAIN_PATH="$TMPROOT/np" bash $NPX $args >/dev/null 2>"$TMPROOT/err"); RC=$?
   check "no project: ${args%% *} exits 10" 10 "$RC"
 done
 # run-* verbs: `lore root` exit 10 (no project) passes through as exit 10 with REASON=no-project.

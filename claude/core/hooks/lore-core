@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# Compatibility stub (#590): lore-core moved to lore/hooks/. Runs it with the same
-# arguments. Removed by D7.
-exec "$(cd "$(dirname "$0")/../../lore/hooks" && pwd)/lore-core" "$@"
