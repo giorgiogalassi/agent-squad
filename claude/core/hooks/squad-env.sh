@@ -75,6 +75,8 @@ install_lore_shim() {
   [ -f "$pj" ] || pj="$plugin_dir/plugin.json"
   v="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pj" 2>/dev/null | head -n 1)"
   case "$v" in ''|*[!0-9.]*) return 0 ;; esac
+  # The lore plugin owns the shim once it has taken over (step 2): leave it byte-identical.
+  if [ -f "$LORE_BIN_PATH" ] && grep -q '^LORE_OWNER=lore$' "$LORE_BIN_PATH" 2>/dev/null; then return 0; fi
   if [ -f "$LORE_BIN_PATH" ]; then
     cur="$(sed -n "s/^LORE_VERSION=['\"]\{0,1\}\([0-9][0-9.]*\).*/\1/p" "$LORE_BIN_PATH" 2>/dev/null | head -n 1)"
     if [ -n "$cur" ] && ! ver_ge "$v" "$cur"; then return 0; fi

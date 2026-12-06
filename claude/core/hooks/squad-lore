@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# squad-lore <verb> [args]: the one way agent-squad calls Lore. Runs the Lore shim at
+# ${XDG_DATA_HOME:-$HOME/.local/share}/lore/bin/lore with the arguments; stdout, stderr and
+# the exit code pass through. Contract: see SCRIPT_CONTRACT.md. Bash 3.2 compatible.
+# Exit 20 with one stderr line when the shim file is missing or its LORE_PLUGIN_DIR has no
+# executable hooks/lore, for every verb (event included: a squad write is never dropped).
+MSG='lore plugin not installed or not enabled: install or enable the lore plugin, then run /lore start'
+if [ -n "${XDG_DATA_HOME:-}" ]; then SHIM="$XDG_DATA_HOME/lore/bin/lore"
+elif [ -n "${HOME:-}" ]; then SHIM="$HOME/.local/share/lore/bin/lore"
+else SHIM=""; fi
+[ -n "$SHIM" ] && [ -f "$SHIM" ] && [ -x "$SHIM" ] || { printf '%s\n' "$MSG" >&2; exit 20; }
+
+# LORE_PLUGIN_DIR line, quoted ('...') or bare; never eval'd.
+raw="$(sed -n 's/^LORE_PLUGIN_DIR=//p' "$SHIM" 2>/dev/null | head -n 1)"
+case "$raw" in
+  \'*\') raw="${raw#\'}"; raw="${raw%\'}"; plugin_dir="$(printf '%s' "$raw" | sed "s/'\\\\''/'/g")" ;;
+  \"*\") raw="${raw#\"}"; plugin_dir="${raw%\"}" ;;
+  *) plugin_dir="$raw" ;;
+esac
+if [ -n "$plugin_dir" ] && [ ! -x "$plugin_dir/hooks/lore" ]; then
+  printf '%s\n' "$MSG" >&2; exit 20
+fi
+exec "$SHIM" "$@"
