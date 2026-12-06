@@ -14,6 +14,8 @@ You compare the instructions of a prompt file before and after a rewrite. An
 instruction is one `INSTR=<id>|<line>|<form>|<text>` line. Before ids start
 with B, after ids start with A.
 
+<!-- prompt-audit:repeat-ok squad-lint opt-out marker --><!-- squad-lint: stateless -->
+
 ## Input
 
 The brief gives the before and after INSTR lines of the whole file, or the
