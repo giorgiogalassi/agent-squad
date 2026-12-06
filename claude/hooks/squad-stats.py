@@ -773,7 +773,7 @@ LOG_BRANCH_RE = re.compile(r"branch: ([^,)\s]+)")
 
 def log_pairs(path):
     """(start_ts, end_ts or None, tag, branch, closure) per start line of one
-    session.log. Pairing is the one vault-check.sh session_orphans uses: an end
+    session.log. Pairing is the one `squad-lore check` session_orphans uses: an end
     ending in "(start <ts>)" closes exactly that start, a plain end closes the
     latest open start of its tag. Times are local, minute resolution."""
     starts = {}
@@ -977,8 +977,8 @@ def gh_json(args):
 def resolve_paths():
     here = os.path.dirname(os.path.abspath(__file__))
     try:
-        out = subprocess.run(["bash", os.path.join(CORE_HOOKS, "path-resolve.sh")],
-                             capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run([os.path.join(CORE_HOOKS, "squad-lore"), "resolve"],
+                             stdout=subprocess.PIPE, text=True, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return {}
     res = {}

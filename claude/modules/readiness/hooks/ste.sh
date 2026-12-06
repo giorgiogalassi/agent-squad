@@ -29,8 +29,11 @@ command -v python3 >/dev/null 2>&1 || fail20 python3-missing "ste.sh: python3 no
 resolve_paths() {
   local out err
   err="$(mktemp "${TMPDIR:-/tmp}/ste-err.XXXXXX")" || fail20 tmp-failed "cannot create a temp file"
-  if ! out="$(bash "$HOOKS_CORE/path-resolve.sh" 2>"$err")"; then
+  local rc=0
+  out="$(squad_lore resolve 2>"$err")" || rc=$?
+  if [ "$rc" != 0 ]; then
     local hint; hint="$(tr '\n' ' ' < "$err")"; rm -f "$err"
+    [ "$rc" = 20 ] && squad_fail 20 "$hint"
     squad_emit REASON not-configured
     squad_fail 10 "${hint:-path resolution failed; run /lore start}"
   fi

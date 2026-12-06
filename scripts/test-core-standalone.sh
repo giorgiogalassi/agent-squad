@@ -17,6 +17,10 @@ for _v in $(env | sed -n -E 's/^((SQUAD|LORE|GH_SHIM)_[A-Z_]*)=.*/\1/p'); do uns
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export SECOND_BRAIN_PATH="$TMP/novault"
+# Lore is a separate plugin: a working shim over a copy of its tree (hooks/lore + lore/hooks/).
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"
+mkdir -p "$TMP/lorep"; cp -R "$REPO_ROOT/claude/hooks" "$TMP/lorep/hooks"; cp -R "$REPO_ROOT/claude/lore" "$TMP/lorep/lore"; cp -R "$REPO_ROOT/claude/core" "$TMP/lorep/core"
+test_lore_shim "$TMP/lorep" "$TMP/xdg"
 
 # The tree: core + readiness only. No hooks/ sibling.
 T="$TMP/plugin/claude"; mkdir -p "$T/modules"
@@ -62,7 +66,9 @@ P="$TMP/proj"; mkdir -p "$P/.squad" "$P/drafts/b1"; git -C "$P" init -q -b main
 printf '{"apply":false}\n' > "$P/.squad/config.json"
 jq -n '{key:"D1",title:"t",description:"d",comments:[],source:{tracker:"github",url:""},
   meta:{draft_key:"D1",blocked_by:[],labels:[],review_label:"needs-review"}}' > "$P/drafts/b1/D1.json"
-OUT="$(cd "$P" && SQUAD_INCIDENTS=off bash "$H/create-ticket" --draft "$P/drafts/b1/D1.json" --batch-dir "$P/drafts/b1" --config "$P/.squad/config.json" --blocked-label stuck 2>"$TMP/err")"; RC=$?
+V3="$TMP/vault3"; mkdir -p "$V3/projects/proj/.squad"; git init -q -b main "$V3"
+jq -n --arg k "$(cd "$P" && pwd -P)" '{projects:{($k):"proj"}}' > "$V3/lore-config.json"
+OUT="$(cd "$P" && SECOND_BRAIN_PATH="$V3" SQUAD_INCIDENTS=off bash "$H/create-ticket" --draft "$P/drafts/b1/D1.json" --batch-dir "$P/drafts/b1" --config "$P/.squad/config.json" --blocked-label stuck 2>"$TMP/err")"; RC=$?
 check "create-ticket: exit 10" 10 "$RC"; check "create-ticket: REASON" apply-off "$(kv REASON "$OUT")"
 
 # 4. the validator finds Chisel's SKILL.md at the module path, with no skills/ dir at the root

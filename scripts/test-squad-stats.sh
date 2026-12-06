@@ -9,6 +9,7 @@ SUT="${1:-$REPO_ROOT/claude/hooks/squad-stats.py}"
 command -v python3 >/dev/null 2>&1 || { echo "error: python3 required" >&2; exit 2; }
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-stats
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
@@ -19,7 +20,7 @@ run() { OUT="$(python3 "$SUT" "$@" 2>"$TMPROOT/err")"; RC=$?; }
 # The script must sit next to path-resolve.sh, as it does in the plugin hooks/ dir.
 HOOKS="$TMPROOT/hooks"; mkdir -p "$HOOKS"
 cp "$SUT" "$HOOKS/squad-stats.py"
-mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/lore/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad_pylib.py" "$TMPROOT/core/hooks/"
+mkdir -p "$TMPROOT/core/hooks"; cp "$REPO_ROOT/claude/core/hooks/squad-lore" "$REPO_ROOT/claude/lore/hooks/path-resolve.sh" "$REPO_ROOT/claude/core/hooks/squad_pylib.py" "$TMPROOT/core/hooks/"
 SUT="$HOOKS/squad-stats.py"
 
 export SECOND_BRAIN_PATH="$TMPROOT/vault"; mkdir -p "$SECOND_BRAIN_PATH"

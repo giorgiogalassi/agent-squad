@@ -47,6 +47,7 @@ fi
 
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-worktree
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
 # Canonicalize: on macOS /tmp is a symlink into /private/var, and git
 # resolves worktree paths through it, so raw mktemp output and git's
 # reported paths would otherwise disagree on every comparison.
@@ -683,6 +684,21 @@ test_env_override
 test_hook_create_stores_hooks_line
 test_hook_remove_releases_claims
 test_claims_are_repo_scoped
+
+test_no_shim() {
+  repo="$(fresh no-shim)"
+  nohome="$TMPROOT/noshim-home"; mkdir -p "$nohome"
+  (cd "$repo" && env -i PATH="$PATH" HOME="$nohome" XDG_DATA_HOME="$nohome" "$WT" path foo >/dev/null 2>"$TMPROOT/err")
+  rc=$?
+  if [ "$rc" = 20 ] && grep -q 'install or enable the lore plugin' "$TMPROOT/err"; then
+    pass "NOSHIM-1-exit-20-with-fix-message"
+  else
+    fail "NOSHIM-1-exit-20-with-fix-message" "rc=$rc err=$(cat "$TMPROOT/err")"
+  fi
+}
+
+
+test_no_shim
 
 echo "---"
 echo "$PASS_COUNT passed, $FAIL_COUNT failed (against $WT)"

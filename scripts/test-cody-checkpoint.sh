@@ -7,6 +7,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
 command -v jq >/dev/null 2>&1 || { echo "jq required"; exit 1; }
 . "$(dirname "$0")/lib/test-tmp.sh"
+. "$(dirname "$0")/lib/lore-shim.sh"
 test_tmp_init test-cody-checkpoint
 FIXROOTS=""
 PASS=0; FAIL=0
@@ -20,6 +21,7 @@ cp "$REPO_ROOT"/claude/hooks/{cody-checkpoint.sh,squad-incidents.sh,lore} "$TMPR
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{path-resolve.sh,squad-common.sh,squad-progress.sh,squad-run.sh,squad-lore,lore-core} "$TMPROOT/hooks/../core/hooks"
 SUT="$TMPROOT/hooks/cody-checkpoint.sh"
+test_lore_shim "$TMPROOT" "$TMPROOT/xdg"
 # Fake gh: `pr list` prints "<number> <base>" when FAKE_PR is set, nothing otherwise.
 printf '#!/bin/sh\n[ -n "$FAKE_PR" ] && echo "$FAKE_PR"\nexit 0\n' > "$TMPROOT/fakebin/gh"
 chmod +x "$TMPROOT/fakebin/gh"
@@ -315,6 +317,13 @@ grep -q 'Never amend a `wip` commit' "$CODY" && ok "cody.md: wip never amended" 
 ! grep -q 'turn budget: 80' "$RALPH" && ok "ralph: no phantom turn budget" || bad "ralph: no phantom turn budget"
 grep -q 'Size: large' "$RALPH" && ok "ralph: reads Size: large" || bad "ralph: reads Size: large"
 grep -q 'Size: large' "$REPO_ROOT/claude/modules/readiness/skills/chisel/SKILL.md" && ok "chisel: Size marker" || bad "chisel: Size marker"
+
+# 4b. no Lore shim (empty HOME and XDG): exit 20 and the fix message on stderr
+NOSHIM="$TMPROOT/noshim"; mkdir -p "$NOSHIM"
+RC=0; printf '{"cwd":"%s","agent_type":"cody"}' "$TMPROOT" \
+  | env -i PATH="$PATH" HOME="$NOSHIM" XDG_DATA_HOME="$NOSHIM" bash "$SUT" >/dev/null 2>"$TMPROOT/noshim.err" || RC=$?
+check "no shim: exits 20" 20 "$RC"
+grep -q 'install or enable the lore plugin' "$TMPROOT/noshim.err" && ok "no shim: fix message on stderr" || bad "no shim: fix message on stderr"
 
 # 5. exits 0 on garbage input
 RC=0; printf 'not json' | bash "$SUT" >/dev/null 2>&1 || RC=$?

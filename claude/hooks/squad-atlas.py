@@ -151,8 +151,8 @@ def resolve_paths():
     if env["VAULT_PATH"] and env["PROJECT_ROOT"] and not sessions:
         return env
     try:
-        out = subprocess.run(["bash", os.path.join(CORE_HOOKS, "path-resolve.sh")],
-                             capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run([os.path.join(CORE_HOOKS, "squad-lore"), "resolve"],
+                             stdout=subprocess.PIPE, text=True, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return env
     for line in out.splitlines():

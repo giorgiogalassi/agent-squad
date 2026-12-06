@@ -30,6 +30,7 @@ SUT="${1:-$REPO_ROOT/claude/core/hooks/squad-labels.sh}"
 SUT_DIR="$(cd "$(dirname "$SUT")" && pwd)"; SUT_NAME="$(basename "$SUT")"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-labels
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
@@ -39,7 +40,7 @@ check() {  # check <name> <expected> <actual>
 }
 
 mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/core/hooks-conn" "$TMPROOT/lore/hooks" "$TMPROOT/stubbin" "$TMPROOT/shimbin" "$TMPROOT/nojq"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/path-resolve.sh" "$TMPROOT/core/hooks/" 2>/dev/null \
+cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/squad-lore" "$SUT_DIR/path-resolve.sh" "$TMPROOT/core/hooks/" 2>/dev/null \
   || { echo "error: override dir lacks squad-common.sh/path-resolve.sh" >&2; exit 2; }
 # core/hooks-conn: same script, but path-resolve.sh is replaced by a stub that always
 # reports connected (the real one needs jq to say "connected", and has its own
@@ -51,6 +52,13 @@ echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=fixture"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/fixture/.squad"
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/fixture/.squad"
 EOP
+# squad-lore here answers `resolve` with that stub's output (same reason: no jq needed).
+cat > "$TMPROOT/core/hooks-conn/squad-lore" <<'EOP'
+#!/usr/bin/env bash
+[ "${1:-}" = resolve ] && exec bash "$(dirname "$0")/path-resolve.sh"
+exec "$(dirname "$0")/../hooks/squad-lore" "$@"
+EOP
+chmod +x "$TMPROOT/core/hooks-conn/squad-lore"
 # nojq: every tool on the system PATH dirs except jq.
 for d in /bin /usr/bin; do
   for f in "$d"/*; do

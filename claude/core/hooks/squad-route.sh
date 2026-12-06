@@ -15,7 +15,7 @@
 #   complexity: high and prd/current.md is missing (exit 10). No output.yaml
 #   passes: Chisel's input is then the PRD. --override passes with GATE=override.
 # Both verbs are read-only: they also emit OUTCOME=unchanged, CHANGED=no.
-# Default <dir> is SQUAD_DIR from path-resolve.sh.
+# Default <dir> is SQUAD_DIR from `squad-lore resolve`.
 # Exit: 0 ok, 2 usage, 10 precondition failed, 20 path resolution failure.
 
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
@@ -40,7 +40,7 @@ if [ -n "$ARG_C$ARG_T" ]; then
 fi
 
 if [ -z "$SQUAD" ] && [ -z "$ARG_C" ]; then
-  SQUAD="$(bash "$(dirname "${BASH_SOURCE[0]}")/path-resolve.sh" 2>/dev/null | sed -n 's/^SQUAD_DIR=//p')"
+  SQUAD="$(squad_lore resolve | sed -n 's/^SQUAD_DIR=//p')"
   [ -n "$SQUAD" ] || squad_fail 20 "could not resolve SQUAD_DIR"
 fi
 YAML="$SQUAD/forge/output.yaml"

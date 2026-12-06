@@ -15,11 +15,11 @@
 #
 # STATE: pr (open PR) | committed (connected, commit but no PR) |
 #        detached (detached mode, commit ready for manual push).
-# Writes: one `checkpoint` event (lore event, folded later; no commit); for STATE=pr also one
+# Writes: one `checkpoint` event (squad_lore event, folded later; no commit); for STATE=pr also one
 # progress.txt line `[#N] YYYY-MM-DD resolved. PR: #N (base: B). Notes: <subject>`
 # (the `(base: ...)` token is what Reven reads). Both idempotent per sha / PR.
 # Summary for Ralph 2b: <vault>/projects/<name>/<state_dir>/cody-checkpoint.env
-# (KEY=value, overwritten each run, written directly, snapshot-committed by the fold). Log: .cody-checkpoint.log in the project dir.
+# (KEY=value, overwritten each run by `squad-run.sh env-write`, snapshot-committed by the fold). Log: .cody-checkpoint.log in the project dir.
 
 [ -n "${SQUAD_LORE_HOOK:-}" ] && exit 0
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -34,33 +34,44 @@ case "$AGENT" in ""|cody|*:cody) ;; *) exit 0 ;; esac
 [ -z "$CWD" ] && CWD="$PWD"
 cd "$CWD" 2>/dev/null || exit 0
 
+# Lore missing (squad-lore exit 20): its fix message is on stderr; stop with 20 (never silent).
+RESOLVED="$("$HOOK_DIR/../core/hooks/squad-lore" resolve)"; _rc=$?
+[ "$_rc" != 20 ] || exit 20
+[ "$_rc" = 0 ] || { echo "squad: lore resolve failed (exit $_rc); update the lore plugin" >&2; exit 0; }
+STATE_DIR_R=""
 while IFS='=' read -r _key _value; do
   case "$_key" in
     VAULT_PATH) VAULT="$_value" ;;
     PROJECT_ROOT) ROOT="$_value" ;;
     DISPLAY_NAME) DISPLAY="$_value" ;;
     TRACKER_MODE) TMODE="$_value" ;;
+    STATE_DIR) STATE_DIR_R="$_value" ;;
   esac
-done < <("$HOOK_DIR/../core/hooks/path-resolve.sh" 2>/dev/null)
+done <<EOF_RESOLVED
+$RESOLVED
+EOF_RESOLVED
 [ -d "${VAULT:-}" ] && [ -n "${ROOT:-}" ] || exit 0
 [ -z "${DISPLAY:-}" ] && DISPLAY="$(basename "$ROOT")"
 # No project (#441): a hook never fails the session, so note it and stop.
 [ -n "$DISPLAY" ] || { echo "cody-checkpoint: no project mapped for $ROOT; run /seed or /lore start" >&2; exit 0; }
 PROJ="$VAULT/projects/$DISPLAY"
-STATE_NAME="$(lore_state_name "$VAULT")"
+STATE_NAME="$(basename "${STATE_DIR_R:-.lore}")"
 LOG="$PROJ/.cody-checkpoint.log"
-# The log must not show in `git status` (#455); the installer never fails.
-lore_vault_excludes "$VAULT" "$STATE_NAME"
-# The summary is working state: a PR-mode vault holds it in the session worktree
-# (lore_vault_wroot), never in the vault checkout; Ralph reads it with
-# `squad-progress.sh where --file env`. Refused (rc 10): direct-mode vault off its default branch.
-ENVF="$PROJ/$STATE_NAME/cody-checkpoint.env"
-if [ -d "$PROJ" ]; then
-  _wr="$(lore_vault_wroot "$VAULT" "$DISPLAY" 2>/dev/null)"; _wrc=$?
-  if [ "$_wrc" = 0 ] && [ -n "$_wr" ]; then ENVF="$_wr/projects/$DISPLAY/$STATE_NAME/cody-checkpoint.env"
-  else ENVF=/dev/null; fi
+# The log must not show in `git status` (#455): one exclude line, no Lore verb for it. Never fails.
+_ex="$(git -C "$VAULT" rev-parse --git-path info/exclude 2>/dev/null)"
+if [ -n "$_ex" ]; then
+  case "$_ex" in /*) ;; *) _ex="$VAULT/$_ex" ;; esac
+  grep -qxF 'projects/*/.cody-checkpoint.log' "$_ex" 2>/dev/null \
+    || { mkdir -p "$(dirname "$_ex")" 2>/dev/null; printf 'projects/*/.cody-checkpoint.log\n' >> "$_ex" 2>/dev/null; }
 fi
-skip() { [ "$ENVF" = /dev/null ] || rm -f "$ENVF"; printf '[%s] %s\n' "$(date "+%Y-%m-%d %H:%M")" "$1" > "$LOG" 2>/dev/null; exit 0; }
+# The summary is working state, written by `squad-run.sh env-write` (the session worktree in a
+# PR-mode vault, never the vault checkout); Ralph reads it with `squad-run.sh where --file env`.
+# env-write refuses (rc 10) in a direct-mode vault off its default branch.
+skip() {
+  _f="$("$HOOK_DIR/../core/hooks/squad-run.sh" where --file env 2>/dev/null | sed -n 's/^FILE=//p')"
+  [ -z "$_f" ] || rm -f "$_f"
+  printf '[%s] %s\n' "$(date "+%Y-%m-%d %H:%M")" "$1" > "$LOG" 2>/dev/null; exit 0
+}
 [ -d "$PROJ" ] || exit 0
 
 BRANCH="$(git branch --show-current 2>/dev/null)"
@@ -116,22 +127,26 @@ STATUS="$PROJ/status.md"
 _evline="${LINE#\[$NOW\] \[claude-code\] }"
 if ! grep -qF "$BRANCH @ $SHA" "$STATUS" 2>/dev/null \
    && ! grep -qF "$BRANCH @ $SHA" "$PROJ/$STATE_NAME/inbox"/*.ev 2>/dev/null; then
-  SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 bash "$HOOK_DIR/lore" event --vault "$VAULT" --project "$DISPLAY" \
+  SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 squad_lore event --vault "$VAULT" --project "$DISPLAY" \
     --source claude-code --kind checkpoint --line "$_evline" >/dev/null 2>&1
 fi
 
-# Working state: the progress.txt line is written directly through squad-progress.sh
+# Working state: the progress.txt line is written through `squad_lore progress append`
 # (current copy, idempotent per issue and PR, off-default-branch rules); the fold commits it.
 if [ "$STATE" = pr ] && [ -d "$PROJ/$STATE_NAME" ]; then
-  bash "$HOOK_DIR/../core/hooks/squad-progress.sh" append --issue "$ISSUE" \
+  squad_lore progress append --issue "$ISSUE" \
     --line "$(date +%Y-%m-%d) resolved. PR: #$PR (base: $BASE). Notes: $SUBJECT" >/dev/null 2>&1 \
     || echo "cody-checkpoint: progress line not written" >&2
 fi
 
-if [ -d "$PROJ/$STATE_NAME" ] && [ "$ENVF" != /dev/null ]; then
-  mkdir -p "$(dirname "$ENVF")"
-  printf 'STATE=%s\nISSUE=%s\nBRANCH=%s\nSHA=%s\nTREE=%s\nPR=%s\nBASE=%s\nAT=%s\n' \
-    "$STATE" "$ISSUE" "$BRANCH" "$SHA" "$TREE" "$PR" "$BASE" "$NOW" > "$ENVF"
+if [ -d "$PROJ/$STATE_NAME" ]; then
+  _tmp="$(mktemp "${TMPDIR:-/tmp}/cody-checkpoint.XXXXXX" 2>/dev/null)" && {
+    printf 'STATE=%s\nISSUE=%s\nBRANCH=%s\nSHA=%s\nTREE=%s\nPR=%s\nBASE=%s\nAT=%s\n' \
+      "$STATE" "$ISSUE" "$BRANCH" "$SHA" "$TREE" "$PR" "$BASE" "$NOW" > "$_tmp"
+    "$HOOK_DIR/../core/hooks/squad-run.sh" env-write --from "$_tmp" >/dev/null 2>&1 \
+      || echo "cody-checkpoint: cody-checkpoint.env not written" >&2
+    rm -f "$_tmp"
+  }
 fi
 rm -f "$LOG"
 exit 0
