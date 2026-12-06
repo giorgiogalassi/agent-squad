@@ -26,6 +26,41 @@ SQUAD_PLUGIN_HOOKS_DIR="$(cd "$SQUAD_COMMON_DIR/../../hooks" 2>/dev/null && pwd)
 # when Lore is not installed). Returns the exit code; stdout passes through.
 squad_lore() { "$SQUAD_COMMON_DIR/squad-lore" "$@"; }
 
+# Pure helpers with no Lore verb (small squad-side copies of what Lore keeps for itself):
+# squad_git_common_dir <dir>: absolute git common dir of <dir>'s repo, empty when none.
+squad_git_common_dir() {
+  local d
+  d="$(cd "$1" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null)" && [ -n "$d" ] || return 0
+  (cd "$1" && cd "$d" && pwd -P) 2>/dev/null
+  return 0
+}
+
+# squad_local_only <vault> <project>: 0 when the vault git-ignores the project's folder.
+squad_local_only() {
+  [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 1
+  git -C "$1" check-ignore -q "projects/$2/status.md" >/dev/null 2>&1
+}
+
+# squad_public_name <vault> <project>: the project name, or its public alias (else `local`)
+# for a local-only project.
+squad_public_name() {
+  local f pub=""
+  if ! squad_local_only "$1" "$2"; then printf '%s' "$2"; return 0; fi
+  f="$1/lore-config.local.json"
+  if [ -f "$f" ] && command -v jq >/dev/null 2>&1; then
+    pub="$(jq -r --arg n "$2" '. as $c | [($c.projects // {}) | to_entries[] | select(.value == $n) | .key] | map($c.public[.]? // empty | strings) | first // empty' "$f" 2>/dev/null | tr -c 'A-Za-z0-9._-' '-' | sed 's/^-*//; s/-*$//')"
+  fi
+  printf '%s' "${pub:-local}"
+}
+
+# squad_state_name <vault>: the state directory name (last part of STATE_DIR from
+# `squad_lore resolve` run for that vault); `.lore` when Lore reports none.
+squad_state_name() {
+  local sd
+  sd="$(SECOND_BRAIN_PATH="$1" squad_lore resolve 2>/dev/null | sed -n 's/^STATE_DIR=//p' | head -n 1)"
+  [ -n "$sd" ] && basename "$sd" || printf '.lore'
+}
+
 # squad_fail <code> <reason>: one stderr line, then exit <code>.
 squad_fail() {
   local code="$1"; shift

@@ -5,14 +5,14 @@
 # testable contract. Native `claude -w <name>` calls the hooks; Ralph's
 # epic mode may call the plain subcommands.
 #
-# This is mechanism only, not policy (same boundary path-resolve.sh
+# This is mechanism only, not policy (same boundary `squad-lore resolve`
 # documents): this script decides nothing about *when* to warn a user,
 # what wording to print, what needs confirmation, or when to refuse a
 # force-remove over uncommitted work. It only resolves paths, creates
 # and removes worktrees, and reports outcomes. Callers (the hooks,
 # Ralph) own all of that policy.
 #
-# The hook resolves its own project root by invoking path-resolve.sh
+# The hook resolves its own project root by invoking `squad-lore resolve`
 # (expected next to this script) and never calls
 # `git rev-parse --show-toplevel`, which returns a linked worktree's own
 # directory when run from inside one — the exact bug this extraction
@@ -22,7 +22,7 @@
 # with `/` replaced by `-` in the slug. Matches Claude Code's own
 # native worktree layout.
 #
-# Output: KEY=VALUE lines on stdout, following path-resolve.sh's
+# Output: KEY=VALUE lines on stdout, following `squad-lore resolve`'s
 # convention. Exit codes: 0 success; 1 a refusal the caller must
 # surface to the user (never forced past); 2 an internal error (a bug,
 # not a policy decision).
@@ -82,7 +82,7 @@
 #
 # Depends only on git and POSIX shell utilities. No jq.
 #
-# Ships in the plugin's hooks/ directory next to path-resolve.sh (this script
+# Ships in the plugin's hooks/ directory next to `squad-lore resolve` (this script
 # invokes it as a sibling file).
 
 set -u
@@ -118,19 +118,16 @@ case "${1:-}" in
     ;;
 esac
 
-# --- resolve PROJECT_ROOT via path-resolve.sh (never git rev-parse --show-toplevel) ---
+# --- resolve PROJECT_ROOT via `squad-lore resolve` (never git rev-parse --show-toplevel) ---
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PATH_RESOLVE="$SCRIPT_DIR/../core/hooks/path-resolve.sh"
-
-if [ ! -f "$PATH_RESOLVE" ]; then
-  echo "error: path-resolve.sh not found next to worktree.sh (expected $PATH_RESOLVE)" >&2
-  exit "$EXIT_ERROR"
-fi
+SQUAD_LORE="$SCRIPT_DIR/../core/hooks/squad-lore"
 
 # SQUAD_ALLOW_UNMAPPED=1: only PROJECT_ROOT is needed, so a repo with no vault
-# mapping and no .squad/config.json must still resolve (else path-resolve.sh exits 10).
-RESOLVED="$(SQUAD_ALLOW_UNMAPPED=1 "$PATH_RESOLVE" 2>/dev/null)"
+# mapping and no .squad/config.json must still resolve (else `lore resolve` exits 10).
+# Lore missing (exit 20): squad-lore prints the fix message on stderr; stop with 20.
+RESOLVED="$(SQUAD_ALLOW_UNMAPPED=1 "$SQUAD_LORE" resolve)"; _resolve_rc=$?
+[ "$_resolve_rc" != 20 ] || exit 20
 ROOT="$(printf '%s\n' "$RESOLVED" | sed -n 's/^PROJECT_ROOT=//p')"
 
 if [ -z "$ROOT" ] || [ ! -d "$ROOT" ]; then

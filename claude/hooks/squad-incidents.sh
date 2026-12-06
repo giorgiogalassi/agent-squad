@@ -2,7 +2,7 @@
 # squad-incidents.sh -- global append-only incident store. Bash 3.2.
 # Verbs: record | summary | resolve. Contract: SCRIPT_CONTRACT.md.
 # EXCEPTION: `record` never writes stdout and always exits 0, so failure
-# paths can call it safely. Never calls path-resolve.sh.
+# paths can call it safely. Never calls Lore.
 #
 # Store (TSV, one line per event):
 #   ts session_id project source kind component signature dedupe_id excerpt
@@ -79,7 +79,7 @@ cmd_record() (
      awk -F'\t' -v d="$dedupe" '$8==d{f=1} END{exit !f}' "$file"; then
     exit 0
   fi
-  case "$project" in ""|local) ;; *) lore_local_only "$(dirname "$file")" "$project" && project="$(lore_public_name "$(dirname "$file")" "$project")" ;; esac
+  case "$project" in ""|local) ;; *) squad_local_only "$(dirname "$file")" "$project" && project="$(squad_public_name "$(dirname "$file")" "$project")" ;; esac
   sig="$comp|$kind|$(safe_token "$code")|$(normalise "$reason")"
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
