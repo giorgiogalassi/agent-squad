@@ -23,7 +23,7 @@ never recount, never re-read a diff, never review code.
 
 **Path resolution.** Use `$SQUAD_VAULT_PATH` and `$SQUAD_PROJECT_ROOT`
 (exported by the SessionStart hook; read them with Bash). If either is
-unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh`
+unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore resolve`
 and use its `VAULT_PATH`, `PROJECT_ROOT`, `DISPLAY_NAME` and
 `TRACKER_MODE` lines. Never derive the project root from
 `git rev-parse --show-toplevel` (breaks in worktrees; see
@@ -163,7 +163,7 @@ asks Lore to. Retro never calls Lore, never edits `decisions.md` or
 ## Session log
 
 Append to `.squad/session.log` through the progress script
-(`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source retro --line "<text>"`):
+(`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore progress log --source retro --line "<text>"`):
 
   start — window: <WINDOW>
   end — PRs: <PRS>, candidates: <CANDIDATES>

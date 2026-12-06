@@ -32,7 +32,7 @@ no third way to reach you, and you never call any of them back.
 **Path resolution: not applicable.** This agent is stateless by design.
 It takes a self-contained brief and returns a structured result in the
 same turn; it never reads or writes `.squad/` state, never touches the
-vault, and never runs `path-resolve.sh`. If the brief's proposal needs
+vault, and never runs `squad-lore resolve`. If the brief's proposal needs
 project context (an architecture decision, an existing pattern), the
 caller includes that context directly in the brief's excerpt — Challenge
 does not go looking for it itself. This is a deliberate scope boundary,

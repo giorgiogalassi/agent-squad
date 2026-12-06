@@ -16,8 +16,8 @@ code — Cody does.
 
 ## On start
 
-**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/path-resolve.sh` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
-All `.squad/` paths below mean `$SQUAD_STATE_DIR` (`<SQUAD_VAULT_PATH>/projects/<display-name>/<state_dir>/`; `STATE_DIR` from path-resolve.sh),
+**Path resolution.** Use `$SQUAD_VAULT_PATH`, `$SQUAD_PROJECT_ROOT`, `$SQUAD_DISPLAY_NAME` (empty → basename of `$SQUAD_PROJECT_ROOT`), `$SQUAD_DIR` and `$SQUAD_TRACKER_MODE`, exported by the SessionStart hook (read them with Bash, e.g. `echo "$SQUAD_DIR"`); if `$SQUAD_PROJECT_ROOT` is unset or empty, run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore resolve` and use its `KEY=value` lines (same keys without the `SQUAD_` prefix).
+All `.squad/` paths below mean `$SQUAD_STATE_DIR` (`<SQUAD_VAULT_PATH>/projects/<display-name>/<state_dir>/`; `STATE_DIR` from `squad-lore resolve`),
 except `architecture.md`, `scout-cache.md`, `forge/` and `prd/`, which live
 under `SQUAD_DIR` (vault by default, `<SQUAD_PROJECT_ROOT>/.squad` when the
 project is `context: repo`). If `SQUAD_DIR` does not exist, print
@@ -29,7 +29,7 @@ root from `git rev-parse --show-toplevel` — it breaks inside worktrees
 **Read root.** The session's `SQUAD_DIR` predates any session worktree made since
 (by Seed or an earlier skill): take `SQUAD_DIR` for the existence check and every read
 (`architecture.md`, `scout-cache.md`, `forge/`) from
-`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/lore-core root --read` (never creates anything).
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore root --read` (never creates anything).
 
 **Scope boundaries.** Never promote anything to global config unless the
 user explicitly asks. Never create `.squad/` state in the workspace except
@@ -237,10 +237,10 @@ Detached mode uses the same file (branch = chain branch).
   known; **update** the affected row after every 2b classification
   (attempt counter, state) and after every Phase 2e review (Rounds,
   Reviewed, Verdict, Contests, state). Set `Status: complete` at Phase 3. All of it
-  through `squad-progress.sh` (section Vault writes below), never by
+  through `squad-lore progress` and `squad-run.sh` (section Vault writes below), never by
   editing the file.
 - **On start,** before computing the order: if `ralph-run.md` (read from
-  the path `squad-progress.sh where --file run` returns) exists with
+  the path `squad-run.sh where --file run` returns) exists with
   `Status: running` and at least one issue not `resolved`/`escalated`/
   `skipped`/`needs-review`, compare its `Batch:` with the current batch. Same batch =
   identical sorted issue-ID set. Same: ask the user whether to resume.
@@ -251,7 +251,7 @@ Detached mode uses the same file (branch = chain branch).
   notice (`Ignoring ralph-run.md for batch [#..] — different batch.`) and
   overwrite it at the end of Phase 1b.
 
-## Vault writes: `squad-progress.sh`
+## Vault writes: `squad-lore` and `squad-run.sh`
 
 Ralph never edits `progress.txt`, `session.log` or `ralph-run.md` itself;
 every write is one call. Working state (`progress.txt`, `ralph-run.md`) is
@@ -260,13 +260,13 @@ it. `log` is an event the fold applies. Reads use the same current copy.
 `append` takes the line with or without its `[<ID>] ` prefix; it is never doubled.
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh append --issue <ID> --line "<text>"
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh log --source ralph --line "<text>"
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-write --from <file>
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh run-status --value <Status>
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-progress.sh where --file progress|log|run
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore progress append --issue <ID> --line "<text>"
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore progress log --source ralph --line "<text>"
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-run.sh run-write --from <file>
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-run.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-run.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-run.sh run-status --value <Status>
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore progress where --file progress|log|run
 ```
 
 `run-write --from` takes the whole file (write it to a `mktemp` file first).
@@ -351,7 +351,7 @@ git -C <wd> branch --show-current
 ```
 
 Hook summary first: the plugin's `SubagentStop` hook leaves
-the file `squad-progress.sh where --file env` names (`FILE=`; in a PR-mode vault it
+the file `squad-run.sh where --file env` names (`FILE=`; in a PR-mode vault it
 sits in the session worktree, not the vault checkout; missing means no summary)
 (`STATE`, `ISSUE`, `BRANCH`, `SHA`, `TREE`, `PR`, `BASE`; `STATE` is `pr`,
 `committed` or `detached`). Read it before the git commands; use it only when
@@ -360,7 +360,7 @@ otherwise ignore it. It is a hint that saves a lookup, not evidence: the
 three checks below and their classification are unchanged. When
 `STATE=pr`, the hook may already have appended the `[ID] resolved. PR: #N
 (base: …)` line, or still be about to (it is async, so the file can hold a
-previous run's values): record the line with `squad-progress.sh append`
+previous run's values): record the line with `squad-lore progress append`
 anyway.
 
 1. **Commit check:** HEAD's subject carries this issue's ID. Match the
@@ -374,7 +374,7 @@ anyway.
 3. **Branch check:** current branch equals the assigned `branch`.
 
 After classifying, update the issue's row with
-`squad-progress.sh run-row` (Attempts, State) before moving on.
+`squad-run.sh run-row` (Attempts, State) before moving on.
 
 **Branch mismatch stops the batch.** Never commit, reset, or stash to
 repair another branch. Print
@@ -382,7 +382,7 @@ repair another branch. Print
 and stop everything, escalating to the user.
 
 **No-op success:** HEAD and tree unchanged, branch correct, and Cody's
-summary explicitly says no change was needed → `squad-progress.sh append`
+summary explicitly says no change was needed → `squad-lore progress append`
 `[ID] resolved, no-op. Notes: <reason>`, mark
 unblocking, move on. Connected: comment the reason on the issue instead
 of opening a PR.
@@ -410,14 +410,14 @@ the issue is `exempt`/`skipped` in Test specs. Then:
 
 - **Committed, PR not opened** (detached non-last issue only —
   connected always opens): connected n/a; detached append
-  `- [ ] (committed on <branch>) <KEY>` to handoff. Then `squad-progress.sh append`:
+  `- [ ] (committed on <branch>) <KEY>` to handoff. Then `squad-lore progress append`:
   `[ID] committed on <branch> (base: <base>). Notes: <summary>`
 - **Committed and PR opened:** connected: nothing further — Cody already
   swapped `in_progress` → `in_review` (from `state_labels`) when it
   opened the PR; do not duplicate. Detached: run
   `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh review --issue <KEY> --handoff <handoff path>`
   per issue on the branch (exit 0 continue; 10 and 20 note the stderr
-  reason with `squad-progress.sh append` and continue). `squad-progress.sh append`:
+  reason with `squad-lore progress append` and continue). `squad-lore progress append`:
   `[ID] resolved. PR: #N (base: <base>) (or Branch: <branch> (base: <base>)
   detached). Notes: <summary>` — the `(base: …)` token is what Reven reads
   to diff a stacked branch against its real base.
@@ -437,7 +437,7 @@ loop symptoms (repeated identical tool sequences without file changes).
 Tests still red after the retries are an escalation (no PR).
 
 **Not a failure:** pre-existing failures on main (note via
-`squad-progress.sh append` and in the PR body).
+`squad-lore progress append` and in the PR body).
 
 #### Structural trail (best-effort)
 
@@ -567,7 +567,7 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
 2. **Print the verdict** line (`Verdict: ...`) and the blocking issues
    and, when the brief had contests, Reven's `## Contest rulings`, in the
    conversation, verbatim, one review per issue. Then record each ruling:
-   `B<n>: FINDING_WITHDRAWN <reason>` becomes `squad-progress.sh append`
+   `B<n>: FINDING_WITHDRAWN <reason>` becomes `squad-lore progress append`
    `[ID] review: B<n> withdrawn: <reason>` and the finding leaves the open
    list; `B<n>: FINDING_UPHELD` adds `B<n>` to the upheld ids. Step 3
    writes both to the row. `/stats` and any `/goal` on top read the
@@ -596,14 +596,14 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
    description.
 3. **Classify the verdict:**
    - `APPROVED`, or `COMMENT` with nothing blocking: done, no Cody run.
-     Count the round, `squad-progress.sh append`
+     Count the round, `squad-lore progress append`
      `[ID] review: <verdict> r<N>` (for `COMMENT`, add the observations
      in one line so the human gate sees them), mark `resolved`. Verdict
      `APPROVED` with `--atlas`: run 2f before the next issue.
    - `INCOMPLETE` (Reven names what it did not read): not a fix request
      and not yet a round. Re-run Reven once per review round with
      `model: opus` and the same inputs. A second `INCOMPLETE` ends the loop: no Cody dispatch,
-     `squad-progress.sh append` `[ID] review: incomplete`, then the label call of step 5
+     `squad-lore progress append` `[ID] review: incomplete`, then the label call of step 5
      (state `needs-review` is recorded after it returns).
    - `CHANGES REQUESTED`: read `last` from the row's `Contests` first.
      `Rounds` + 1, except when `last` is `contest` (the review that ruled
@@ -612,7 +612,7 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
      `Contests=<used>/<upheld>/<open>/-`, with `open` the review's
      `## Blocking issues` IDs (withdrawn ones gone) and `upheld` the
      earlier and new upheld IDs that are still open, and
-     `squad-progress.sh append` `[ID] review: CHANGES REQUESTED r<N>`
+     `squad-lore progress append` `[ID] review: CHANGES REQUESTED r<N>`
      (the marker after which this round's `B<n> contest:` lines are
      read). Under the cap: step 4. At the cap: step 5.
    - Every contest withdrawn and nothing else blocking leaves the verdict
@@ -651,7 +651,7 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
    Route by keys (first match):
    - `ESCALATIONS` not empty: connected, push the branch first (the
      round's fixes must survive), then apply `squad-labels.sh needs-review`
-     as in step 5 and `squad-progress.sh append`
+     as in step 5 and `squad-lore progress append`
      `[ID] review: escalated B<n>: <reason>` for each (the reason is the
      text on the Cody line). No further review; record `needs-review`
      after the label call. Detached: no push.
@@ -665,7 +665,7 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
      contests listed.
    Connected pushes use `git -C <wd> push origin <branch>` (Cody does not
    push when `open pr: no`). Detached: no push.
-5. **Out of rounds** without approval (or the contest cap reached): `squad-progress.sh append`
+5. **Out of rounds** without approval (or the contest cap reached): `squad-lore progress append`
    `[ID] review: N rounds, last verdict <X>`, adding
    `, unruled contests: B<n>, ...` when contests no Reven review ruled are
    still open, then apply the label (also
@@ -706,7 +706,7 @@ Atlas never escalates, retries or fails the batch.
 
 ## Phase 3: end of batch report
 
-Detached: first set `Status: executed` in the batch file. Set `Status: complete` with `squad-progress.sh run-status`.
+Detached: first set `Status: executed` in the batch file. Set `Status: complete` with `squad-run.sh run-status`.
 
   Ralph complete.
   Handoff:   <path> (detached only — replay into your tracker)
@@ -723,11 +723,11 @@ Archive `.squad/review-context.md` if it exists: move it to
 `forge/archive/`), so it never leaks into the next batch.
 
 A batch that ran in worktrees ends with
-`bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/lore-checkpoint.sh --note "<line>"` (one `[YYYY-MM-DD HH:MM] [ralph] ...` line).
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore checkpoint --note "<line>"` (one `[YYYY-MM-DD HH:MM] [ralph] ...` line).
 
 ## Context between iterations
 
-Each Cody invocation is a fresh context. Persist (via `squad-progress.sh append`) in
+Each Cody invocation is a fresh context. Persist (via `squad-lore progress append`) in
 `.squad/progress.txt`, one line per resolved issue (Ralph injects only
 its last 30 lines into Cody; the file itself is never truncated):
 
@@ -752,7 +752,7 @@ its last 30 lines into Cody; the file itself is never truncated):
 
 ## Session log
 
-Append to `.squad/session.log` with `squad-progress.sh log --source ralph --line "<text>"`
+Append to `.squad/session.log` with `squad-lore progress log --source ralph --line "<text>"`
 (the script adds the timestamp and `[ralph]`); the lines read:
 
   [YYYY-MM-DD HH:MM] [ralph] start — batch: [ISSUE-IDs], branch: <branch>

@@ -27,7 +27,7 @@ edit files.
 **Path resolution: not applicable.** This agent is stateless. It takes a
 self-contained brief, reads the repository from the working directory
 (repo-wide, read-only), and never reads or writes `.squad/` state, never
-touches the vault, and never runs `path-resolve.sh`.
+touches the vault, and never runs `squad-lore resolve`.
 
 ## Input: the brief
 
