@@ -18,7 +18,11 @@ mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-progress.sh,squad-run.sh,squad-lore,squad-common.sh,lore-core} "$TMPROOT/hooks/../core/hooks"
+# The Lore shim squad-run.sh reaches the vault through (squad_lore): LORE_PLUGIN_DIR is the fixture plugin tree.
+export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/bin"
+printf '#!/bin/sh\nLORE_PLUGIN_DIR='"'%s'"'\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$TMPROOT" > "$XDG_DATA_HOME/lore/bin/lore"
+chmod 755 "$XDG_DATA_HOME/lore/bin/lore"
 cat > "$TMPROOT/lore/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
@@ -328,7 +332,7 @@ check "run-rename: missing --branch exits 2" 2 "$RC"
 
 # no project (#441): exit 10 with the reason, never a usage error
 mkdir -p "$TMPROOT/hooks-np"
-cp "$TMPROOT"/core/hooks/{squad-progress.sh,squad-common.sh} "$TMPROOT/hooks-np/"
+cp "$TMPROOT"/core/hooks/{squad-progress.sh,squad-run.sh,squad-lore,squad-common.sh} "$TMPROOT/hooks-np/"
 cat > "$TMPROOT/hooks-np/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
@@ -339,7 +343,14 @@ mkvault np
 for args in "log --source seed --line x" "append --issue #1 --line x" "run-status --value Done" "run-write --from /dev/null"; do
   (cd "$TMPROOT" && SECOND_BRAIN_PATH="$TMPROOT/np" bash "$TMPROOT/hooks-np/squad-progress.sh" $args >/dev/null 2>"$TMPROOT/err"); RC=$?
   check "no project: ${args%% *} exits 10" 10 "$RC"
-  grep -q 'no project mapped' "$TMPROOT/err" && ok "no project: ${args%% *} names the reason" || bad "no project reason: $(cat "$TMPROOT/err")"
+done
+# run-* verbs: `lore root` exit 10 (no project) passes through as exit 10 with REASON=no-project.
+mkdir -p "$TMPROOT/xdg-np/lore/bin" "$TMPROOT/plug-np/hooks"
+printf '#!/bin/sh\necho "lore: no project for this root" >&2; exit 10\n' > "$TMPROOT/plug-np/hooks/lore"; chmod 755 "$TMPROOT/plug-np/hooks/lore"
+printf '#!/bin/sh\nLORE_PLUGIN_DIR='"'%s'"'\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$TMPROOT/plug-np" > "$TMPROOT/xdg-np/lore/bin/lore"; chmod 755 "$TMPROOT/xdg-np/lore/bin/lore"
+for args in "run-status --value Done" "run-write --from /dev/null" "run-row --issue 1 --set A=b" "env-write --from /dev/null" "where --file run"; do
+  out="$(cd "$TMPROOT" && XDG_DATA_HOME="$TMPROOT/xdg-np" bash "$TMPROOT/hooks-np/squad-run.sh" $args 2>/dev/null; echo "rc=$?")"
+  case "$out" in *REASON=no-project*rc=10) ok "no project: ${args%% *} exits 10 REASON=no-project" ;; *) bad "no project ${args%% *}: $out" ;; esac
 done
 # lore event with an empty --project: precondition (10), not the usage line (2)
 (SECOND_BRAIN_PATH="$TMPROOT/np" bash "$TMPROOT/hooks/lore" event --vault "$TMPROOT/np" --project "" --source s --kind log --line x >/dev/null 2>"$TMPROOT/err"); RC=$?
@@ -347,6 +358,35 @@ check "lore event: empty project exits 10" 10 "$RC"
 grep -q 'no project mapped' "$TMPROOT/err" && ok "lore event: empty project reason" || bad "lore event reason"
 (SECOND_BRAIN_PATH="$TMPROOT/np" bash "$TMPROOT/hooks/lore" event --vault "$TMPROOT/np" --project p >/dev/null 2>&1); RC=$?
 check "lore event: missing fields still exit 2" 2 "$RC"
+
+# 11. squad-run.sh directly (#593): env-write, Lore missing, usage.
+SR="$TMPROOT/core/hooks/squad-run.sh"
+mkvault r; V="$TMPROOT/r"
+sr() { (cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$SR" "$@" >"$TMPROOT/out" 2>"$TMPROOT/err"); RC=$?; OUT="$(cat "$TMPROOT/out")"; }
+sr run-status --value done; check "run-status without ralph-run.md: exit 10" 10 "$RC"
+sr run-write --from "$TMPROOT/run.md"; sr run-row --issue 5 --set Status=done
+check "run-row --issue 5 (no #): unknown column Status is exit 10" 10 "$RC"
+sr run-row --issue 5 --set State=done; check "run-row bare issue id: applied" "OUTCOME=applied" "$(printf '%s\n' "$OUT" | sed -n 1p)"
+printf 'A=1\n' > "$TMPROOT/e.env"
+sr env-write --from "$TMPROOT/e.env"; check "env-write: applied" "0 OUTCOME=applied CHANGED=yes" "$RC $(printf '%s' "$OUT" | grep -v '^FILE=' | tr '\n' ' ' | sed 's/ $//')"
+EF="$(printf '%s\n' "$OUT" | sed -n 's/^FILE=//p')"
+check "env-write: content copied" "A=1" "$(cat "$EF")"
+sr env-write --from "$TMPROOT/e.env"; check "env-write: repeat unchanged" "OUTCOME=unchanged" "$(printf '%s\n' "$OUT" | grep OUTCOME)"
+printf 'A=2\n' > "$TMPROOT/e.env"; sr env-write --from "$TMPROOT/e.env"; check "env-write: replaced" "A=2" "$(cat "$EF")"
+sr where --file env; check "where --file env: same path" "$EF" "$(printf '%s\n' "$OUT" | sed -n 's/^FILE=//p')"
+check "env-write: no temp file left" 0 "$(ls "$(dirname "$EF")" | grep -c 'tmp\.')"
+sr env-write; check "env-write without --from: exit 2" 2 "$RC"
+sr env-write --from "$TMPROOT/e.env" extra; check "env-write extra argument: exit 2" 2 "$RC"
+sr env-write --from "$TMPROOT/nope"; check "env-write missing source: exit 20" 20 "$RC"
+sr where; check "where without --file: exit 2" 2 "$RC"
+# Lore missing: every verb exits 20 with the squad-lore fix message.
+for args in "run-write --from $TMPROOT/f" "run-row --issue 5 --set State=x" "run-rename --issue 5 --branch b" "run-status --value done" "env-write --from $TMPROOT/f" "where --file run"; do
+  (cd "$TMPROOT" && XDG_DATA_HOME="$TMPROOT/none" SECOND_BRAIN_PATH="$V" bash "$SR" $args >/dev/null 2>"$TMPROOT/err"); RC=$?
+  check "lore missing: ${args%% *} exits 20" 20 "$RC"
+  grep -q 'then run /lore start' "$TMPROOT/err" && ok "lore missing: ${args%% *} fix message" || bad "lore missing message: $(cat "$TMPROOT/err")"
+done
+# squad-run.sh sources nothing under claude/lore/.
+[ "$(grep -cE '^\s*(\.|source|bash) .*lore/' "$REPO_ROOT/claude/core/hooks/squad-run.sh")" = 0 ] && ok "squad-run.sh does not source lore files" || bad "squad-run.sh references lore files"
 
 echo "---"; echo "passed: $PASS failed: $FAIL"
 [ "$FAIL" -eq 0 ]

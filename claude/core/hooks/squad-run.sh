@@ -51,11 +51,14 @@ esac
 # lore_state_dir <root args...>: sets SD to the STATE_DIR of `lore root`; exits with its code
 # (10 no project / off-default direct vault, 20 Lore missing or failure). Runs in this shell.
 SD=""
-lore_state_dir() {
-  local out rc=0 errf="${TMPDIR:-/tmp}/squad-run.err.$$" why
+lore_state_dir() {  # [--soft]: on exit 10 leave SD empty and return instead of exiting
+  local soft=0 out rc=0 errf="${TMPDIR:-/tmp}/squad-run.err.$$" why
+  [ "${1:-}" = --soft ] && { soft=1; shift; }
+  SD=""
   out="$(squad_lore root "$@" 2>"$errf")" || rc=$?
   why="$(cat "$errf" 2>/dev/null)"; rm -f "$errf"
   if [ "$rc" != 0 ]; then
+    [ "$soft" = 1 ] && [ "$rc" = 10 ] && return 0
     [ "$rc" = 10 ] && squad_emit REASON no-project
     squad_fail "$([ "$rc" = 10 ] && echo 10 || echo 20)" "${why:-lore root failed}"
   fi
@@ -63,7 +66,9 @@ lore_state_dir() {
   [ -n "$SD" ] || squad_fail 20 "lore root gave no STATE_DIR"
 }
 lore_state_dir --read; RD="$SD"
-if [ "$VERB" = where ]; then W="$RD"; else lore_state_dir; W="$SD"; fi
+# where: the write root when there is one (as before #593, a vault checkout off its default branch
+# holds another session's files), else the read root.
+if [ "$VERB" = where ]; then lore_state_dir --soft; W="${SD:-$RD}"; else lore_state_dir; W="$SD"; fi
 squad_resolve >/dev/null 2>&1 || true
 
 # current <name>: the copy holding the latest content: the write root's, else the read root's.

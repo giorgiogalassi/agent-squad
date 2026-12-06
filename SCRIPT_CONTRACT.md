@@ -119,8 +119,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   (`claude/lore/hooks/lore-progress.sh`). Emits `OUTCOME=applied|unchanged` and `CHANGED=yes|no`
   (`where`: `FILE=<path>`). Exit 0 ok, 2 usage (no sub-verb, unknown sub-verb, `where --file` other
   than `progress|log`), 10 no project mapped or the vault is off its default branch in direct mode,
-  20 resolution or I/O failure. The `run-*` verbs stay in `squad-progress.sh` until D5;
-  `squad-progress.sh append|log|where --file progress|log` forwards here until #595 deletes it.
+  20 resolution or I/O failure. `squad-progress.sh append|log|where --file progress|log` forwards here until #595 deletes it.
 - `checkpoint --note <line>`: records one checkpoint event, the same as `lore-checkpoint.sh --note`
   (folded into `status.md` later). Exit 2 without `--note <line>`.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
@@ -298,3 +297,18 @@ The 1 from `squad_record_local` is library-only and is never a script exit
 code; the script exit codes remain 0/2/10/20 above. Callers under `set -e`
 must guard it, because a return of 1 aborts them:
 `squad_record_local ... || rc=$?`.
+
+### `squad-run.sh` (#593)
+
+`claude/core/hooks/squad-run.sh run-write|run-row|run-rename|run-status|env-write|where`: the
+`ralph-run.md` and `cody-checkpoint.env` state. Reaches the vault only through `squad_lore`
+(`lore root`, `lore progress append`) and sources nothing under `claude/lore/`. Writes go under the
+`STATE_DIR` of `lore root` (session worktree in a PR-mode vault), first copying the file from
+`lore root --read` when missing; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
+`CHANGED` keys and exit codes of the `run-*` verbs are those of the former `squad-progress.sh`.
+`where --file run|env` emits `FILE=<path>` (exit 2 without `--file`). `env-write --from <file>`
+replaces `cody-checkpoint.env` atomically (temp file, then `mv`); emits `OUTCOME=applied|unchanged`,
+`CHANGED`, `FILE=<target>`. Exit 0 ok, 2 usage (including an extra argument), 10 precondition
+(`REASON=no-project` from `lore root` exit 10, or no `ralph-run.md` / row / column), 20 Lore missing
+(the `squad-lore` fix message), unreadable `env-write` source, or I/O failure. `squad-progress.sh`
+forwards `run-*` and `where --file run|env` here until #595 deletes it.
