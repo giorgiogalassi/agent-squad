@@ -37,7 +37,7 @@ cd "$CWD" 2>/dev/null || exit 0
 # Lore missing (squad-lore exit 20): its fix message is on stderr; stop with 20 (never silent).
 RESOLVED="$("$HOOK_DIR/../core/hooks/squad-lore" resolve)"; _rc=$?
 [ "$_rc" != 20 ] || exit 20
-[ "$_rc" = 0 ] || exit 0
+[ "$_rc" = 0 ] || { echo "squad: lore resolve failed (exit $_rc); update the lore plugin" >&2; exit 0; }
 STATE_DIR_R=""
 while IFS='=' read -r _key _value; do
   case "$_key" in

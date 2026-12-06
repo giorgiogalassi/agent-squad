@@ -235,10 +235,14 @@ def resolve_paths():
     if env["PROJECT_ROOT"] and env["DIR"] and env["VAULT_PATH"] and not sessions:
         return env
     try:
-        out = subprocess.run([os.path.join(HERE, "squad-lore"), "resolve"],
-                             stdout=subprocess.PIPE, text=True, timeout=30).stdout
+        res = subprocess.run([os.path.join(HERE, "squad-lore"), "resolve"],
+                             stdout=subprocess.PIPE, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return env
+    if res.returncode == 20:
+        # Lore missing: squad-lore already printed the fix message on stderr.
+        sys.exit(20)
+    out = res.stdout
     explicit = dict(env)
     for line in out.splitlines():
         if "=" in line:

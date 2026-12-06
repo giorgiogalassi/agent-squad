@@ -685,6 +685,21 @@ test_hook_create_stores_hooks_line
 test_hook_remove_releases_claims
 test_claims_are_repo_scoped
 
+test_no_shim() {
+  repo="$(fresh no-shim)"
+  nohome="$TMPROOT/noshim-home"; mkdir -p "$nohome"
+  (cd "$repo" && env -i PATH="$PATH" HOME="$nohome" XDG_DATA_HOME="$nohome" "$WT" path foo >/dev/null 2>"$TMPROOT/err")
+  rc=$?
+  if [ "$rc" = 20 ] && grep -q 'install or enable the lore plugin' "$TMPROOT/err"; then
+    pass "NOSHIM-1-exit-20-with-fix-message"
+  else
+    fail "NOSHIM-1-exit-20-with-fix-message" "rc=$rc err=$(cat "$TMPROOT/err")"
+  fi
+}
+
+
+test_no_shim
+
 echo "---"
 echo "$PASS_COUNT passed, $FAIL_COUNT failed (against $WT)"
 

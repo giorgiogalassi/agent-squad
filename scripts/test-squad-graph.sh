@@ -8,7 +8,12 @@ export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GRAPH="$REPO_ROOT/claude/core/hooks/squad-graph.py"
 . "$(dirname "$0")/lib/test-tmp.sh"
+. "$(dirname "$0")/lib/lore-shim.sh"
 test_tmp_init test-squad-graph
+mkdir -p "$TMPROOT/plugin/hooks" "$TMPROOT/plugin/lore/hooks"
+cp "$REPO_ROOT"/claude/hooks/lore "$TMPROOT/plugin/hooks/"
+cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/plugin/lore/hooks/"
+test_lore_shim "$TMPROOT/plugin" "$TMPROOT/xdg"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
@@ -485,6 +490,12 @@ python3 "$GRAPH" event --timeline "$TL" --diff "$TMPROOT/none.json" >/dev/null 2
 check "E-12 event with a missing diff: rc 10" "10" "$?"
 python3 "$GRAPH" check --help | grep -q 'planned-graph.json'
 check "E-13 help documents check" "0" "$?"
+
+NOSHIM="$TMPROOT/noshim"; mkdir -p "$NOSHIM"
+env -i PATH="$PATH" HOME="$NOSHIM" XDG_DATA_HOME="$NOSHIM" python3 "$GRAPH" extract --out "$TMPROOT/ns.json" >/dev/null 2>"$TMPROOT/ns.err"
+check "E-14 no Lore shim: rc 20" "20" "$?"
+grep -q 'install or enable the lore plugin' "$TMPROOT/ns.err"
+check "E-14 no Lore shim: fix message on stderr" "0" "$?"
 
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

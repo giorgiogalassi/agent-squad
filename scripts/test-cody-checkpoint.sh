@@ -318,6 +318,13 @@ grep -q 'Never amend a `wip` commit' "$CODY" && ok "cody.md: wip never amended" 
 grep -q 'Size: large' "$RALPH" && ok "ralph: reads Size: large" || bad "ralph: reads Size: large"
 grep -q 'Size: large' "$REPO_ROOT/claude/modules/readiness/skills/chisel/SKILL.md" && ok "chisel: Size marker" || bad "chisel: Size marker"
 
+# 4b. no Lore shim (empty HOME and XDG): exit 20 and the fix message on stderr
+NOSHIM="$TMPROOT/noshim"; mkdir -p "$NOSHIM"
+RC=0; printf '{"cwd":"%s","agent_type":"cody"}' "$TMPROOT" \
+  | env -i PATH="$PATH" HOME="$NOSHIM" XDG_DATA_HOME="$NOSHIM" bash "$SUT" >/dev/null 2>"$TMPROOT/noshim.err" || RC=$?
+check "no shim: exits 20" 20 "$RC"
+grep -q 'install or enable the lore plugin' "$TMPROOT/noshim.err" && ok "no shim: fix message on stderr" || bad "no shim: fix message on stderr"
+
 # 5. exits 0 on garbage input
 RC=0; printf 'not json' | bash "$SUT" >/dev/null 2>&1 || RC=$?
 check "garbage input exits 0" 0 "$RC"
