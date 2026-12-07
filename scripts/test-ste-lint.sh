@@ -78,6 +78,39 @@ lint "## Other
 - The file is deleted by it." ; check "procedure scope ends at next heading" "0/" "$RC/$(rules)"
 lint "## Do it
 - The file is deleted by it." --procedure-headings "Do it,Other" ; check "--procedure-headings override" "10/passive-procedure," "$RC/$(rules)"
+# --profile prompt
+PG="$REPO_ROOT/claude/core/prompt-glossary.md"
+warns() { printf '%s\n' "$OUT" | sed -n 's/^WARN=\([a-z-]*\)|.*/\1/p' | tr '\n' ','; }
+lint "## On start
+1. The script is run." --profile prompt ; check "prompt: non-imperative step under any heading" "10/non-imperative-step," "$RC/$(rules)"
+lint "## On start
+1. Run the script." --profile prompt ; check "prompt: imperative step is clean" "0/" "$RC/$(rules)"
+lint "## Notes
+- The file is deleted." --profile prompt ; check "prompt: bullets outside procedure headings are not steps" "0/" "$RC/$(rules)"
+lint "## Steps
+- Process the file." --profile prompt ; check "prompt: -ss verb is imperative" "0/" "$RC/$(rules)"
+lint "$W26 because it helps." --profile prompt ; check "prompt: reason word exempts length warning" "0/|" "$RC/$(warns)|"
+lint "$W26." --profile prompt ; check "prompt: description-length is a warning, exit 0" "0/description-length,|1" "$RC/$(warns)|$(key WARNINGS)"
+lint "## What to do
+1. $W21." --profile prompt ; check "prompt: procedure-length warning in a step" "0/procedure-length," "$RC/$(warns)"
+lint "You should never push." --profile prompt ; check "prompt: modal words are not findings" "0/" "$RC/$(rules)"
+lint "## Steps
+1. Run the check; read the output.
+2. Read the log." --profile prompt ; check "prompt: multi-instruction warning" "0/multi-instruction," "$RC/$(warns)"
+lint "## Steps
+1. Run the check; read the output, so the user sees it.
+2. Read the log." --profile prompt ; check "prompt: reason word exempts multi-instruction" "0/" "$RC/$(warns)"
+lint "Open the ticket." --profile prompt --glossary "$PG" ; check "prompt: glossary synonym is a finding" "10/glossary-synonym," "$RC/$(rules)"
+lint "Run it simply." --profile prompt ; check "prompt: banned word is a finding" "10/banned-word," "$RC/$(rules)"
+lint "$W26." ; check "no profile: no WARNINGS line" "" "$(key WARNINGS)"
+printf -- '- worktree: one | avoid: a1\n- worktree: two | avoid: b1\n' > "$TMP/dup.md"
+printf 'Hello.\n' > "$TMP/doc.md"
+ERR="$(python3 "$L" --file "$TMP/doc.md" --profile prompt --glossary "$TMP/dup.md" 2>&1 >/dev/null)"; RC=$?
+check "prompt: duplicate glossary term exits 2" "2" "$RC"
+case "$ERR" in *worktree*) check "prompt: stderr names the term" ok ok;; *) check "prompt: stderr names the term" ok "$ERR";; esac
+python3 "$L" --file "$TMP/doc.md" --glossary "$TMP/dup.md" >/dev/null 2>&1; check "no profile: duplicate term is not checked" "0" "$?"
+python3 "$L" --file "$TMP/doc.md" --profile bogus >/dev/null 2>&1; check "unknown profile exits 2" "2" "$?"
+python3 "$L" --file "$TMP/doc.md" --profile prompt --glossary "$PG" >/dev/null 2>&1; check "shipped prompt glossary has no duplicate" "0" "$?"
 # usage and I/O
 python3 "$L" >/dev/null 2>&1; check "no --file is a usage error" "2" "$?"
 python3 "$L" --file "$TMP/doc.md" --bogus >/dev/null 2>&1; check "unknown option is a usage error" "2" "$?"

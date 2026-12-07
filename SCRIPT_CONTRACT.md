@@ -179,7 +179,7 @@ and every other failure follow the contract above.
 ## Exception: `ste-lint.py`
 
 `claude/core/hooks/ste-lint.py --file <path> [--glossary <file>] [--banned <file>]
-[--procedure-headings <a,b>]` (standard library only) lints a Markdown document
+[--procedure-headings <a,b>] [--profile prompt]` (standard library only) lints a Markdown document
 against the ASD-STE100 rules code can check: `procedure-length`,
 `description-length`, `passive-procedure`, `banned-word`, `glossary-synonym`.
 It emits `FINDING=<rule>|<line>|<sentence>|<suggestion>` per finding, then
@@ -189,6 +189,18 @@ unreadable input. It never resolves paths: callers pass `--glossary`; without
 it, or when the file is missing, `GLOSSARY=none` and only `glossary-synonym` is
 off. The default banned list is `claude/core/hooks/ste-banned.txt`. The STE
 dictionary is not shipped.
+
+`--profile prompt` lints agent prompt prose; without `--profile` the stdout and
+exit codes are unchanged. Findings (exit 10): `glossary-synonym` (needs
+`--glossary`, normally `claude/core/prompt-glossary.md`), `banned-word`,
+`non-imperative-step` (replaces `passive-procedure`). Warnings never change the
+exit code: `procedure-length`, `description-length`, `multi-instruction`, printed
+as `WARN=<rule>|<line>|<sentence>|<suggestion>` after the findings, with
+`WARNINGS=<n>` after `FINDINGS=<n>`. `FINDINGS=` and `OUTCOME=` ignore warnings.
+A sentence with because, so, so that or since is exempt from the warnings. Modal
+words are never findings. A step list is any numbered list under any heading plus
+bulleted lists under the procedure headings. A glossary that defines a term twice
+exits 2 with the term on stderr; an unknown `--profile` value exits 2.
 
 ## The `ste.sh` verb
 
