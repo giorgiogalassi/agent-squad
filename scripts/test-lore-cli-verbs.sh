@@ -115,7 +115,7 @@ parity() {  # parity <verb> <script> <args...>; the token @V@ in an argument is 
       OUT="$(cd "$TMPROOT/jrepo" && SECOND_BRAIN_PATH="$TMPROOT/pv-d" bash "$LORE" "$verb" "${args[@]}" 2>/dev/null)"; RC=$?
     fi
     eval "${side}_out=\"\${OUT//\$TMPROOT\/pv-$side/VAULT}\"; ${side}_rc=\$RC"
-    eval "${side}_files=\"\$(cd \"\$TMPROOT/pv-$side\" && find projects -type f | sort | xargs cat 2>/dev/null | sed \"s#\$TMPROOT/pv-$side#VAULT#g\")\""
+    eval "${side}_files=\"\$(cd \"\$TMPROOT/pv-$side\" && find projects -type f | sort | xargs cat 2>/dev/null | sed -E \"s#at: \\\"[^\\\"]*\\\"#at: T#g; s#\$TMPROOT/pv-$side#VAULT#g\")\""
   done
   check "$verb: success exit 0" 0 "$d_rc"
   check "$verb: same stdout and exit as $scr (success)" "$w_rc:$w_out" "$d_rc:$d_out"
