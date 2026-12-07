@@ -276,6 +276,7 @@ def run_load(root, config_path, budget_path):
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s")
 LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+TABLE_RE = re.compile(r"^\s*\|")
 SENTENCE_END_RE = re.compile(r"[.?!](?=\s|$)")
 ANNOTATION_RE = re.compile(r"<!--\s*prompt-audit:repeat-ok\b(.*?)-->")
 WORD_RE = re.compile(r"\w+", re.UNICODE)
@@ -285,8 +286,10 @@ def sentences_of(path, text):
     """Return ([(line, sentence, intentional)], [ignored annotation lines]).
 
     Skips frontmatter, fenced code and headings. Paragraphs and list items are
-    split into sentences as ste-lint does. An annotation applies to the next
-    sentence; one without a reason is ignored and reported.
+    split into sentences as ste-lint does; each table row is its own unit. A
+    sentence carries the line it starts on, not the first line of its
+    paragraph. An annotation applies to the next sentence; one without a
+    reason is ignored and reported.
     """
     lines = text.split("\n")
     start = 0
@@ -297,20 +300,31 @@ def sentences_of(path, text):
                 break
     out, ignored = [], []
     state = {"pending": False}
-    cur = []  # [line, text, intentional]
+    cur = []  # [line, text, intentional, [(offset, line), ...]]
+
+    def line_at(offset):
+        at = cur[0]
+        for start, lineno in cur[3]:
+            if start <= offset:
+                at = lineno
+        return at
 
     def flush():
         if cur and cur[1].strip():
             first = cur[2]
-            at, begin = cur[0], 0
-            parts = []
-            for m in SENTENCE_END_RE.finditer(cur[1]):
-                parts.append(cur[1][begin:m.end()].strip())
-                begin = m.end()
-            if cur[1][begin:].strip():
-                parts.append(cur[1][begin:].strip())
-            for k, part in enumerate(parts):
-                out.append((at, part, first and k == 0))
+            begin = 0
+            parts = []  # (offset of first non-space char, sentence)
+            ends = [m.end() for m in SENTENCE_END_RE.finditer(cur[1])]
+            if cur[1][ends[-1] if ends else 0:].strip():
+                ends.append(len(cur[1]))
+            for end in ends:
+                chunk = cur[1][begin:end]
+                if chunk.strip():
+                    lead = len(chunk) - len(chunk.lstrip())
+                    parts.append((begin + lead, chunk.strip()))
+                begin = end
+            for k, (offset, part) in enumerate(parts):
+                out.append((line_at(offset), part, first and k == 0))
         del cur[:]
 
     in_fence = False
@@ -337,14 +351,16 @@ def sentences_of(path, text):
             flush()
             continue
         li = LIST_RE.match(raw)
-        if li:
+        if li or TABLE_RE.match(raw):
             flush()
-            cur.extend([lineno, li.group(1).strip(), state["pending"] or marked])
+            text = li.group(1).strip() if li else raw.strip()
+            cur.extend([lineno, text, state["pending"] or marked, [(0, lineno)]])
             state["pending"] = False
         elif cur:
+            cur[3].append((len(cur[1]) + 1, lineno))
             cur[1] += " " + raw.strip()
         else:
-            cur.extend([lineno, raw.strip(), state["pending"] or marked])
+            cur.extend([lineno, raw.strip(), state["pending"] or marked, [(0, lineno)]])
             state["pending"] = False
     flush()
     return out, ignored
@@ -523,12 +539,43 @@ def run_report(root, scope, out, config_path, budget_path, glossary):
         lens = [len(t) for (n, t, _i) in found if n == int(lineno)]
         return estimate(max(lens), cpt) if lens else 0
 
+    # Group pairs of one kind that share a location: a sentence repeated n
+    # times forms n*(n-1)/2 pairs but is one proposal, and only n-1 copies
+    # can go. The first location (path, then line) is kept.
+    def loc_key(loc):
+        path, lineno = loc.rsplit(":", 1)
+        return (path, int(lineno))
+
+    groups = []  # [kind, sorted locations, lowest similarity, highest similarity]
+    for kind in ("waste", "drift"):
+        parent = {}
+
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        pairs = [d for d in dups if d[0] == kind]
+        for d in pairs:
+            parent[find(d[1])] = find(d[2])
+        members, sims = {}, {}
+        for loc in parent:
+            members.setdefault(find(loc), []).append(loc)
+        for d in pairs:
+            sims.setdefault(find(d[1]), []).append(d[3])
+        for root_loc, locs in members.items():
+            locs.sort(key=loc_key)
+            groups.append([kind, locs, min(sims[root_loc]), max(sims[root_loc])])
+    groups.sort(key=lambda g: (g[0] != "waste", loc_key(g[1][0])))
+
     savings = {p: 0.0 for p in files}
-    for d in dups:
-        path = d[2].rsplit(":", 1)[0]
-        d.append(sentence_tokens(d[2]))
-        if d[0] == "waste" and path in savings:
-            savings[path] += d[4] * rows[path]["weight"]
+    for g in groups:
+        if g[0] != "waste":
+            continue
+        for loc in g[1][1:]:
+            path = loc.rsplit(":", 1)[0]
+            if path in savings:
+                savings[path] += sentence_tokens(loc) * rows[path]["weight"]
 
     # STE per markdown file.
     ste_cmd = [sys.executable, "-I", os.path.join(root, "core", "hooks", "ste-lint.py")]
@@ -595,18 +642,21 @@ def run_report(root, scope, out, config_path, budget_path, glossary):
     else:
         md.append("None.")
     md += ["", "## Proposed issues", ""]
-    proposals = [d for d in dups if d[0] in ("waste", "drift")]
-    if not proposals:
+    def and_list(items):
+        return items[0] if len(items) == 1 else "%s and %s" % (", ".join(items[:-1]), items[-1])
+
+    if not groups:
         md.append("None.")
-    for d in proposals:
-        if d[0] == "waste":
-            title = "Remove the repeated sentence at %s" % d[2]
-            target = "Keep it at %s; delete it at %s (both load in one context)." % (d[1], d[2])
+    for kind, locs, lo, hi in groups:
+        if kind == "waste":
+            title = "Remove the repeated sentence at %s" % and_list(locs[1:])
+            target = "Keep it at %s; delete it at %s (all load in one context)." % (locs[0], and_list(locs[1:]))
         else:
-            title = "Give the repeated sentence at %s and %s one owner" % (d[1], d[2])
-            target = "Move it to one owner under claude/core/ or the owning module and refer to it from both places."
+            title = "Give the repeated sentence at %s one owner" % and_list(locs)
+            target = "Move it to one owner under claude/core/ or the owning module and refer to it from every place."
+        sim = "%.2f" % lo if "%.2f" % lo == "%.2f" % hi else "%.2f to %.2f" % (lo, hi)
         md += ["### %s" % title, "",
-               "- Locations: %s and %s (similarity %.2f)" % (d[1], d[2], d[3]),
+               "- Locations: %s (similarity %s)" % (and_list(locs), sim),
                "- Target owner: %s" % target, ""]
     text = "\n".join(md).rstrip("\n") + "\n"
     try:
