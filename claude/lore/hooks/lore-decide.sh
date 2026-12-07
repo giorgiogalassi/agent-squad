@@ -19,7 +19,8 @@
 # Stdout: OUTCOME=applied|unchanged  CHANGED=yes|no  ENTRY=[date] title
 #         ARCHIVED=<n>  plus any DECISIONS_* finding of decisions-lint.sh.
 # Exit: 0 ok, 2 usage, 10 precondition (a supersedes target missing/ambiguous),
-#       20 resolution or I/O failure.
+#       20 resolution or I/O failure, or `lore stamp` failed (the entry is written and
+#       committed; the stamp's stderr is printed; `lore check` shows OKF_TYPE_MISSING).
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=lore-common.sh
@@ -104,7 +105,7 @@ EOF_SUPERS
 fi
 
 if [ ! -f "$FILE" ]; then
-  printf -- '---\ntitle: %s — Decisions\ntags: [decisions]\nproject: %s\n---\n\n# Decisions — %s\n\n> Append-only. Format: `## [YYYY-MM-DD] <decision title>`\n> Managed by Lore.\n' \
+  printf -- '---\ntitle: %s — Decisions\ntags: [decisions]\nx-lore-project: %s\n---\n\n# Decisions — %s\n\n> Append-only. Format: `## [YYYY-MM-DD] <decision title>`\n> Managed by Lore.\n' \
     "$NAME" "$NAME" "$NAME" > "$FILE" || lore_fail 20 "cannot write $FILE"
 fi
 {
@@ -114,6 +115,11 @@ fi
 } >> "$FILE" || lore_fail 20 "cannot write $FILE"
 
 bash "$LINT" fix "$FILE" >/dev/null || lore_fail 20 "decisions-lint fix failed"
+
+# OKF provenance (#652): stamp after lint fix, before the commit. A failed stamp keeps the
+# entry and still commits it; the stamp's stderr is printed and the exit is 20 (below).
+STAMP_RC=0
+STAMP_ERR="$(bash "$HOOK_DIR/lore" stamp --file "$FILE" --context in-session 2>&1 >/dev/null)" || STAMP_RC=$?
 
 # Cap: over 60 active entries, move fully superseded ones to the archive.
 ARCHIVED=0
@@ -147,4 +153,8 @@ bash "$HOOK_DIR/lore" commit --vault "$VAULT_PATH" --project "$NAME" --message "
 
 lore_emit OUTCOME applied; lore_emit CHANGED yes; lore_emit ENTRY "$ENTRY"; lore_emit ARCHIVED "$ARCHIVED"
 bash "$LINT" check "$FILE" | grep -E '^DECISIONS_(OVER_CAP|OVER_RULE_CAP|BULLETS)=' || true
+if [ "$STAMP_RC" != 0 ]; then
+  printf '%s\n' "${STAMP_ERR:-lore stamp failed (exit $STAMP_RC)}" >&2
+  exit 20
+fi
 exit 0
