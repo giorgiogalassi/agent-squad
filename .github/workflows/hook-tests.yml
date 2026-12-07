@@ -84,6 +84,7 @@ on:
       - "scripts/test-squad-env.sh"
       - "claude/core/hooks/squad-env.sh"
       - "scripts/test-squad-lore.sh"
+      - "scripts/test-lore-cli-verbs.sh"
       - "claude/core/hooks/squad-lore"
       - "claude/lore/**"
       - "claude/modules/readiness/hooks/squad-readiness.sh"
@@ -238,6 +239,9 @@ jobs:
       - name: Run scripts/test-squad-lore.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-lore.sh; else bash scripts/test-squad-lore.sh; fi
+      - name: Run scripts/test-lore-cli-verbs.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-cli-verbs.sh; else bash scripts/test-lore-cli-verbs.sh; fi
 
       - name: Run scripts/test-eval-scaffold.sh (bash 3.2 on macOS)
         run: |

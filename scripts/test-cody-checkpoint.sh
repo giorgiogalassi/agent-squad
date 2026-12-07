@@ -325,6 +325,17 @@ RC=0; printf '{"cwd":"%s","agent_type":"cody"}' "$TMPROOT" \
 check "no shim: exits 20" 20 "$RC"
 grep -q 'install or enable the lore plugin' "$TMPROOT/noshim.err" && ok "no shim: fix message on stderr" || bad "no shim: fix message on stderr"
 
+# 4c. lore resolve fails with an exit other than 20: one stderr line names the exit, hook exits 0 (#623)
+RF="$TMPROOT/resolvefail"; mkdir -p "$RF/xdg/lore/bin" "$RF/plug/hooks"
+printf '#!/bin/sh\necho "resolve broke" >&2\nexit 10\n' > "$RF/plug/hooks/lore"; chmod 755 "$RF/plug/hooks/lore"
+printf '#!/bin/sh\nLORE_PLUGIN_DIR='"'%s'"'\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$RF/plug" > "$RF/xdg/lore/bin/lore"; chmod 755 "$RF/xdg/lore/bin/lore"
+RC=0; printf '{"cwd":"%s","agent_type":"cody"}' "$TMPROOT" \
+  | env -i PATH="$PATH" HOME="$RF" XDG_DATA_HOME="$RF/xdg" bash "$SUT" >"$TMPROOT/rf.out" 2>"$TMPROOT/rf.err" || RC=$?
+check "resolve failed: exits 0" 0 "$RC"
+grep -qx 'squad: lore resolve failed (exit 10); update the lore plugin' "$TMPROOT/rf.err" \
+  && ok "resolve failed: stderr line names the exit" || bad "resolve failed: stderr [$(cat "$TMPROOT/rf.err")]"
+check "resolve failed: no stdout" "" "$(cat "$TMPROOT/rf.out")"
+
 # 5. exits 0 on garbage input
 RC=0; printf 'not json' | bash "$SUT" >/dev/null 2>&1 || RC=$?
 check "garbage input exits 0" 0 "$RC"

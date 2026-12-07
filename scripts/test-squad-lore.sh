@@ -43,6 +43,19 @@ out="$("$SL" version 2>&1; echo "rc=$?")"
 out="$("$SL" decide 2>&1; echo "rc=$?")"
 [ "$out" = "$(printf 'oops\nrc=10')" ] && ok "working shim: exit 10 and stderr pass through" || bad "exit 10: '$out'"
 
+# Byte identity (#623): stdout, stderr and exit pass through unchanged, including no trailing
+# newline, blank lines, a leading dash, binary-ish bytes and an exit code other than 0/10/20.
+printf '#!/bin/sh\nprintf "A=1\\n\\n-n x\\ttab\\001\\nlast-no-newline"\nprintf "e1\\n\\ne2" >&2\nexit 7\n' > "$PD/hooks/lore"; chmod 755 "$PD/hooks/lore"
+"$PD/hooks/lore" anyverb --flag >"$TMPROOT/w.out" 2>"$TMPROOT/w.err"; w_rc=$?
+"$SL" anyverb --flag >"$TMPROOT/s.out" 2>"$TMPROOT/s.err"; s_rc=$?
+cmp -s "$TMPROOT/w.out" "$TMPROOT/s.out" && ok "byte identity: stdout" || bad "byte identity: stdout differs"
+cmp -s "$TMPROOT/w.err" "$TMPROOT/s.err" && ok "byte identity: stderr" || bad "byte identity: stderr differs"
+[ "$w_rc" = 7 ] && [ "$s_rc" = 7 ] && ok "byte identity: exit 7 passes through" || bad "byte identity: exit $w_rc vs $s_rc"
+printf '#!/bin/sh\nfor a in "$@"; do printf "[%%s]" "$a"; done\n' > "$PD/hooks/lore"; chmod 755 "$PD/hooks/lore"
+out="$("$SL" "a b" "" "--x=\$HOME" "*" 2>&1)"
+[ "$out" = '[a b][][--x=$HOME][*]' ] && ok "byte identity: arguments passed verbatim" || bad "arguments: '$out'"
+printf '#!/bin/sh\nif [ "$1" = version ]; then echo VERSION=9.9; exit 0; fi\necho oops >&2; exit 10\n' > "$PD/hooks/lore"; chmod 755 "$PD/hooks/lore"
+
 # squad_lore function.
 out="$(. "$REPO_ROOT/claude/core/hooks/squad-common.sh"; squad_lore version; echo "rc=$?")"
 [ "$out" = "$(printf 'VERSION=9.9\nrc=0')" ] && ok "squad_lore: calls the script" || bad "squad_lore: '$out'"
