@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.37.0 — 2026-12-07
+
+### Added
+
+- [#655] Validate frontmatter in lore check (#663; closes #655)
+
 ## 1.36.0 — 2026-12-07
 
 ### Added
