@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.33.1 — 2026-12-07
+
+### Fixed
+
+- [#624] Fix stale Lore paths in prose (#645; closes #624)
+
 ## 1.33.0 — 2026-12-07
 
 ### Added
