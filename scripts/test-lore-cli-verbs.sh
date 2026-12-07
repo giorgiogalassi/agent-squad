@@ -19,6 +19,8 @@ cp "$REPO_ROOT"/claude/core/hooks/{squad-run.sh,squad-lore,squad-common.sh} "$TM
 cat > "$TMPROOT/lore/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 [ "${1:-}" = "--state-name" ] && { echo .squad; exit 0; }
+# STUB_NOPROJ=1: no project mapped (empty PROJECT_ROOT and DISPLAY_NAME).
+if [ -n "${STUB_NOPROJ:-}" ]; then echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT="; echo "DISPLAY_NAME="; echo "TRACKER_MODE=detached"; exit 0; fi
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
 echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 echo "TRACKER_MODE=connected"; echo "STATE_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
@@ -61,6 +63,16 @@ run "$LORE" progress log --source test --line "hello"
 check "progress log: exit 0" 0 "$RC"; check "progress log: keys" "OUTCOME=applied
 CHANGED=yes" "$OUT"
 
+# progress append|log with no project mapped: exit 10, nothing written (#441, #623)
+before="$(cd "$V" && git status --porcelain; find "$V/projects" -type f | sort | xargs cksum)"
+for sub in "append --issue 1 --line noproj" "log --source test --line noproj"; do
+  # shellcheck disable=SC2086
+  OUT="$(cd "$TMPROOT" && STUB_NOPROJ=1 SECOND_BRAIN_PATH="$V" bash "$LORE" progress $sub 2>"$TMPROOT/err")"; RC=$?
+  check "progress ${sub%% *}: no project exits 10" 10 "$RC"
+  grep -q 'no project mapped' "$TMPROOT/err" && ok "progress ${sub%% *}: no project reason on stderr" || bad "progress ${sub%% *}: no project reason missing"
+done
+check "progress: no project writes nothing" "$before" "$(cd "$V" && git status --porcelain; find "$V/projects" -type f | sort | xargs cksum)"
+
 # progress where
 run "$LORE" progress where --file progress
 case "$OUT" in FILE=*progress.txt*) ok "progress where: progress path" ;; *) bad "progress where: progress path [$OUT]" ;; esac
@@ -85,6 +97,35 @@ for pair in decide:lore-decide.sh check:vault-check.sh status-seed:lore-status-s
   check "$verb: same stdout and exit as $scr" "$w_rc:$w_out" "$RC:$OUT"
   check "$verb: usage error exits 2" 2 "$RC"
 done
+
+# Pass-through verbs, success path (#623): the verb and the wrapped script, each run on its own
+# copy of one fixture vault, give the same stdout (vault path normalised), exit code and files.
+git init -q -b main "$TMPROOT/jrepo"; : > "$TMPROOT/jrepo/JOURNAL.md"
+BASEV="$TMPROOT/basev"; rm -rf "$BASEV"; cp -R "$V" "$BASEV"
+printf -- '# Decisions\n' > "$BASEV/projects/proj/decisions.md"
+git -C "$BASEV" add -A && git -C "$BASEV" commit -qm decisions
+parity() {  # parity <verb> <script> <args...>; the token @V@ in an argument is the vault copy
+  local verb="$1" scr="$2" a w_out w_rc w_files d_out d_rc d_files; shift 2
+  for side in w d; do
+    rm -rf "$TMPROOT/pv-$side"; cp -R "$BASEV" "$TMPROOT/pv-$side"
+    set -- "$@"; local args=() ; for a in "$@"; do args+=("${a//@V@/$TMPROOT/pv-$side}"); done
+    if [ "$side" = w ]; then
+      OUT="$(cd "$TMPROOT/jrepo" && SECOND_BRAIN_PATH="$TMPROOT/pv-w" bash "$H/$scr" "${args[@]}" 2>/dev/null)"; RC=$?
+    else
+      OUT="$(cd "$TMPROOT/jrepo" && SECOND_BRAIN_PATH="$TMPROOT/pv-d" bash "$LORE" "$verb" "${args[@]}" 2>/dev/null)"; RC=$?
+    fi
+    eval "${side}_out=\"\${OUT//\$TMPROOT\/pv-$side/VAULT}\"; ${side}_rc=\$RC"
+    eval "${side}_files=\"\$(cd \"\$TMPROOT/pv-$side\" && find projects -type f | sort | xargs cat 2>/dev/null | sed \"s#\$TMPROOT/pv-$side#VAULT#g\")\""
+  done
+  check "$verb: success exit 0" 0 "$d_rc"
+  check "$verb: same stdout and exit as $scr (success)" "$w_rc:$w_out" "$d_rc:$d_out"
+  check "$verb: same files as $scr (success)" "$w_files" "$d_files"
+}
+parity decide lore-decide.sh "Parity probe: one decision." --project proj
+parity check vault-check.sh check --vault @V@ --project proj
+parity status-seed lore-status-seed.sh --vault @V@ --project newproj --goal "parity"
+parity journal-pointer lore-journal-pointer.sh --vault @V@ --project proj --root "$TMPROOT/jrepo" --context repo
+parity pr vault-pr.sh finish
 
 # usage, --help, unknown verb
 run "$LORE" frobnicate; check "unknown verb exits 2" 2 "$RC"
