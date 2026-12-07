@@ -210,5 +210,49 @@ check "non-git vault: no lock directory created" no "$([ -e "$NG/lore.lock" ] &&
 (cd "$TMP" && bash "$LORE" commit --vault "$NG" --project p --message m --paths projects/p/x >/dev/null 2>&1); rc=$?
 check "non-git vault: commit exits 20" 20 "$rc"
 
+# --- stamp after a fold that changed status.md (#653) ---
+mkvault53() {  # mkvault53 <dir>: status.md with provenance frontmatter, an x- key and a Next section
+  mkvault "$1"
+  printf -- '---\ntype: Project Status\nx-lore-project: p\nx-test: 1\ngenerated: {by: "lore/0", at: "2026-01-01T00:00:00+00:00"}\nverified:\n  - {by: "human:a", at: "2026-01-01T00:00:00+00:00"}\n  - {by: "human:b", at: "2026-01-02T00:00:00+00:00"}\n---\n# Status\n\n## Next\nACTION: one\nCONTEXT: c1\nACTION: two\nCONTEXT: c2\n\n## Last checkpoint\n\n## Context refs\n- x\n' > "$1/projects/p/status.md"
+  git -C "$1" add -A; git -C "$1" commit -qm status
+}
+nextsec() { awk '/^## Next/{on=1;print;next} /^## /{on=0} on' "$1"; }
+gen_at() { sed -n 's/^generated: .*at: "\([^"]*\)".*/\1/p' "$1"; }
+V="$TMP/v53"; mkvault53 "$V"; S="$V/projects/p/status.md"
+NEXT0="$(nextsec "$S")"; GEN0="$(gen_at "$S")"
+VER0="$(grep -c '^  - {by:' "$S")"
+sleep 1
+ev --project p --source forge --kind note --key k --line "a note" >/dev/null
+ev --project p --source other --kind checkpoint --line "a checkpoint" >/dev/null
+out="$(fold 2>&1)"; rc=$?
+check "stamped fold exits 0" 0 "$rc"
+has "fold applied" "OUTCOME=applied" "$out"
+check "Other sources line added" 1 "$(grep -c '^\[forge\] k: a note' "$S")"
+check "generated.at moved" 1 "$([ "$(gen_at "$S")" != "$GEN0" ] && echo 1 || echo 0)"
+check "fold adds no verified event" "$VER0" "$(grep -c '^  - {by:' "$S")"
+check "x-test kept" 1 "$(grep -cx 'x-test: 1' "$S")"
+check "human events byte-identical" 2 "$(grep -cE '^  - \{by: "human:[ab]", at: "2026-01-0[12]T00:00:00\+00:00"\}$' "$S")"
+check "P8: Next byte-identical after note and checkpoint" "$NEXT0" "$(nextsec "$S")"
+check "stamped status committed" "" "$(git -C "$V" status --porcelain)"
+
+# a failing stamp: the note is committed, STAMP=failed, stderr line, exit 20
+V="$TMP/v54"; mkvault53 "$V"
+HK54="$TMP/hk54/lore/hooks"; mkdir -p "$HK54" "$TMP/hk54/core/hooks"; cp "$REPO_ROOT"/claude/lore/hooks/* "$HK54/"
+cp "$REPO_ROOT"/claude/core/hooks/{squad-run.sh,squad-lore,squad-common.sh} "$TMP/hk54/core/hooks/"
+mv "$HK54/lore" "$HK54/lore-real.sh"
+cat > "$HK54/lore" <<'EOW'
+#!/usr/bin/env bash
+if [ "${1:-}" = stamp ]; then echo "lore: stamp stub failure" >&2; exit 20; fi
+exec bash "$(dirname "${BASH_SOURCE[0]}")/lore-real.sh" "$@"
+EOW
+ev --project p --source forge --kind note --key k --line "stub note" >/dev/null
+out="$(SECOND_BRAIN_PATH="$V" bash "$HK54/lore" fold 2>"$TMP/err54")"; rc=$?
+check "stamp failure: fold exits 20" 20 "$rc"
+has "stamp failure: STAMP=failed" "STAMP=failed" "$out"
+has "stamp failure: OUTCOME=applied" "OUTCOME=applied" "$out"
+has "stamp failure: CHANGED=yes" "CHANGED=yes" "$out"
+check "stamp failure: note committed" 1 "$(git -C "$V" show HEAD:projects/p/status.md | grep -c 'stub note')"
+check "stamp failure: stderr line printed" 1 "$(grep -c 'stamp stub failure' "$TMP/err54")"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -73,6 +73,11 @@ verbs (`summary`, `resolve`) follow the contract above.
   Exit 0 done or nothing to do, 2 usage, 10 no vault or unmapped project, 20 not
   a git repository, lock wait timed out or commit failed (claimed events stay
   for the next fold). Hook callers set a short `LORE_LOCK_WAIT`.
+  After a fold that changed `status.md`, `fold` runs `lore stamp --context
+  headless` (no `--actor`) once per project, before the commit. When that stamp
+  fails the fold keeps its writes and still commits, prints `OUTCOME=applied`,
+  `CHANGED=yes` and `STAMP=failed`, writes the stamp's stderr line to stderr and
+  exits 20; the events are not re-applied.
 
   Event file: `KEY=value` lines, one per line, `V=1`, `ID`, `SOURCE`,
   `KIND` (`log|checkpoint|progress|note`), optional `KEY`, `TS`

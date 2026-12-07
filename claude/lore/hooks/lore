@@ -226,6 +226,8 @@ FOLD_APPLIED=0
 FOLD_COMMITS=0
 FOLD_REDACTED=0
 FOLD_CAPPED=0
+FOLD_STAMP_FAILED=0
+FOLD_STAMP_ERR=""
 
 # --- redaction and caps (#425): the committer is the one choke point ----------
 LINE_MAX=300          # characters of one event line kept
@@ -302,7 +304,7 @@ inbox_has_work() {
 fold_project() {
   local vault="$1" proj="$2" sn="$3" lock="$4"
   local state inbox claimed f d pid evs rev seen skip
-  local kind source key line ts status paths rel msg eid ledger applied_n=0 root="$vault" prmode=0 lnames
+  local kind source key line ts status paths rel msg eid ledger applied_n=0 root="$vault" prmode=0 lnames status_touched=0 serr
   inbox="$vault/projects/$proj/$sn/inbox"; claimed="$inbox/.claimed-$$"
   # PR-mode vault: working state and events are applied in this project's session
   # worktree, whatever branch the checkout sits on. Any other mode: nothing is applied
@@ -384,8 +386,8 @@ EOF2
     case "$kind" in
       log)        append_line "$state/session.log" "[$ts] [$source] $line"  ;;
       progress)   append_line "$state/progress.txt" "$line"  ;;
-      checkpoint) apply_checkpoint "$status" "[$ts] [$source] $line" ;;
-      note)       apply_note "$status" "$source" "$key" "$line" ;;
+      checkpoint) apply_checkpoint "$status" "[$ts] [$source] $line"; status_touched=1 ;;
+      note)       apply_note "$status" "$source" "$key" "$line"; status_touched=1 ;;
       *) quarantine "$f" "$inbox" "unknown kind: $kind"; continue ;;
     esac
     [ -n "$eid" ] && printf '%s\n' "$eid" >> "$claimed/applied"
@@ -395,6 +397,17 @@ EOF2
   done <<EOF2
 $evs
 EOF2
+  # status.md changed in this fold: one stamp per project, before the commit. No --actor: the
+  # lines are third-party notes, so `generated` moves and no verified event is added. A failed
+  # stamp does not roll the writes back; the fold still commits and reports STAMP=failed.
+  if [ "$status_touched" = 1 ] && [ -f "$status" ]; then
+    serr="$status.stamp-err.$$"
+    if ! bash "$HOOK_DIR/lore" stamp --file "$status" --context headless >/dev/null 2>"$serr"; then
+      FOLD_STAMP_FAILED=1
+      FOLD_STAMP_ERR="$(grep -v '^$' "$serr" | tail -n 1)"
+    fi
+    rm -f "$serr"
+  fi
   # Working-state files are snapshotted with the events, in the same commit.
   paths=""
   for rel in "projects/$proj/status.md" "projects/$proj/$sn/session.log" "projects/$proj/$sn/progress.txt" \
@@ -454,6 +467,11 @@ EOF2
   lore_emit CHANGED "$([ "$FOLD_COMMITS" -gt 0 ] && echo yes || echo no)"
   lore_emit APPLIED "$FOLD_APPLIED"; lore_emit QUARANTINED "$QUARANTINED"
   lore_emit CAPPED "$FOLD_CAPPED"; lore_emit REDACTED "$FOLD_REDACTED"
+  if [ "$FOLD_STAMP_FAILED" = 1 ]; then
+    lore_emit STAMP failed
+    echo "${FOLD_STAMP_ERR:-lore: stamp of status.md failed}" >&2
+    rc=20
+  fi
   [ "$rc" = 0 ] || echo "lore: fold incomplete; unapplied events stay claimed for the next fold" >&2
   exit "$rc"
 }
