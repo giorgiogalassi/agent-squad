@@ -88,6 +88,7 @@ on:
       - "scripts/test-lore-stamp.sh"
       - "scripts/test-lore-okf-writers.sh"
       - "scripts/test-lore-generated-readers.sh"
+      - "scripts/test-lore-frontmatter-check.sh"
       - "claude/lore/hooks/lore"
       - "claude/lore/hooks/lore-common.sh"
       - "claude/core/hooks/squad-lore"
@@ -256,6 +257,9 @@ jobs:
       - name: Run scripts/test-lore-generated-readers.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-generated-readers.sh; else bash scripts/test-lore-generated-readers.sh; fi
+      - name: Run scripts/test-lore-frontmatter-check.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-frontmatter-check.sh; else bash scripts/test-lore-frontmatter-check.sh; fi
 
       - name: Run scripts/test-eval-scaffold.sh (bash 3.2 on macOS)
         run: |

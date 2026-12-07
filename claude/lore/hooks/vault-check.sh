@@ -43,6 +43,19 @@
 # Vault scope (preceded by VAULT_SCOPE=vault):
 #   VAULT_STRAY_ROOT=<file>
 #   VAULT_PROJECT_NO_INDEX=<project>
+#   FRONTMATTER_INVALID=<file>:<line> <reason>   (#655) frontmatter that cannot be a YAML mapping.
+#                                      Reasons: no-colon, duplicate-key <key> (line of the 2nd
+#                                      occurrence), tab-indent, unclosed-quote (line where the quote
+#                                      opens), colon-space-in-plain-value (plain scalars and plain
+#                                      flow-list items, never the pairs inside a flow map),
+#                                      unclosed-block (no closing ---; line 1). Awk subset checker
+#                                      over every *.md outside dot-prefixed directories; a file
+#                                      without frontmatter gives no finding.
+#   FRONTMATTER_UNCHECKED=<file>:<line> <construct>   a construct outside the subset, a warning:
+#                                      block-scalar (| >), anchor (&), alias (*), tag (!),
+#                                      nested-map (indented key: value under a key with no value)
+#   OKF_TYPE_MISSING=<file>            Lore-owned file (lore_okf_type paths) with frontmatter, no type
+#   OKF_KEY_UNPREFIXED=<file> <key>    Lore-owned file key that is neither an OKF key nor x-*
 #   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or INDEX.md
 #                                      holding the real name of a local-only project (#401)
 #   VAULT_CONFIG_INVALID=<file>        lore-config(.local).json that fails to parse;
@@ -484,8 +497,136 @@ EOF2
       done
     fi
   fi
+  local fm; fm="$(check_frontmatter "$vault")"
+  [ -n "$fm" ] && out="${out}${fm}${NL}"
   out="${out}$(check_local_leak "$vault")"
   if [ -n "$out" ]; then emit VAULT_SCOPE vault; printf '%s' "$out"; fi
+}
+
+# check_frontmatter <vault> (#655): FRONTMATTER_* and OKF_* findings for every *.md outside
+# dot-prefixed directories, one awk pass over the subset of YAML Lore writes (top-level
+# key: value, flow lists/maps, block lists, quoted scalars). No YAML parser: PyYAML needs a
+# per-machine install and `yq` is two incompatible tools. Lore-owned paths come from
+# lore_okf_type (lore-common.sh), passed to awk as LORE_OWNED.
+VC_FM_AWK='
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function bad(ln, why) { print "FRONTMATTER_INVALID=" FN ":" ln " " why }
+function unchecked(ln, c) { print "FRONTMATTER_UNCHECKED=" FN ":" ln " " c }
+function colon_in(s) { return index(s, ": ") > 0 || substr(s, length(s)) == ":" }
+function check_value(v, ln,    c, i, n, q, depth, atStart, top, item, cs, f, cmt) {
+  c = substr(v, 1, 1)
+  if (c != "[" && c != "{" && c != "\"" && c != "\047") {
+    cmt = index(v, " #"); if (cmt > 0) v = trim(substr(v, 1, cmt - 1))
+    if (colon_in(v)) bad(ln, "colon-space-in-plain-value")
+    return
+  }
+  n = length(v); q = ""; depth = 0; atStart = 1; top = (c == "["); item = ""; cs = 0
+  for (i = 1; i <= n; i++) {
+    c = substr(v, i, 1)
+    if (q != "") {
+      if (depth == 1 && top) item = item c
+      if (q == "\"" && c == "\\") { i++; if (depth == 1 && top) item = item substr(v, i, 1); continue }
+      if (c == q) {
+        if (q == "\047" && substr(v, i + 1, 1) == "\047") { i++; if (depth == 1 && top) item = item "\047"; continue }
+        q = ""
+      }
+      continue
+    }
+    if ((c == "\"" || c == "\047") && atStart) { q = c; atStart = 0; if (depth == 1 && top) item = item c; continue }
+    if (c == "[" || c == "{") { if (depth == 1 && top) item = item c; depth++; atStart = 1; continue }
+    if (c == "]" || c == "}") {
+      depth--
+      if (depth <= 0) {
+        f = trim(item); item = ""
+        if (top && f != "" && f !~ /^["\047{\[]/ && colon_in(f)) cs = 1
+        break
+      }
+      if (depth == 1 && top) item = item c
+      atStart = 0; continue
+    }
+    if (c == "," && depth == 1 && top) {
+      f = trim(item); item = ""
+      if (f != "" && f !~ /^["\047{\[]/ && colon_in(f)) cs = 1
+      atStart = 1; continue
+    }
+    if (depth == 1 && top) item = item c
+    if (c == " " || c == "\t") continue
+    atStart = (c == "," || c == ":") ? 1 : 0
+  }
+  if (q != "") bad(ln, "unclosed-quote")
+  else if (cs) bad(ln, "colon-space-in-plain-value")
+}
+function finish(    i, line, ln, ind, t, key, v, c, j, pos, lastEmpty, inblk, nk, hasType, k, lead, item) {
+  if (!fm) return
+  if (!closed) { bad(1, "unclosed-block"); return }
+  split("", seen); nk = 0; lastEmpty = 0; inblk = 0
+  for (i = 1; i <= n; i++) {
+    line = L[i]; ln = LN[i]
+    if (line ~ /^[ \t]*(#.*)?$/) continue
+    match(line, /^[ \t]*/); ind = RLENGTH; lead = substr(line, 1, ind)
+    if (ind > 0 && inblk) continue
+    if (index(lead, "\t") > 0) { bad(ln, "tab-indent"); continue }
+    if (ind > 0) {
+      t = substr(line, ind + 1)
+      if (t ~ /^-( |$)/) { item = trim(substr(t, 2)); if (item != "" && item !~ /^#/) check_value(item, ln); continue }
+      if (lastEmpty && t ~ /^[^ :#\[\]{}"\047&*!|>-][^:]*:( |$)/) { unchecked(ln, "nested-map"); lastEmpty = 0 }
+      continue
+    }
+    inblk = 0; lastEmpty = 0
+    pos = 0
+    for (j = 1; j <= length(line); j++) {
+      c = substr(line, j, 1)
+      if (c == ":" && (j == length(line) || substr(line, j + 1, 1) ~ /[ \t]/)) { pos = j; break }
+    }
+    key = trim(substr(line, 1, pos - 1))
+    if (!pos || key == "") { bad(ln, "no-colon"); continue }
+    v = trim(substr(line, pos + 1))
+    if (key in seen) bad(ln, "duplicate-key " key); else seen[key] = 1
+    keys[++nk] = key
+    if (v == "" || v ~ /^#/) { lastEmpty = 1; continue }
+    c = substr(v, 1, 1)
+    if (c == "|" || c == ">") { unchecked(ln, "block-scalar"); inblk = 1; continue }
+    if (c == "&") { unchecked(ln, "anchor"); continue }
+    if (c == "*") { unchecked(ln, "alias"); continue }
+    if (c == "!") { unchecked(ln, "tag"); continue }
+    check_value(v, ln)
+  }
+  if (FN in owned) {
+    hasType = 0
+    for (k = 1; k <= nk; k++) {
+      key = keys[k]
+      if (key == "type") hasType = 1
+      if (!(key in okf) && key !~ /^x-/) print "OKF_KEY_UNPREFIXED=" FN " " key
+    }
+    if (!hasType) print "OKF_TYPE_MISSING=" FN
+  }
+}
+BEGIN {
+  m = split(ENVIRON["LORE_OWNED"], oa, "\n"); for (i = 1; i <= m; i++) if (oa[i] != "") owned[oa[i]] = 1
+  m = split("type title description tags generated verified sources status superseded_by stale_after resource", ka, " ")
+  for (i = 1; i <= m; i++) okf[ka[i]] = 1
+}
+FNR == 1 { if (started) finish(); started = 1; FN = FILENAME; n = 0; closed = 0; fm = 0 }
+{
+  line = $0; sub(/\r$/, "", line)
+  if (FNR == 1) { if (line ~ /^---[ \t]*$/) fm = 1 }
+  else if (fm && !closed) { if (line ~ /^(---|\.\.\.)[ \t]*$/) closed = 1; else { L[++n] = line; LN[n] = FNR } }
+}
+END { if (started) finish() }
+'
+
+check_frontmatter() {
+  local vault="$1" owned="" f
+  for f in "$vault"/projects/*/status.md "$vault"/projects/*/decisions.md "$vault"/projects/*/golden.md "$vault"/preferences/*.md; do
+    f="${f#"$vault"/}"
+    [ -f "$vault/$f" ] && lore_okf_type "$f" >/dev/null && owned="${owned}${f}${NL}"
+  done
+  (
+    cd "$vault" || exit 0
+    files="$(find . -mindepth 1 -name '.*' -prune -o -type f -name '*.md' -print 2>/dev/null | sed 's|^\./||' | LC_ALL=C sort)"
+    [ -n "$files" ] || exit 0
+    printf '%s\n' "$files" | tr '\n' '\0' | LORE_OWNED="$owned" xargs -0 awk "$VC_FM_AWK"
+  )
 }
 
 # check_local_leak <vault> (#401): LOCAL_LEAK=<file> <public name> for each tracked
@@ -543,6 +684,10 @@ render() {
       VAULT_STRAY_ROOT) echo "vault root: stray file $v" ;;
       VAULT_PROJECT_UNMAPPED) echo "projects/$v exists but no lore-config.json or lore-config.local.json entry maps a checkout to it (run /seed, or map it in lore-config.local.json for a local-only project)" ;;
       LOCAL_LEAK) echo "tracked file ${v% *} contains the real name of a local-only project (public name ${v##* }): remove it and rewrite stats rows with: squad-stats.py collect --fix" ;;
+      FRONTMATTER_INVALID) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* })" ;;
+      FRONTMATTER_UNCHECKED) echo "${v%% *}: frontmatter construct ${v#* } is not checked (outside the Lore subset)" ;;
+      OKF_TYPE_MISSING) echo "$v: Lore-owned file has frontmatter and no type (run lore stamp)" ;;
+      OKF_KEY_UNPREFIXED) echo "${v%% *}: frontmatter key ${v#* } is neither an OKF key nor x-* (rename it x-${v#* })" ;;
       VAULT_CONFIG_INVALID) echo "$v is not valid JSON; project mappings in it are ignored (fix or restore it)" ;;
       VAULT_PROJECT_NO_INDEX) echo "INDEX.md: project $v has a status.md and no row" ;;
       FIXED_INDEX_ROW_DATE) echo "fixed: INDEX row date for $v" ;;
