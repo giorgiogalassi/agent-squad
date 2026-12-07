@@ -43,7 +43,7 @@ check "status x-lore-project" 1 "$(grep -cx 'x-lore-project: p' "$S")"
 check "status has no project: key" 0 "$(grep -c '^project:' "$S")"
 check "status generated.by" "lore/$(bash "$LORE" version | sed -n 's/^VERSION=//p')" "$(sed -n 's/^generated: {by: "\([^"]*\)".*/\1/p' "$S")"
 check "status generated.at is RFC 3339" 1 "$(gat "$S" | grep -Ec "$RE_AT")"
-check "status keeps Last updated line" 1 "$(grep -c '^Last updated: ' "$S")"
+check "status has no Last updated line" 0 "$(grep -c '^Last updated: ' "$S")"
 
 # 2. decide: new file, no human key.
 newvault v2

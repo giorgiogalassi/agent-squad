@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lore-status-seed.sh -- scaffolds a new project's status.md for /seed (#465).
-# Stamps `Last updated: <YYYY-MM-DD HH:MM> by seed` so the INDEX row /seed adds
+# The `lore stamp` it runs records the update (`generated.at`), so the INDEX row /seed adds
 # the same day agrees with status.md (vault-check INDEX_ROW_BEHIND). Contract:
 # SCRIPT_CONTRACT.md (KEY=value lines on stdout).
 #
@@ -36,7 +36,6 @@ fi
 mkdir -p "$PROJ" || lore_fail 20 "cannot create $PROJ"
 GOAL="$(printf '%s' "$GOAL" | tr '\n\r' '  ' | sed 's/^ *//; s/ *$//')"
 [ -n "$GOAL" ] || GOAL="—"
-NOW="$(date '+%Y-%m-%d %H:%M')"
 
 cat > "$STA" <<DOC || lore_fail 20 "cannot write status.md"
 ---
@@ -46,7 +45,6 @@ x-lore-project: $NAME
 ---
 
 # Status — $NAME
-Last updated: $NOW by seed
 
 ## Goal
 $GOAL

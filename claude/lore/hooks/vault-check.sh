@@ -24,7 +24,7 @@
 # Finding keys (project scope, preceded by VAULT_SCOPE=<project>):
 #   DECISIONS_*                 passed through from decisions-lint.sh check
 #   STATUS_FILE=missing
-#   STATUS_STALE=<date>         Last updated older than 7 days
+#   STATUS_STALE=<date>         last update older than 7 days
 #   STATUS_CHECKPOINT_NEWER=<checkpoint> > <updated>
 #   STATUS_OVER_BUDGET=<words>  over 300 words
 #   INDEX_FILE=missing
@@ -333,13 +333,13 @@ check_project() {
   local updated="" cp="" words=0 paused=0
   if [ -f "$status" ]; then
     line="$(awk '
-      /^Last updated:/ && !u { u = substr($0, 15, 16); sub(/ +$/, "", u); got = 1 }
       /^tags:.*paused/ { p = 1 }
       /^## / { insec = ($0 == "## Last checkpoint") }
       insec && match($0, /^\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\]/) { c = substr($0, 2, 16); if (c > cp) cp = c }
       { w += NF }
-      END { printf "%s|%s|%d|%d\n", u, cp, w, p }' "$status")"
-    updated="${line%%|*}"; line="${line#*|}"; cp="${line%%|*}"; line="${line#*|}"
+      END { printf "%s|%d|%d\n", cp, w, p }' "$status")"
+    updated="$(lore_generated_local "$status")"
+    cp="${line%%|*}"; line="${line#*|}"
     words="${line%%|*}"; paused="${line#*|}"
   fi
 
@@ -531,8 +531,8 @@ render() {
       VAULT_SCOPE) scope="$v"; echo "### Vault health ($v)"; any=1 ;;
       DECISIONS_*) printf '%s=%s\n' "$k" "$v" | bash "$HERE/decisions-lint.sh" render ;;
       STATUS_FILE) echo "status.md: $v" ;;
-      STATUS_STALE) echo "status.md: Last updated $v, older than 7 days" ;;
-      STATUS_CHECKPOINT_NEWER) echo "status.md: Last checkpoint newer than Last updated ($v)" ;;
+      STATUS_STALE) echo "status.md: last update $v, older than 7 days" ;;
+      STATUS_CHECKPOINT_NEWER) echo "status.md: Last checkpoint newer than the last update ($v)" ;;
       STATUS_OVER_BUDGET) echo "status.md: over budget ($v words); next rebuild compresses" ;;
       INDEX_FILE) echo "INDEX.md: file is $v" ;;
       INDEX_NO_ROW) echo "INDEX.md: no row for $v" ;;

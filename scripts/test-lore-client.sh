@@ -101,10 +101,11 @@ mkdir -p "$TMP/fakebin"
 cat > "$TMP/fakebin/claude" <<'EOS'
 #!/bin/sh
 cat > /dev/null
-printf -- '---\ntitle: s\n---\n# Status\nLast updated: x\n\n## Goal\nrebuilt\n\n## Done\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+printf -- '---\ntitle: s\n---\n# Status\n\n## Goal\nrebuilt\n\n## Done\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
 EOS
 chmod +x "$TMP/fakebin/claude"
-sed -i.bak 's/^Last updated: .*/Last updated: 2020-01-01 00:00 by x/' "$ST" 2>/dev/null; rm -f "$ST.bak"
+# No recorded update (an unstamped status.md): the rebuild runs on the evidence alone.
+sed -i.bak '/^generated:/d' "$ST"; rm -f "$ST.bak"
 printf '{"cwd":"%s"}' "$P" | PATH="$TMP/fakebin:$PATH" bash "$REPO_ROOT/claude/lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1
 has "rebuild: model output used" "rebuilt" "$(cat "$ST")"
 has "rebuild: client note survives in Other sources" "hello from the client" "$(awk '/^## Other sources/{s=1;next} /^## /{s=0} s' "$ST")"

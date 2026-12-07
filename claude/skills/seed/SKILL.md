@@ -230,7 +230,7 @@ bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore status-seed --vault <vault> --p
 ```
 `<one line>` is the project's purpose in one sentence, from the README and
 `architecture.md` gathered above (omit `--goal` if there is none). The script stamps
-`Last updated: <date time> by seed`, leaves Done/Next `—`, and never overwrites an
+`generated` (the update time) in the frontmatter, leaves Done/Next `—`, and never overwrites an
 existing status.md (`OUTCOME=unchanged`). Exit 20: report it and stop.
 
 `decisions.md`:

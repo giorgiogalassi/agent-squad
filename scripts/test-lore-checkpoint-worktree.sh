@@ -231,12 +231,12 @@ sid_start s-seed
 WT="$(cd "$P" && bash "$H/../lore/hooks/lore-real" root | sed -n 's/^ROOT=//p')"
 SECOND_BRAIN_PATH="$V" bash "$H/../lore/hooks/lore-status-seed.sh" --vault "$V" --project roma --goal g >/dev/null 2>&1
 # The real gap is minutes (seed early, SessionEnd later): age the seed stamp so the test does not depend on the clock minute.
-sed -i.bak 's/^Last updated: [0-9-]* [0-9:]* by seed/Last updated: 2000-01-01 00:00 by seed/' "$WT/projects/roma/status.md"; rm -f "$WT/projects/roma/status.md.bak"
+sed -i.bak '/^generated:/s/at: "[^"]*"/at: "2000-01-01T00:00:00+00:00"/' "$WT/projects/roma/status.md"; rm -f "$WT/projects/roma/status.md.bak"
 ( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[seed] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
 sid_end s-seed
 has "seed: checkpoint line added" "Session ended." "$(cat "$WT/projects/roma/status.md")"
-has "seed: Last updated moved, keeps by seed" " by seed" "$(sed -n '/^Last updated/p' "$WT/projects/roma/status.md")"
-hasnt "seed: Last updated moved" "2000-01-01" "$(sed -n '/^Last updated/p' "$WT/projects/roma/status.md")"
+hasnt "seed: no Last updated line" "Last updated" "$(cat "$WT/projects/roma/status.md")"
+hasnt "seed: generated moved" "2000-01-01" "$(sed -n '/^generated:/p' "$WT/projects/roma/status.md")"
 hasnt "seed: no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER" "$(vcheck)"
 # 12b. same, status.md still uncommitted at SessionEnd (dirty signal).
 mkfirst tw2
@@ -245,7 +245,7 @@ sid_start s-seed2
 WT="$(cd "$P" && bash "$H/../lore/hooks/lore-real" root | sed -n 's/^ROOT=//p')"
 SECOND_BRAIN_PATH="$V" bash "$H/../lore/hooks/lore-status-seed.sh" --vault "$V" --project roma --goal g >/dev/null 2>&1
 # The real gap is minutes (seed early, SessionEnd later): age the seed stamp so the test does not depend on the clock minute.
-sed -i.bak 's/^Last updated: [0-9-]* [0-9:]* by seed/Last updated: 2000-01-01 00:00 by seed/' "$WT/projects/roma/status.md"; rm -f "$WT/projects/roma/status.md.bak"
+sed -i.bak '/^generated:/s/at: "[^"]*"/at: "2000-01-01T00:00:00+00:00"/' "$WT/projects/roma/status.md"; rm -f "$WT/projects/roma/status.md.bak"
 sid_end s-seed2
 has "seed (uncommitted): checkpoint line added" "Session ended." "$(cat "$WT/projects/roma/status.md")"
 hasnt "seed (uncommitted): no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER" "$(vcheck)"
@@ -269,8 +269,8 @@ sid_start s-rewrite
 printf -- "$OLD_STATUS" | sed 's/^g$/new goal/' > "$WT/projects/roma/status.md"
 ( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[status] roma" --paths projects/roma/status.md ) >/dev/null 2>&1
 sid_end s-rewrite
-hasnt "status rewrite: Last updated moved" "2000-01-01" "$(sed -n '/^Last updated/p' "$WT/projects/roma/status.md")"
-has "status rewrite: by kept" " by x" "$(sed -n '/^Last updated/p' "$WT/projects/roma/status.md")"
+has "status rewrite: stamped, generated is now" "generated:" "$(cat "$WT/projects/roma/status.md")"
+hasnt "status rewrite: generated moved" "2000-01-01" "$(sed -n '/^generated:/p' "$WT/projects/roma/status.md")"
 hasnt "status rewrite: no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER" "$(vcheck)"
 # 12e. git-root path (branch @ sha): status.md rewritten in the session -> bumped; otherwise flagged.
 mkenv tw5 1
