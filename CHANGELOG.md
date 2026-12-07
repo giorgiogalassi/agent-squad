@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.38.0 — 2026-12-07
+
+### Added
+
+- [#656] Add lore migrate okf for existing vault files (#664; closes #656)
+
 ## 1.37.0 — 2026-12-07
 
 ### Added
