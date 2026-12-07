@@ -608,7 +608,7 @@ BEGIN {
   m = split("type title description tags generated verified sources status superseded_by stale_after resource", ka, " ")
   for (i = 1; i <= m; i++) okf[ka[i]] = 1
 }
-FNR == 1 { if (started) finish(); started = 1; FN = FILENAME; n = 0; closed = 0; fm = 0 }
+FNR == 1 { if (started) finish(); started = 1; FN = FILENAME; sub(/^\.\//, "", FN); n = 0; closed = 0; fm = 0 }
 {
   line = $0; sub(/\r$/, "", line)
   if (FNR == 1) { if (line ~ /^---[ \t]*$/) fm = 1 }
@@ -625,9 +625,9 @@ check_frontmatter() {
   done
   (
     cd "$vault" || exit 0
-    files="$(find . -mindepth 1 -name '.*' -prune -o -type f -name '*.md' -print 2>/dev/null | sed 's|^\./||' | LC_ALL=C sort)"
-    [ -n "$files" ] || exit 0
-    printf '%s\n' "$files" | tr '\n' '\0' | LORE_OWNED="$owned" xargs -0 awk "$VC_FM_AWK"
+    # One NUL-separated stream, no intermediate copies: the awk strips the leading ./.
+    find . -mindepth 1 -name '.*' -prune -o -type f -name '*.md' -print0 2>/dev/null \
+      | LC_ALL=C sort -z | LORE_OWNED="$owned" xargs -0 awk "$VC_FM_AWK"
   )
 }
 
