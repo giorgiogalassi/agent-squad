@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.29.0 — 2026-12-07
+
+### Added
+
+- [#614] Add the prompt-audit module and the load verb (#627; closes #614)
+
 ## 1.28.0 — 2026-12-07
 
 ### Added
