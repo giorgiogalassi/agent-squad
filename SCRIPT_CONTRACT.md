@@ -205,7 +205,7 @@ exits 2 with the term on stderr; an unknown `--profile` value exits 2.
 ## Exception: `prompt-audit.py`
 
 `claude/modules/prompt-audit/hooks/prompt-audit.py <verb>` (standard library only) is one script with
-verbs. The verbs `load` and `dups` exist now; `report`, `instr`, `protect`, `judge-parse`, `fix-gate` and
+verbs. The verbs `load`, `dups`, `report`, `instr`, `protect` and `judge-parse` exist now; `fix-gate` and
 `budget` come in later issues. `load --plugin-root <dir> [--config <load-classes.json>]
 [--budget <prompt-budget.json>]` reads `plugin.json` and the skill and agent frontmatter, and estimates
 tokens as `ceil(characters / chars_per_token)` with no network. Stdout: `FILE=<path>|<class>|<est_tokens>|<weight>|<weighted>`
@@ -222,6 +222,27 @@ and `shingle_size` from the config. Stdout: `DUP=<waste|drift|intentional>|<path
 sentence follows `<!-- prompt-audit:repeat-ok <reason> -->`), `IGNORED_ANNOTATION=<path:line>` for an
 annotation without a reason, `DUPS=<n>` (all DUP lines) and `OUTCOME=ok`. It never edits a file and
 emits no `CHANGED`. Exit 0 ok, 2 usage, 20 unreadable input or `load` exit 20.
+
+`instr --file <path> [--prefix B|A]` lists each behaviour-bearing sentence, list item or table row
+(frontmatter, fenced code and headings skipped). Stdout: `INSTR=<prefix><n>|<line>|<form>|<text>` in file
+order (default prefix `I`; `|` in the text becomes `/`), `INSTRS=<n>`. A unit has one form label; when
+several forms match the most specific wins, in this order: `table-rule` (row of a table whose header names
+a rule, step, verb, key, exit or action), `contract` (`KEY=` token, exit code or backtick command),
+`output`, `quantity`, `condition`, `modal`, `imperative` (first word is a known verb). Exit 0, 2, 20.
+
+`protect --before <file> --after <file> [--patterns <file>]` compares protected spans (kinds `code`,
+`path`, `command`, `tool-name`, `template`, `quoted`, `frontmatter`, `lint-pattern`, `modal`) as multisets;
+a span removed, changed or added counts. Lines that match a regex of `protected-patterns.txt` (module root,
+kept by hand from the `squad-lint.sh` greps) are `lint-pattern` spans. Stdout:
+`PROTECTED_TOUCH=<line>|<kind>` per touched span, `TOUCHED=<n>`. Exit 0 nothing touched, 10 a span
+touched (run it before the judge; on 10 the judge is not called), 2 usage, 20 unreadable.
+
+`judge-parse --before <instr file> --after <instr file> --judge <file>` checks the output of the
+`instruction-judge` agent: every before-id exactly once with `same`, `weakened` or `dropped`; an
+after-id at most once, only with `added`; no other line. Stdout `VERDICT=pass|block`, `BLOCKED=<n>`
+(every result that is not `same`); a block is exit 0. Exit 10 with `REASON=<text>` for malformed output
+(missing before-id, duplicate, unknown id or value, `added` on a before-id, other value on an after-id),
+2 usage, 20 unreadable. Tests: `scripts/test-prompt-audit-instr.sh`.
 
 ## The `ste.sh` verb
 
