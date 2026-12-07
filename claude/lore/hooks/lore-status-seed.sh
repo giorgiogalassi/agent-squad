@@ -8,7 +8,7 @@
 # Creates projects/<name>/ if absent. An existing status.md is never touched. Does not commit: /seed's
 # `lore commit` lists status.md. Done/Next/... stay `—`.
 # Stdout: OUTCOME=applied|unchanged  CHANGED=yes|no
-# Exit: 0 ok, 2 usage, 20 I/O failure.
+# Exit: 0 ok, 2 usage, 20 I/O failure or `lore stamp` failure (status.md stays written).
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=lore-common.sh
@@ -42,7 +42,7 @@ cat > "$STA" <<DOC || lore_fail 20 "cannot write status.md"
 ---
 title: $NAME — Status
 tags: [status, active]
-project: $NAME
+x-lore-project: $NAME
 ---
 
 # Status — $NAME
@@ -67,4 +67,6 @@ $GOAL
 —
 DOC
 lore_emit OUTCOME applied; lore_emit CHANGED yes
+# OKF provenance (#652): a failed stamp keeps status.md, prints its stderr, exits 20.
+bash "$HOOK_DIR/lore" stamp --file "$STA" --context in-session >/dev/null || exit 20
 exit 0

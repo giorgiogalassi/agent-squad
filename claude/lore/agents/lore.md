@@ -48,7 +48,9 @@ Creating it includes
 writes a `.gitignore` listing `lore-config.local.json` (exit 0 = done).
 
 **lore-config.json** (at the vault root): `{"projects": {"/abs/cwd/path":
-"display-name"}}` — absolute CWD paths → display names, nothing else. No
+"display-name"}}` — absolute CWD paths → display names, plus an optional
+`"human": "<id>"` (the `verified` actor `human:<id>` that `lore stamp` and
+`lore decide` record in-session; absent = no human event). No
 file yet → empty map, created on first write. An untracked
 `lore-config.local.json` (same schema, read first by `path-resolve.sh`)
 holds the mappings of local-only projects; a new vault's `.gitignore`
@@ -144,7 +146,12 @@ when explicitly requested or named by a context ref.
 
 ## status.md schema
 
-Always overwritten, never appended (except Cody's checkpoint line).
+Always overwritten, never appended (except Cody's checkpoint line). After
+any status.md write in the session, run
+`bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore stamp --file <status.md> --context in-session`
+before the vault commit. A non-zero exit: keep the write, report the stderr
+line to the user and continue (`lore check` reports `OKF_TYPE_MISSING` until
+the next successful stamp).
 ≤400 tokens total — compress Done before exceeding. `[status, paused]`
 in tags when suspended.
 
@@ -152,7 +159,7 @@ in tags when suspended.
 ---
 title: <project-name> — Status
 tags: [status, active]
-project: <project-name>
+x-lore-project: <project-name>
 ---
 
 # Status — <project-name>
@@ -219,6 +226,10 @@ only; project-only → `projects/<n>/decisions.md` only. Never both.
    [n / <entry>]"; on an entry, apply both markers. Apply the 60-active
    and 15-rule caps of that file; over 15 active `[rule]` entries, print
    `Lore: decisions.md over rule cap (N active [rule]) — supersede one manually.` Write nothing to development.md.
+   After writing `preferences/development.md`, stamp it before the commit:
+   `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore stamp --file preferences/development.md --context in-session`
+   (in the vault). `lore decide` stamps decisions.md itself and exits 20 when
+   the stamp fails (entry written and committed); report its stderr line and continue.
 4. Commit the vault: project-only is committed by `lore-decide.sh`; global:
    ```bash
    bash ${CLAUDE_PLUGIN_ROOT}/lore/hooks/vault-pr.sh commit "[lore] prefer global" preferences/development.md

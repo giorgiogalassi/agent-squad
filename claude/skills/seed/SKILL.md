@@ -238,7 +238,7 @@ existing status.md (`OUTCOME=unchanged`). Exit 20: report it and stop.
 ---
 title: <project-name> — Decisions
 tags: [decisions]
-project: <project-name>
+x-lore-project: <project-name>
 ---
 
 # Decisions — <project-name>
@@ -252,6 +252,10 @@ project: <project-name>
 > `decisions-archive.md` (never loaded by default).
 > Managed by Lore.
 ```
+
+After writing `decisions.md` (only when Seed created it), stamp it:
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore stamp --file <vault>/projects/<project-name>/decisions.md --context in-session`.
+A non-zero exit (20): keep the file, report the stderr line and continue.
 
 For a `context: repo` project (`SQUAD_DIR` is not `<vault>/projects/<name>/.squad`),
 whether the project files are new or already exist, finish with
@@ -403,6 +407,10 @@ Expected:
 What is the next step, and what blocks it?
 Expected:
 ```
+
+After creating `golden.md`, stamp it:
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore stamp --file <vault>/projects/<project-name>/golden.md --context in-session`.
+A non-zero exit (20): keep the file, report the stderr line and continue.
 
 ## Phase 8: commit (PR-mode vault only)
 
