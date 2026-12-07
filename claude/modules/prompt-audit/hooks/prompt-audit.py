@@ -21,6 +21,16 @@ prompt files `load` reports, and class each pair. It never edits a file.
 Stdout: DUP=<waste|drift|intentional>|<path:line>|<path:line>|<similarity>,
 IGNORED_ANNOTATION=<path:line>, DUPS=<n>, OUTCOME=ok. Exit 0 ok, 2 usage,
 20 unreadable input or `load` exit 20.
+
+Verb `report`: run `load`, `dups` and `ste-lint.py --profile prompt` over the
+files in scope and write one Markdown report (the only file written).
+
+  prompt-audit.py report --plugin-root <dir> --scope <path|--all> --out <file>
+                         [--config <file>] [--budget <file>] [--glossary <file>]
+
+Stdout: REPORT, SUMMARY_FILES, SUMMARY_ALWAYS_LOADED, SUMMARY_WASTE,
+SUMMARY_DRIFT, SUMMARY_FINDINGS, SUMMARY_WARNINGS, SUMMARY_SAVINGS. Exit 0 ok,
+2 usage, 20 a script failed (REASON=<text>, nothing written).
 """
 
 import subprocess
@@ -40,7 +50,7 @@ class Unreadable(Exception):
 
 def usage(msg):
     sys.stderr.write("prompt-audit.py: %s\n" % msg)
-    sys.stderr.write("usage: prompt-audit.py <load|dups> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
+    sys.stderr.write("usage: prompt-audit.py <load|dups|report> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
     sys.exit(2)
 
 
@@ -423,14 +433,249 @@ def run_dups(root, config_path, budget_path):
     print("OUTCOME=ok")
 
 
+def run_script(cmd, ok_codes):
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          universal_newlines=True)
+    if proc.returncode not in ok_codes:
+        raise Unreadable("%s exit %d: %s" % (os.path.basename(next(c for c in cmd[1:] if not c.startswith("-"))),
+                                             proc.returncode, proc.stderr.strip()))
+    return proc.stdout.splitlines()
+
+
+def fmt(x):
+    return str(int(x)) if float(x).is_integer() else ("%.2f" % x)
+
+
+def md_files_under(directory):
+    found = []
+    for base, dirs, names in os.walk(directory):
+        dirs.sort()
+        found.extend(os.path.join(base, n) for n in sorted(names) if n.endswith(".md"))
+    return found
+
+
+def run_report(root, scope, out, config_path, budget_path, glossary):
+    root = os.path.abspath(root)
+    me = os.path.abspath(__file__)
+    base = [sys.executable, "-I", me]
+    common = ["--plugin-root", root, "--config", config_path, "--budget", budget_path]
+    load_lines = run_script(base + ["load"] + common, (0,))
+    dup_lines = run_script(base + ["dups"] + common, (0,))
+    cpt = float(read_json(budget_path)["chars_per_token"])
+
+    # Scope: a set of paths relative to the plugin root, or None for --all.
+    prefix = None
+    extra = []
+    if scope != "--all":
+        cands = [os.path.abspath(scope), os.path.join(root, scope)]
+        full = next((c for c in cands if os.path.exists(c)), None)
+        if full is None:
+            raise Unreadable("scope not found: %s" % scope)
+        prefix = os.path.relpath(full, root)
+        if prefix.startswith(".."):
+            raise Unreadable("scope is outside the plugin root: %s" % scope)
+        extra = [os.path.relpath(f, root) for f in
+                 (md_files_under(full) if os.path.isdir(full) else [full])]
+
+    def in_scope(path):
+        return prefix is None or path == prefix or path.startswith(prefix.rstrip("/") + "/")
+
+    # Whole-plugin rows per file: classes, tokens, weighted.
+    rows = {}
+    class_total, unmeasured = {}, []
+    for line in load_lines:
+        if line.startswith("FILE="):
+            path, cls, tokens, weight, weighted = line[5:].split("|")
+            path = path.split("@")[0]
+            r = rows.setdefault(path, {"classes": [], "tokens": 0, "weighted": 0.0})
+            if cls not in r["classes"]:
+                r["classes"].append(cls)
+            r["tokens"] += int(tokens)
+            r["weighted"] += float(weighted)
+        elif line.startswith("CLASS_TOTAL="):
+            c = line[12:].split("|")
+            class_total[c[0]] = c[1:]
+        elif line.startswith("UNMEASURED="):
+            unmeasured.append(line[11:])
+    for rel in extra:
+        if rel not in rows:
+            chars = len(read_text(os.path.join(root, rel)))
+            rows[rel] = {"classes": ["none"], "tokens": estimate(chars, cpt), "weighted": 0.0}
+    files = sorted(p for p in rows if in_scope(p) and
+                   (prefix is not None or os.path.isfile(os.path.join(root, p))))
+    for p in files:
+        r = rows[p]
+        r["classes"].sort(key=lambda c: CLASSES.index(c) if c in CLASSES else -1)
+        r["weight"] = r["weighted"] / r["tokens"] if r["tokens"] else 0.0
+
+    # Duplicates: drop repeated lines and repeated location pairs (a line that
+    # holds several sentences prints the same pair more than once).
+    seen, dups = {}, []
+    for line in dup_lines:
+        if not line.startswith("DUP="):
+            continue
+        kind, a, b, sim = line[4:].split("|")
+        key = (kind, a, b)
+        if key in seen:
+            seen[key][3] = max(seen[key][3], float(sim))
+            continue
+        seen[key] = [kind, a, b, float(sim)]
+        dups.append(seen[key])
+    dups = [d for d in dups if d[0] != "intentional" and
+            (in_scope(d[1].rsplit(":", 1)[0]) or in_scope(d[2].rsplit(":", 1)[0]))]
+
+    def sentence_tokens(loc):
+        path, lineno = loc.rsplit(":", 1)
+        found, _ = sentences_of(path, read_text(os.path.join(root, path)))
+        lens = [len(t) for (n, t, _i) in found if n == int(lineno)]
+        return estimate(max(lens), cpt) if lens else 0
+
+    # Group pairs of one kind that share a location: a sentence repeated n
+    # times forms n*(n-1)/2 pairs but is one proposal, and only n-1 copies
+    # can go. The first location (path, then line) is kept.
+    def loc_key(loc):
+        path, lineno = loc.rsplit(":", 1)
+        return (path, int(lineno))
+
+    groups = []  # [kind, sorted locations, lowest similarity, highest similarity]
+    for kind in ("waste", "drift"):
+        parent = {}
+
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        pairs = [d for d in dups if d[0] == kind]
+        for d in pairs:
+            parent[find(d[1])] = find(d[2])
+        members, sims = {}, {}
+        for loc in parent:
+            members.setdefault(find(loc), []).append(loc)
+        for d in pairs:
+            sims.setdefault(find(d[1]), []).append(d[3])
+        for root_loc, locs in members.items():
+            locs.sort(key=loc_key)
+            groups.append([kind, locs, min(sims[root_loc]), max(sims[root_loc])])
+    groups.sort(key=lambda g: (g[0] != "waste", loc_key(g[1][0])))
+
+    savings = {p: 0.0 for p in files}
+    for g in groups:
+        if g[0] != "waste":
+            continue
+        for loc in g[1][1:]:
+            path = loc.rsplit(":", 1)[0]
+            if path in savings:
+                savings[path] += sentence_tokens(loc) * rows[path]["weight"]
+
+    # STE per markdown file.
+    ste_cmd = [sys.executable, "-I", os.path.join(root, "core", "hooks", "ste-lint.py")]
+    ste = {}
+    for p in files:
+        if not p.endswith(".md"):
+            continue
+        cmd = ste_cmd + ["--file", os.path.join(root, p), "--profile", "prompt"]
+        if os.path.isfile(glossary):
+            cmd += ["--glossary", glossary]
+        res = run_script(cmd, (0, 10))
+        ste[p] = ([l[8:] for l in res if l.startswith("FINDING=")],
+                  [l[5:] for l in res if l.startswith("WARN=")])
+
+    files.sort(key=lambda p: (-savings[p], -(len(ste.get(p, ([], []))[0]) + len(ste.get(p, ([], []))[1])), p))
+    always = 0  # tokens of the always rows of files in scope
+    for line in load_lines:
+        if line.startswith("FILE="):
+            path, cls, tokens = line[5:].split("|")[:3]
+            if cls == "always" and in_scope(path.split("@")[0]):
+                always += int(tokens)
+    n_find = sum(len(v[0]) for v in ste.values())
+    n_warn = sum(len(v[1]) for v in ste.values())
+    n_waste = sum(1 for d in dups if d[0] == "waste")
+    n_drift = sum(1 for d in dups if d[0] == "drift")
+    total_sav = sum(savings.values())
+
+    md = ["# Prompt audit", "", "## Summary", "",
+          "- Scope: %s" % ("all registered prompt files" if prefix is None else prefix),
+          "- Files: %d" % len(files),
+          "- Always-loaded tokens: %d" % always]
+    for c in CLASSES:
+        if c in class_total:
+            md.append("- CLASS_TOTAL %s: %s tokens, %s weighted" % (c, class_total[c][0], class_total[c][1]))
+    md.append("- Duplicates: %d waste, %d drift risk" % (n_waste, n_drift))
+    md.append("- Prompt-profile: %d findings, %d warnings" % (n_find, n_warn))
+    md.append("- Weighted savings available: %s" % fmt(total_sav))
+    for u in unmeasured:
+        md.append("- Unmeasured hook (text read at runtime): %s" % u)
+    md += ["", "## Files", "",
+           "| Path | Class | Tokens | Weight | Weighted | Savings | Findings | Warnings |",
+           "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for p in files:
+        r, (f, w) = rows[p], ste.get(p, ([], []))
+        md.append("| %s | %s | %d | %s | %s | %s | %d | %d |" % (
+            p, "+".join(r["classes"]), r["tokens"], fmt(round(r["weight"], 2)),
+            fmt(round(r["weighted"], 2)), fmt(round(savings[p], 2)), len(f), len(w)))
+    md += ["", "## Duplicates", ""]
+    if dups:
+        md += ["| Kind | Location A | Location B | Similarity |", "| --- | --- | --- | --- |"]
+        md += ["| %s | %s | %s | %.2f |" % (d[0], d[1], d[2], d[3]) for d in dups]
+    else:
+        md.append("None.")
+    md += ["", "## STE", ""]
+    if any(v[0] or v[1] for v in ste.values()):
+        for p in files:
+            f, w = ste.get(p, ([], []))
+            if not (f or w):
+                continue
+            md.append("### %s" % p)
+            md.append("")
+            md += ["- finding: %s" % x for x in f] + ["- warning: %s" % x for x in w]
+            md.append("")
+    else:
+        md.append("None.")
+    md += ["", "## Proposed issues", ""]
+    def and_list(items):
+        return items[0] if len(items) == 1 else "%s and %s" % (", ".join(items[:-1]), items[-1])
+
+    if not groups:
+        md.append("None.")
+    for kind, locs, lo, hi in groups:
+        if kind == "waste":
+            title = "Remove the repeated sentence at %s" % and_list(locs[1:])
+            target = "Keep it at %s; delete it at %s (all load in one context)." % (locs[0], and_list(locs[1:]))
+        else:
+            title = "Give the repeated sentence at %s one owner" % and_list(locs)
+            target = "Move it to one owner under claude/core/ or the owning module and refer to it from every place."
+        sim = "%.2f" % lo if "%.2f" % lo == "%.2f" % hi else "%.2f to %.2f" % (lo, hi)
+        md += ["### %s" % title, "",
+               "- Locations: %s (similarity %s)" % (and_list(locs), sim),
+               "- Target owner: %s" % target, ""]
+    text = "\n".join(md).rstrip("\n") + "\n"
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except OSError as exc:
+        raise Unreadable("cannot write report: %s" % exc)
+    print("REPORT=%s" % out)
+    print("SUMMARY_FILES=%d" % len(files))
+    print("SUMMARY_ALWAYS_LOADED=%d" % always)
+    print("SUMMARY_WASTE=%d" % n_waste)
+    print("SUMMARY_DRIFT=%d" % n_drift)
+    print("SUMMARY_FINDINGS=%d" % n_find)
+    print("SUMMARY_WARNINGS=%d" % n_warn)
+    print("SUMMARY_SAVINGS=%s" % fmt(round(total_sav, 2)))
+
+
 def main(argv):
-    if not argv or argv[0] not in ("load", "dups"):
+    if not argv or argv[0] not in ("load", "dups", "report"):
         usage("unknown or missing verb")
     verb = argv[0]
     opts, rest = {}, argv[1:]
     while rest:
         flag = rest.pop(0)
         if flag in ("--plugin-root", "--config", "--budget") and rest:
+            opts[flag] = rest.pop(0)
+        elif verb == "report" and flag in ("--scope", "--out", "--glossary") and rest:
             opts[flag] = rest.pop(0)
         else:
             usage("unknown or incomplete option %s" % flag)
@@ -441,12 +686,19 @@ def main(argv):
     config = opts.get("--config", os.path.join(module, "load-classes.json"))
     budget = opts.get("--budget", os.path.join(root, "core", "prompt-budget.json"))
     try:
-        if verb == "dups":
+        if verb == "report":
+            if "--scope" not in opts or "--out" not in opts:
+                usage("--scope and --out are required")
+            run_report(root, opts["--scope"], opts["--out"], config, budget,
+                       opts.get("--glossary", os.path.join(root, "core", "prompt-glossary.md")))
+        elif verb == "dups":
             run_dups(root, config, opts.get("--budget"))
         else:
             run_load(root, config, budget)
     except Unreadable as exc:
         sys.stderr.write("prompt-audit.py: %s\n" % exc)
+        if verb == "report":
+            print("REASON=%s" % str(exc).replace("\n", " "))
         return 20
     return 0
 

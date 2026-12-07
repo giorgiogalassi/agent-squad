@@ -91,6 +91,7 @@ on:
       - "claude/hooks/squad-suite.sh"
       - "scripts/test-squad-suite.sh"
       - "scripts/test-prompt-audit.sh"
+      - "scripts/test-prompt-audit-report.sh"
       - "claude/modules/prompt-audit/**"
       - "claude/core/prompt-budget.json"
       - ".github/workflows/hook-tests.yml"
@@ -249,3 +250,7 @@ jobs:
       - name: Run scripts/test-prompt-audit.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit.sh; else bash scripts/test-prompt-audit.sh; fi
+
+      - name: Run scripts/test-prompt-audit-report.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-report.sh; else bash scripts/test-prompt-audit-report.sh; fi

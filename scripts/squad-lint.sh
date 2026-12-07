@@ -56,7 +56,7 @@
 #      must not name two or more of their distinctive labels (`public API shape`,
 #      `new dependency`, `behaviour between units`).
 #
-#  16. module boundary (ADR-0006, #530): a file under claude/modules/readiness/
+#  16. module boundary (ADR-0006, #530): a file under claude/modules/<name>/
 #      (every extension, *.md included) references only claude/core/ and its own
 #      directory. Counted: ${CLAUDE_PLUGIN_ROOT}/... , claude/... and ../ paths
 #      (resolved from the file's directory). claude/evals/ is not a caller.
@@ -690,11 +690,9 @@ check_chisel_categories() {
 }
 
 # ---------------------------------------------------------------------
-# Check 16: module boundary (ADR-0006). Files under claude/modules/readiness/
+# Check 16: module boundary (ADR-0006). Files under every claude/modules/<name>/
 # reference only claude/core/ and the module's own directory.
 # ---------------------------------------------------------------------
-MODULE_DIRS="claude/modules/readiness claude/modules/prompt-audit"
-
 # normpath <path>: collapse . and .. segments (the path is relative to the repo root).
 normpath() {
   printf '%s\n' "$1" | awk -F/ '{
@@ -711,6 +709,7 @@ normpath() {
 check_module_boundary() {
   local before="$VIOLATIONS" mod f dir ref rel target
   section "16. module boundary"
+  MODULE_DIRS="$(find claude/modules -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tr '\n' ' ')"
   for mod in $MODULE_DIRS; do
     [ -d "$mod" ] || continue
     while IFS= read -r f; do
