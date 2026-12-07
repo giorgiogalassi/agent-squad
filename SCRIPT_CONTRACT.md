@@ -139,6 +139,20 @@ verbs (`summary`, `resolve`) follow the contract above.
   (`where`: `FILE=<path>`). Exit 0 ok, 2 usage (no sub-verb, unknown sub-verb, `where --file` other
   than `progress|log`), 10 no project mapped or the vault is off its default branch in direct mode,
   20 resolution or I/O failure.
+- `migrate okf [--apply] [--vault <dir>]` (#656): one-time migration of the existing Lore-owned files
+  (the four `stamp` path patterns, every project) to the OKF frontmatter; never run by a hook. Per file:
+  adds `type` (the `stamp` table) and `generated: {by: "lore/<v>", at}` (`at` from status.md's `Last
+  updated: <date time>` line, else the file's last commit time, else its mtime, RFC 3339 with the local
+  offset), renames `project` to `x-lore-project` (both present: `project` is dropped), drops status.md's
+  `Last updated` line, creates a block for a file without one; an existing `type`, `generated` or
+  `x-lore-project` is never overwritten and `verified` is never written. Without `--apply` nothing is
+  written. Stdout: one `PLAN=<path>|<change>` line per change (`add-frontmatter`, `add-type <value>`,
+  `add-generated <at>`, `rename-key project`, `drop-key project`, `drop-line Last updated`, or `skip
+  malformed-frontmatter` for a file `lore check` reports as `FRONTMATTER_INVALID`, which is left
+  byte-identical and named on stderr), then `OUTCOME=applied|unchanged`, `CHANGED=yes|no`. `--apply` plans
+  every file before it writes, then commits through `lore commit --project <n>` per project and
+  `--vault-level` for `preferences/`. Exit 0 ok (also with skipped files), 2 usage (target other than
+  `okf`), 10 no vault or not a git repository, 20 a write or commit failed (written files on stderr).
 - `checkpoint --note <line>`: records one checkpoint event, the same as the SessionEnd hook's `--note`
   (folded into `status.md` later). Exit 2 without `--note <line>`.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,

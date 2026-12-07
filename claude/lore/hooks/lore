@@ -11,6 +11,7 @@
 #   lore version
 #   lore resolve                                 path-resolve.sh lines (no flags)
 #   lore stamp --file <path> --context in-session|headless [--actor <scheme:id>]   OKF frontmatter (#651)
+#   lore migrate okf [--apply] [--vault <dir>]   one-time OKF migration of existing vault files (#656)
 #   lore progress append|log|where ...           lore-progress.sh
 #   lore checkpoint --note <line>                lore-checkpoint.sh --note
 #   lore decide|check|status-seed|journal-pointer|pr ...   lore-decide.sh, vault-check.sh,
@@ -823,7 +824,129 @@ cmd_stamp() {
   fi
 }
 
-LORE_USAGE="usage: lore <commit|root|event|fold|push|map|project|version|resolve|stamp|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
+# migrate okf [--apply] [--vault <dir>] (#656): one-time, dry-run-first move of the existing Lore-owned
+# files (the four lore_okf_type path patterns, every project) to the OKF frontmatter. Never run by a hook.
+LORE_MIGRATE_USAGE="usage: lore migrate okf [--apply] [--vault <dir>]"
+
+# migrate_epoch_rfc3339 <epoch>: RFC 3339 with the local offset (BSD date -r first, then GNU).
+migrate_epoch_rfc3339() {
+  local d
+  d="$(date -r "$1" +%Y-%m-%dT%H:%M:%S%z 2>/dev/null)" || d="$(date -d "@$1" +%Y-%m-%dT%H:%M:%S%z)" || return 1
+  printf '%s:%s\n' "${d%??}" "${d: -2}"
+}
+
+# migrate_fm_rewrite <rename|drop|keep>: frontmatter lines on stdin; the `project` entry (key line plus
+# continuation lines) is renamed to x-lore-project, dropped, or kept.
+migrate_fm_rewrite() {
+  awk -v mode="$1" '
+    /^[A-Za-z0-9_.-]+[[:space:]]*:/ { k = $0; sub(/[[:space:]]*:.*/, "", k); inproj = (k == "project")
+      if (inproj && mode == "rename") { sub(/^project/, "x-lore-project") }
+      if (inproj && mode == "drop") next
+      print; next }
+    { if (inproj && mode == "drop") next; print }'
+}
+
+cmd_migrate() {
+  [ "${1:-}" = okf ] || lore_fail 2 "$LORE_MIGRATE_USAGE"
+  shift
+  local vault="" apply=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --apply) apply=1; shift ;;
+      --vault) [ $# -ge 2 ] || lore_fail 2 "$LORE_MIGRATE_USAGE"; vault="$2"; shift 2 ;;
+      *) lore_fail 2 "$LORE_MIGRATE_USAGE" ;;
+    esac
+  done
+  [ -n "$vault" ] || vault="${SECOND_BRAIN_PATH:-$HOME/second-brain}"
+  [ -d "$vault" ] || lore_fail 10 "no vault: $vault"
+  [ -n "$(lore_git_common_dir "$vault")" ] || lore_fail 10 "$vault is not a git repository"
+
+  local t invalid ver f rel type cl fm_n n=0 plans="" changes pj xp at ep has_type has_gen
+  t="$(mktemp -d "${TMPDIR:-/tmp}/lore-migrate.XXXXXX")" || lore_fail 20 "cannot create a temp dir"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$t'" EXIT
+  ver="$(cmd_version | sed -n 's/^VERSION=//p')"
+  # Files the frontmatter checker (lore check) reports as FRONTMATTER_INVALID are skipped.
+  invalid="$( ( . "$HOOK_DIR/vault-check.sh"; check_frontmatter "$vault" ) 2>/dev/null \
+    | sed -n 's/^FRONTMATTER_INVALID=\([^ ]*\):[0-9]* .*/\1/p')"
+  : > "$t/list"
+  for f in "$vault"/projects/*/status.md "$vault"/projects/*/decisions.md "$vault"/projects/*/golden.md "$vault"/preferences/*.md; do
+    rel="${f#"$vault"/}"
+    [ -f "$f" ] || continue
+    type="$(lore_okf_type "$rel")" || continue
+    cl="$(lore_fm_close "$f")"
+    if [ "$cl" = bad ] || printf '%s\n' "$invalid" | grep -qxF -- "$rel"; then
+      plans="${plans}PLAN=${rel}|skip malformed-frontmatter"$'\n'
+      echo "lore: skipped $rel: malformed frontmatter (lore check reports FRONTMATTER_INVALID)" >&2
+      continue
+    fi
+    n=$((n + 1)); fm_n="$t/$n"
+    changes=""
+    if [ "$cl" = none ]; then : > "$fm_n.fm"; cp "$f" "$fm_n.body"; changes="add-frontmatter"$'\n'
+    else awk -v n="$cl" 'NR>1 && NR<n' "$f" > "$fm_n.fm"; tail -n +"$((cl + 1))" "$f" > "$fm_n.body"; fi
+    has_type="$(lore_fm_entries get type < "$fm_n.fm")"
+    has_gen="$(lore_fm_entries get generated < "$fm_n.fm")"
+    pj="$(lore_fm_entries get project < "$fm_n.fm")"
+    xp="$(lore_fm_entries get x-lore-project < "$fm_n.fm")"
+    [ -n "$has_type" ] || changes="${changes}add-type $type"$'\n'
+    at=""
+    if [ -z "$has_gen" ]; then
+      case "$rel" in projects/*/status.md) at="$(lore_generated_at "$f")" ;; esac
+      if [ -z "$at" ]; then
+        ep="$(git -C "$vault" log -1 --format=%ct -- "$rel" 2>/dev/null)"
+        [ -n "$ep" ] || ep="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)"
+        [ -n "$ep" ] || lore_fail 20 "cannot read the time of $rel (nothing written)"
+        at="$(migrate_epoch_rfc3339 "$ep")" || lore_fail 20 "cannot format the time of $rel (nothing written)"
+      fi
+      changes="${changes}add-generated $at"$'\n'
+    fi
+    local pmode=keep
+    if [ -n "$pj" ] && [ -n "$xp" ]; then pmode=drop; changes="${changes}drop-key project"$'\n'
+    elif [ -n "$pj" ]; then pmode=rename; changes="${changes}rename-key project"$'\n'; fi
+    local droplast=no
+    case "$rel" in projects/*/status.md) grep -q '^Last updated:' "$fm_n.body" && { droplast=yes; changes="${changes}drop-line Last updated"$'\n'; } ;; esac
+    [ -n "$changes" ] || continue
+    {
+      echo "---"
+      [ -n "$has_type" ] || printf 'type: %s\n' "$type"
+      migrate_fm_rewrite "$pmode" < "$fm_n.fm"
+      [ -n "$has_gen" ] || printf 'generated: {by: "lore/%s", at: "%s"}\n' "$ver" "$at"
+      echo "---"
+      if [ "$droplast" = yes ]; then grep -v '^Last updated:' "$fm_n.body" || true; else cat "$fm_n.body"; fi
+    } > "$fm_n.out" || lore_fail 20 "cannot build $rel (nothing written)"
+    printf '%s|%s\n' "$rel" "$fm_n.out" >> "$t/list"
+    plans="${plans}$(printf '%s' "$changes" | sed "s|^|PLAN=${rel}\||")"$'\n'
+  done
+  printf '%s' "$plans" | sed '/^$/d'
+
+  if [ "$apply" = 0 ] || [ ! -s "$t/list" ]; then
+    lore_emit OUTCOME unchanged; lore_emit CHANGED no; return 0
+  fi
+  local written="" line out proj projects
+  while IFS='|' read -r rel out; do
+    cat "$out" > "$vault/$rel" || lore_fail 20 "cannot write $rel (written: ${written:-none})"
+    written="${written} ${rel}"
+  done < "$t/list"
+  projects="$(sed -n 's|^projects/\([^/]*\)/.*|\1|p' "$t/list" | sort -u)"
+  while IFS= read -r proj; do
+    [ -n "$proj" ] || continue
+    # shellcheck disable=SC2046
+    bash "$HOOK_DIR/lore" commit --vault "$vault" --project "$proj" --message "[lore] migrate okf" \
+      --paths $(sed -n "s/^\\(projects\\/$proj\\/[^|]*\\)|.*/\\1/p" "$t/list") >/dev/null \
+      || lore_fail 20 "commit failed for project $proj (written:$written)"
+  done <<EOF2
+$projects
+EOF2
+  if grep -q '^preferences/' "$t/list"; then
+    # shellcheck disable=SC2046
+    bash "$HOOK_DIR/lore" commit --vault "$vault" --vault-level --message "[lore] migrate okf" \
+      --paths $(sed -n 's/^\(preferences\/[^|]*\)|.*/\1/p' "$t/list") >/dev/null \
+      || lore_fail 20 "vault-level commit failed (written:$written)"
+  fi
+  lore_emit OUTCOME applied; lore_emit CHANGED yes
+}
+
+LORE_USAGE="usage: lore <commit|root|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
 VERB="${1:-}"; [ $# -gt 0 ] && shift
 case "$VERB" in
   commit|root) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
@@ -835,6 +958,7 @@ case "$VERB" in
   version) cmd_version ;;
   resolve) cmd_resolve "$@" ;;
   stamp)   cmd_stamp "$@" ;;
+  migrate) cmd_migrate "$@" ;;
   progress) exec bash "$HOOK_DIR/lore-progress.sh" "$@" ;;
   checkpoint) cmd_checkpoint "$@" ;;
   decide)  exec bash "$HOOK_DIR/lore-decide.sh" "$@" ;;
