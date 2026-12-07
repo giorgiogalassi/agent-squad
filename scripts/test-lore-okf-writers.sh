@@ -93,7 +93,7 @@ check "stamp failure: stderr printed" 1 "$(grep -c 'stamp stub failure' "$TMPROO
 check "lore-status-seed.sh: no bare project:" 0 "$(grep -cE '(^|[^-])project: \$' "$REPO_ROOT/claude/lore/hooks/lore-status-seed.sh")"
 check "lore-decide.sh: no bare project:" 0 "$(grep -c 'tags: \[decisions\]\\nproject:' "$REPO_ROOT/claude/lore/hooks/lore-decide.sh")"
 PROMPT_LINE="$(grep -F 'Rebuild status.md from the evidence' "$REPO_ROOT/claude/lore/hooks/lore-checkpoint.sh")"
-check "rebuild prompt names x-lore-project" 1 "$(printf '%s' "$PROMPT_LINE" | grep -c 'x-lore-project')"
+check "rebuild prompt asks for the body only (#653)" 0 "$(printf '%s' "$PROMPT_LINE" | grep -ci 'front matter')"
 check "rebuild prompt: no bare project" 0 "$(printf '%s' "$PROMPT_LINE" | sed 's/x-lore-project//g' | grep -cE '[ ,(]project[,)]')"
 check "seed template: no bare project:" 0 "$(grep -cE '^project: ' "$REPO_ROOT/claude/skills/seed/SKILL.md")"
 check "lore agent template: no bare project:" 0 "$(grep -cE '^project: ' "$REPO_ROOT/claude/lore/agents/lore.md")"
