@@ -50,6 +50,16 @@ printf -- '---\nname: cody\ndescription: d\nskills:\n  - beta\n---\n%s %s\n' "$S
 run --scope --all >/dev/null
 [ "$(grep -c '^### Remove the repeated sentence at skills/beta/SKILL.md:5' "$T/out/r.md")" = 1 ] && ok "repeated pair gives one proposal" || bad "repeated pair gives several proposals"
 
+# a sentence repeated four times is one proposal, and three copies are savings
+printf -- '---\nname: cody\ndescription: d\nskills:\n  - beta\n---\n%s\n\n%s\n\n%s\n' "$S1" "$S1" "$S1" > "$R/agents/cody.md"
+run --scope --all >/dev/null
+[ "$(grep -c '^### ' "$T/out/r.md")" = 1 ] && ok "repeated sentence gives one proposal" || bad "repeated sentence gives $(grep -c '^### ' "$T/out/r.md") proposals"
+has "group proposal names every copy" "$(cat "$T/out/r.md")" "### Remove the repeated sentence at agents/cody.md:9, agents/cody.md:11 and skills/beta/SKILL.md:5"
+has "group keeps the first copy" "$(cat "$T/out/r.md")" "Keep it at agents/cody.md:7;"
+# S1 = 11 tokens; file weights cody 2.94, beta 1.92: 2*11*2.94 + 11*1.92 = 85.79 (one charge per pair gave 160)
+has "savings count each removable copy once" "$(cat "$T/out/r.md")" "Weighted savings available: 85.79"
+printf -- '---\nname: cody\ndescription: d\nskills:\n  - beta\n---\n%s\n' "$S1" > "$R/agents/cody.md"
+
 # audit <path>: one file row, class computed from the whole plugin
 run --scope agents/cody.md >/dev/null
 [ "$(grep -c '^| agents/cody.md ' "$T/out/r.md")" = 1 ] && ok "path scope: one row" || bad "path scope: row count"
