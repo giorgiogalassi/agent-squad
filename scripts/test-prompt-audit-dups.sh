@@ -79,6 +79,24 @@ run >/dev/null
 BAD="$(run | grep -vE '^[A-Z_]+=' || true)"
 [ -z "$BAD" ] && ok "stdout holds only KEY=value lines" || bad "stray stdout: $BAD"
 
+# each sentence carries its own line: table rows and continued paragraphs
+skill alpha "Other words entirely here."; skill beta "Something unrelated to either."
+agent one "| Exit | Action |
+|------|--------|
+| 10 | Log the stderr reason in your plan comment and continue. |
+| 20 | Log the stderr reason in your plan comment and continue. |" ''
+rm -f "$R/agents/two.md"
+OUT="$(run)"
+has "table rows keep their own lines" "$OUT" "DUP=waste|agents/one.md:7|agents/one.md:8|"
+agent one "Intro line here.
+$A" ''
+agent two "$A" ''
+OUT="$(run)"
+has "continued paragraph sentence keeps its line" "$OUT" "DUP=drift|agents/one.md:6|agents/two.md:5|1.00"
+SELF="$(run | awk -F'|' '/^DUP=/ && $2==$3')"
+[ -z "$SELF" ] && ok "no line paired with itself" || bad "self pair: $SELF"
+rm -f "$R/agents/one.md" "$R/agents/two.md"
+
 # exit codes
 python3 -I "$SCRIPT" dups >/dev/null 2>&1
 [ $? -eq 2 ] && ok "missing root exits 2" || bad "usage exit"
