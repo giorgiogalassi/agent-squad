@@ -862,13 +862,16 @@ preferences/*.md|Preferences"
 
 # lore_okf_type <vault-relative path>: print the OKF type and return 0; return 1 outside the table.
 lore_okf_type() {
-  local p="$1" line pat t
+  local p="$1" line pat t ps qs
+  # Pure bash, no subprocess: lore check calls this once per Lore-owned file (#655 budget).
+  ps="${p//[!\/]/}"
   while IFS= read -r line; do
     pat="${line%%|*}"; t="${line#*|}"
     # shellcheck disable=SC2254
     case "$p" in $pat) ;; *) continue ;; esac
     # case's * crosses slashes: the segment count must match the pattern's.
-    [ "$(printf '%s' "$p" | tr -cd '/' | wc -c | tr -d ' ')" = "$(printf '%s' "$pat" | tr -cd '/' | wc -c | tr -d ' ')" ] || continue
+    qs="${pat//[!\/]/}"
+    [ "${#ps}" = "${#qs}" ] || continue
     printf '%s\n' "$t"; return 0
   done <<EOT
 $LORE_OKF_TABLE
