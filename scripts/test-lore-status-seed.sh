@@ -29,15 +29,17 @@ mkdir -p "$V/projects/p"; cp "$TMPROOT/dec.md" "$V/projects/p/decisions.md"
 out="$(bash "$SS" --vault "$V" --project p --goal "Reservation app for restaurants")"
 has "new status: applied" "OUTCOME=applied" "$out"
 S="$V/projects/p/status.md"
-has "dated Last updated" "Last updated: $TODAY " "$(cat "$S")"
-check "stamp format" "1" "$(grep -cE '^Last updated: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} by seed$' "$S")"
+check "no Last updated line" "0" "$(grep -c '^Last updated:' "$S")"
+. "$TMPROOT/lore/hooks/lore-common.sh"
+check "generated.at is today" "1" "$(lore_generated_at "$S" | grep -c "^${TODAY}T")"
+check "generated local date is today" "$TODAY" "$(lore_generated_local "$S" | cut -c1-10)"
 check "goal filled" "Reservation app for restaurants" "$(awk '/^## Goal/{getline; print; exit}' "$S")"
 
 vc="$(bash "$VC" check --vault "$V" --project p 2>&1)"
 lacks "no INDEX row date finding" "INDEX_ROW" "$vc"
-# Old template (undated) reproduces the finding.
-printf "# Status\nLast updated: \xe2\x80\x94 by \xe2\x80\x94\n" > "$V/projects/p/status.md"
-has "undated status trips INDEX_ROW_BEHIND" "INDEX_ROW_BEHIND" "$(bash "$VC" check --vault "$V" --project p 2>&1)"
+# An INDEX row older than generated.at trips the finding.
+sed 's/| [0-9-]* |$/| 2000-01-01 |/' "$V/INDEX.md" > "$V/INDEX.tmp" && mv "$V/INDEX.tmp" "$V/INDEX.md"
+has "old INDEX row trips INDEX_ROW_BEHIND" "INDEX_ROW_BEHIND" "$(bash "$VC" check --vault "$V" --project p 2>&1)"
 rm "$V/projects/p/status.md"; bash "$SS" --vault "$V" --project p >/dev/null
 S="$V/projects/p/status.md"
 

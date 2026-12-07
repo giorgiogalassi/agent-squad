@@ -163,7 +163,6 @@ x-lore-project: <project-name>
 ---
 
 # Status — <project-name>
-Last updated: <YYYY-MM-DD HH:MM> by <companion>
 
 ## Goal
 What the current work is trying to accomplish.
@@ -380,7 +379,8 @@ Reconstructs status.md from evidence (it is a cache of durable
 evidence, not hand-maintained) — folds in PR descriptions and confirms
 before writing. Also the fallback when the SessionEnd hook is not
 installed. Triggers: status.md missing, or stale (Last checkpoint newer
-than Last updated, or Last updated older than 7 days; current time via
+than the last update, or the last update older than 7 days; the last update is
+`generated.at` in the frontmatter, read with `lore_generated_at`; current time via
 `date "+%Y-%m-%d %H:%M"`).
 
 0. Fold pending writer events first: `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore fold --project <project>`

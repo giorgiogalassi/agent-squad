@@ -930,3 +930,22 @@ lore_generated_at() {
   t="${d% *}T${d#* }:00"
   printf '%s%s:%s\n' "$t" "${off%??}" "${off: -2}"
 }
+
+# lore_generated_local <file>: lore_generated_at as local "YYYY-MM-DD HH:MM" (the form the staleness
+# rule, the INDEX date and `git --since` compare), else nothing. An instant with another offset
+# than the local one is converted; one that cannot be parsed keeps its own wall-clock digits.
+lore_generated_local() {
+  local at loc here
+  at="$(lore_generated_at "$1")"
+  [ -n "$at" ] || return 0
+  case "$at" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]*) ;; *) return 0 ;; esac
+  here="$(date +%z)"
+  case "$at" in
+    *"${here%??}:${here: -2}") printf '%s %s\n' "${at%%T*}" "${at#*T}" | cut -c1-16; return 0 ;;
+  esac
+  # BSD date first (it needs the offset without a colon), then GNU.
+  loc="$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$(printf '%s' "${at/Z/+0000}" | sed 's/\([+-][0-9][0-9]\):\([0-9][0-9]\)$/\1\2/')" '+%Y-%m-%d %H:%M' 2>/dev/null)" \
+    || loc="$(date -d "$at" '+%Y-%m-%d %H:%M' 2>/dev/null)" || loc=""
+  [ -n "$loc" ] || loc="$(printf '%s %s\n' "${at%%T*}" "${at#*T}" | cut -c1-16)"
+  printf '%s\n' "$loc"
+}
