@@ -234,8 +234,8 @@ agent-squad/
                     Historical note: this repo maintained a parallel Codex
                     distribution until #148 removed it.
   PATH_RESOLUTION.md
-                    Algorithm and rationale behind path-resolve.sh. Docs
-                    only — never read at runtime; the script is what runs.
+                    Algorithm and rationale behind `squad-lore resolve`.
+                    Docs only — never read at runtime; the script is what runs.
   README.md         This file
   assets/
     mvp-flow.mmd    Mermaid diagram of the MVP flow
@@ -245,12 +245,17 @@ agent-squad/
       seed/         Project initialization -> .squad/ context files
       ralph/        Agentic loop invoking Cody
       reven/        Slash-command wrapper delegating to the Reven agent
-      lore/         Slash-command wrapper delegating to the Lore agent
       stats/        Usage, cost and outcome report (squad-stats.py)
     agents/
       cody.md       Claude agent definition for implementation
       reven.md      Claude agent definition for review
-      lore.md       Claude agent for second-brain memory
+    core/hooks/
+      squad-lore    The squad's only way into Lore (resolve, commit, event, ...)
+      squad-run.sh  Vault run files (ralph-run.md, progress.txt) through squad-lore
+    lore/           Lore, the second-brain memory (own agent, skill and hooks;
+                    the squad never names a path under it, squad-lint check 23)
+      agents/lore.md, skills/lore/, hooks/ (vault resolution, orientation,
+                    checkpoint, decisions, vault PRs, vault checks)
     modules/readiness/
       agents/       challenge.md (stateless stress-test of a proposal or draft) and
                     reader.md (stateless read-only judge of an issue as Cody receives it)
@@ -260,18 +265,9 @@ agent-squad/
       hooks/        ste.sh (STE lint), squad-readiness.sh and
                     chisel-config-validate.py (Validates chisel-config.json shape)
     hooks/
-      path-resolve.sh Shared vault/project-root resolution. Required —
-                       every skill and agent calls it as step one.
       worktree.sh      WorktreeCreate/WorktreeRemove hooks plus the
                        create/path/remove/deps mechanism behind them
                        (see the "Worktree hook" section below).
-      lore-orient.sh   SessionStart read-only orientation script
-      lore-checkpoint.sh
-      decisions-lint.sh   decisions.md checks (KEY=value per finding), shared by the hook, lore decide and lore check
-      lore-decide.sh      single write path for a project decision (lore decide)
-      vault-pr.sh        vault commit and session-end PR when the vault's main takes PRs only (#350)
-      vault-check.sh     vault health checks (KEY=value per finding), shared by the SessionStart block and lore check [--fix] [--all]
-                       SessionEnd status.md refresh
       squad-stats.py   Transcript importer and report behind /stats
       cody-checkpoint.sh
                        SubagentStop (cody) checkpoint + progress.txt line
