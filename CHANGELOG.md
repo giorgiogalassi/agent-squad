@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.30.0 — 2026-12-07
+
+### Added
+
+- [#615] Add the dups verb to find repeated prompt text (#628; closes #615)
+
 ## 1.29.0 — 2026-12-07
 
 ### Added
