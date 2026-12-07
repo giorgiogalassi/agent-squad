@@ -11,7 +11,19 @@ Stdout: only KEY=value lines (FILE, CTX, CLASS_TOTAL, ALWAYS_LOADED,
 RALPH_WEIGHTED, UNMEASURED, OUTCOME). Exit 0 ok, 2 usage, 20 unreadable
 plugin.json, config or budget. The estimate is characters / chars_per_token
 and needs no network. Python 3.8+ standard library only.
+
+Verb `dups`: find near-duplicate sentences (Jaccard on word shingles) in the
+prompt files `load` reports, and class each pair. It never edits a file.
+
+  prompt-audit.py dups --plugin-root <dir> [--config <load-classes.json>]
+                       [--budget <prompt-budget.json>]
+
+Stdout: DUP=<waste|drift|intentional>|<path:line>|<path:line>|<similarity>,
+IGNORED_ANNOTATION=<path:line>, DUPS=<n>, OUTCOME=ok. Exit 0 ok, 2 usage,
+20 unreadable input or `load` exit 20.
 """
+
+import subprocess
 
 import json
 import math
@@ -28,7 +40,7 @@ class Unreadable(Exception):
 
 def usage(msg):
     sys.stderr.write("prompt-audit.py: %s\n" % msg)
-    sys.stderr.write("usage: prompt-audit.py load --plugin-root <dir> [--config <file>] [--budget <file>]\n")
+    sys.stderr.write("usage: prompt-audit.py <load|dups> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
     sys.exit(2)
 
 
@@ -242,9 +254,179 @@ def run_load(root, config_path, budget_path):
     print("OUTCOME=ok")
 
 
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s")
+LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+TABLE_RE = re.compile(r"^\s*\|")
+SENTENCE_END_RE = re.compile(r"[.?!](?=\s|$)")
+ANNOTATION_RE = re.compile(r"<!--\s*prompt-audit:repeat-ok\b(.*?)-->")
+WORD_RE = re.compile(r"\w+", re.UNICODE)
+
+
+def sentences_of(path, text):
+    """Return ([(line, sentence, intentional)], [ignored annotation lines]).
+
+    Skips frontmatter, fenced code and headings. Paragraphs and list items are
+    split into sentences as ste-lint does; each table row is its own unit. A
+    sentence carries the line it starts on, not the first line of its
+    paragraph. An annotation applies to the next sentence; one without a
+    reason is ignored and reported.
+    """
+    lines = text.split("\n")
+    start = 0
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() == "---":
+                start = i + 1
+                break
+    out, ignored = [], []
+    state = {"pending": False}
+    cur = []  # [line, text, intentional, [(offset, line), ...]]
+
+    def line_at(offset):
+        at = cur[0]
+        for start, lineno in cur[3]:
+            if start <= offset:
+                at = lineno
+        return at
+
+    def flush():
+        if cur and cur[1].strip():
+            first = cur[2]
+            begin = 0
+            parts = []  # (offset of first non-space char, sentence)
+            ends = [m.end() for m in SENTENCE_END_RE.finditer(cur[1])]
+            if cur[1][ends[-1] if ends else 0:].strip():
+                ends.append(len(cur[1]))
+            for end in ends:
+                chunk = cur[1][begin:end]
+                if chunk.strip():
+                    lead = len(chunk) - len(chunk.lstrip())
+                    parts.append((begin + lead, chunk.strip()))
+                begin = end
+            for k, (offset, part) in enumerate(parts):
+                out.append((line_at(offset), part, first and k == 0))
+        del cur[:]
+
+    in_fence = False
+    for no in range(start, len(lines)):
+        raw, lineno = lines[no], no + 1
+        if FENCE_RE.match(raw):
+            flush()
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        marked = False
+        for m in ANNOTATION_RE.finditer(raw):
+            if m.group(1).strip():
+                marked = True
+            else:
+                ignored.append("%s:%d" % (path, lineno))
+        raw = ANNOTATION_RE.sub("", raw)
+        if not raw.strip():
+            flush()
+            state["pending"] = state["pending"] or marked
+            continue
+        if HEADING_RE.match(raw):
+            flush()
+            continue
+        li = LIST_RE.match(raw)
+        if li or TABLE_RE.match(raw):
+            flush()
+            text = li.group(1).strip() if li else raw.strip()
+            cur.extend([lineno, text, state["pending"] or marked, [(0, lineno)]])
+            state["pending"] = False
+        elif cur:
+            cur[3].append((len(cur[1]) + 1, lineno))
+            cur[1] += " " + raw.strip()
+        else:
+            cur.extend([lineno, raw.strip(), state["pending"] or marked, [(0, lineno)]])
+            state["pending"] = False
+    flush()
+    return out, ignored
+
+
+def shingles(sentence, size):
+    words = [w.lower() for w in WORD_RE.findall(sentence)]
+    if len(words) < size:
+        return frozenset()
+    return frozenset(" ".join(words[i:i + size]) for i in range(len(words) - size + 1))
+
+
+def run_dups(root, config_path, budget_path):
+    config = read_json(config_path)
+    try:
+        threshold = float(config["near_duplicate_jaccard"])
+        size = int(config["shingle_size"])
+        if size < 1:
+            raise ValueError("shingle_size < 1")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Unreadable("config missing key: %s" % exc)
+    cmd = [sys.executable, "-I", os.path.abspath(__file__), "load",
+           "--plugin-root", root, "--config", config_path]
+    if budget_path:
+        cmd += ["--budget", budget_path]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          universal_newlines=True)
+    if proc.returncode != 0:
+        raise Unreadable("load failed: %s" % proc.stderr.strip())
+
+    # Contexts per prompt file. Only the description of a skill or agent is
+    # always loaded, and frontmatter is skipped here, so the `always` context
+    # is left out of a prompt file. Paths that are not files under the plugin
+    # root (hook scripts) hold no prompt prose and are skipped.
+    contexts = {}
+    for line in proc.stdout.splitlines():
+        if line.startswith("CTX="):
+            context, path = line[4:].split("|", 1)
+            if context != "always" and os.path.isfile(os.path.join(root, path)):
+                contexts.setdefault(path, set()).add(context)
+
+    sents, ignored = [], []  # sents: (path, line, intentional, shingle set)
+    for path in sorted(contexts):
+        found, bad = sentences_of(path, read_text(os.path.join(root, path)))
+        ignored.extend(bad)
+        for lineno, sentence, intentional in found:
+            sh = shingles(sentence, size)
+            if sh:
+                sents.append((path, lineno, intentional, sh))
+
+    index = {}
+    for i, item in enumerate(sents):
+        for sh in item[3]:
+            index.setdefault(sh, []).append(i)
+    results = []
+    for j, item in enumerate(sents):
+        common = {}
+        for sh in item[3]:
+            for i in index[sh]:
+                if i < j:
+                    common[i] = common.get(i, 0) + 1
+        for i, shared in common.items():
+            other = sents[i]
+            sim = shared / float(len(item[3]) + len(other[3]) - shared)
+            if sim + 1e-9 < threshold:
+                continue
+            if item[2] or other[2]:
+                kind = "intentional"
+            elif contexts[item[0]] & contexts[other[0]]:
+                kind = "waste"
+            else:
+                kind = "drift"
+            results.append((other[0], other[1], item[0], item[1], kind, sim))
+    for a, al, b, bl, kind, sim in sorted(results):
+        print("DUP=%s|%s:%d|%s:%d|%.2f" % (kind, a, al, b, bl, sim))
+    for where in ignored:
+        print("IGNORED_ANNOTATION=%s" % where)
+    print("DUPS=%d" % len(results))
+    print("OUTCOME=ok")
+
+
 def main(argv):
-    if not argv or argv[0] != "load":
+    if not argv or argv[0] not in ("load", "dups"):
         usage("unknown or missing verb")
+    verb = argv[0]
     opts, rest = {}, argv[1:]
     while rest:
         flag = rest.pop(0)
@@ -259,7 +441,10 @@ def main(argv):
     config = opts.get("--config", os.path.join(module, "load-classes.json"))
     budget = opts.get("--budget", os.path.join(root, "core", "prompt-budget.json"))
     try:
-        run_load(root, config, budget)
+        if verb == "dups":
+            run_dups(root, config, opts.get("--budget"))
+        else:
+            run_load(root, config, budget)
     except Unreadable as exc:
         sys.stderr.write("prompt-audit.py: %s\n" % exc)
         return 20

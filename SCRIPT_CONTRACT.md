@@ -205,7 +205,7 @@ exits 2 with the term on stderr; an unknown `--profile` value exits 2.
 ## Exception: `prompt-audit.py`
 
 `claude/modules/prompt-audit/hooks/prompt-audit.py <verb>` (standard library only) is one script with
-verbs. The verb `load` exists now; `dups`, `report`, `instr`, `protect`, `judge-parse`, `fix-gate` and
+verbs. The verbs `load` and `dups` exist now; `report`, `instr`, `protect`, `judge-parse`, `fix-gate` and
 `budget` come in later issues. `load --plugin-root <dir> [--config <load-classes.json>]
 [--budget <prompt-budget.json>]` reads `plugin.json` and the skill and agent frontmatter, and estimates
 tokens as `ceil(characters / chars_per_token)` with no network. Stdout: `FILE=<path>|<class>|<est_tokens>|<weight>|<weighted>`
@@ -213,6 +213,15 @@ tokens as `ceil(characters / chars_per_token)` with no network. Stdout: `FILE=<p
 `ALWAYS_LOADED=<tokens>`, `RALPH_WEIGHTED=<weighted>`, `UNMEASURED=<hook script>` per runtime hook, then
 `OUTCOME=ok`. It writes nothing, so it emits no `CHANGED`. Exit 0 ok, 2 usage, 20 unreadable
 `plugin.json`, config or budget; exit 10 is not used.
+
+`dups --plugin-root <dir> [--config <load-classes.json>] [--budget <prompt-budget.json>]` runs `load`
+as a subprocess, reads its `CTX=` lines and compares the sentences of each prompt file (frontmatter,
+fenced code and headings skipped) by Jaccard similarity of word shingles, with `near_duplicate_jaccard`
+and `shingle_size` from the config. Stdout: `DUP=<waste|drift|intentional>|<path:line>|<path:line>|<similarity>`
+(two decimals; `waste` when the two files share a load context, else `drift`; `intentional` when either
+sentence follows `<!-- prompt-audit:repeat-ok <reason> -->`), `IGNORED_ANNOTATION=<path:line>` for an
+annotation without a reason, `DUPS=<n>` (all DUP lines) and `OUTCOME=ok`. It never edits a file and
+emits no `CHANGED`. Exit 0 ok, 2 usage, 20 unreadable input or `load` exit 20.
 
 ## The `ste.sh` verb
 
