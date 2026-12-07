@@ -1,0 +1,1 @@
+Lore: this turn settled a choice that decisions.md does not hold yet. Propose lore decide "<one line>" to the user.

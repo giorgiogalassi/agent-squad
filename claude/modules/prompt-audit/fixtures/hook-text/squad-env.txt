@@ -1,0 +1,1 @@
+Agent Squad environment: SQUAD_VAULT_PATH, SQUAD_PROJECT_ROOT, SQUAD_DISPLAY_NAME, SQUAD_DIR and SQUAD_TRACKER_MODE are exported for this session.

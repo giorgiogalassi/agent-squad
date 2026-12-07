@@ -1,0 +1,12 @@
+{
+  "class_weights": {"always": 1, "preloaded": 1, "invocation": 1},
+  "ralph": {"agents": {"cody": 3, "reven": 2}, "source": "ralph.review_rounds default 2"},
+  "hooks": [
+    {"script": "lore/hooks/lore-orient.sh", "note": "lint:lore-call-ok", "event": "SessionStart", "text": "runtime"},
+    {"script": "core/hooks/squad-env.sh", "event": "SessionStart", "text": "fixtures/hook-text/squad-env.txt"},
+    {"script": "hooks/worktree-prompt-check.sh", "event": "UserPromptSubmit", "text": "fixtures/hook-text/worktree-prompt-check.txt"},
+    {"script": "lore/hooks/lore-nudge.sh", "note": "lint:lore-call-ok", "event": "Stop", "text": "fixtures/hook-text/lore-nudge.txt"}
+  ],
+  "near_duplicate_jaccard": 0.8,
+  "shingle_size": 3
+}
