@@ -530,12 +530,43 @@ def run_report(root, scope, out, config_path, budget_path, glossary):
         lens = [len(t) for (n, t, _i) in found if n == int(lineno)]
         return estimate(max(lens), cpt) if lens else 0
 
+    # Group pairs of one kind that share a location: a sentence repeated n
+    # times forms n*(n-1)/2 pairs but is one proposal, and only n-1 copies
+    # can go. The first location (path, then line) is kept.
+    def loc_key(loc):
+        path, lineno = loc.rsplit(":", 1)
+        return (path, int(lineno))
+
+    groups = []  # [kind, sorted locations, lowest similarity, highest similarity]
+    for kind in ("waste", "drift"):
+        parent = {}
+
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        pairs = [d for d in dups if d[0] == kind]
+        for d in pairs:
+            parent[find(d[1])] = find(d[2])
+        members, sims = {}, {}
+        for loc in parent:
+            members.setdefault(find(loc), []).append(loc)
+        for d in pairs:
+            sims.setdefault(find(d[1]), []).append(d[3])
+        for root_loc, locs in members.items():
+            locs.sort(key=loc_key)
+            groups.append([kind, locs, min(sims[root_loc]), max(sims[root_loc])])
+    groups.sort(key=lambda g: (g[0] != "waste", loc_key(g[1][0])))
+
     savings = {p: 0.0 for p in files}
-    for d in dups:
-        path = d[2].rsplit(":", 1)[0]
-        d.append(sentence_tokens(d[2]))
-        if d[0] == "waste" and path in savings:
-            savings[path] += d[4] * rows[path]["weight"]
+    for g in groups:
+        if g[0] != "waste":
+            continue
+        for loc in g[1][1:]:
+            path = loc.rsplit(":", 1)[0]
+            if path in savings:
+                savings[path] += sentence_tokens(loc) * rows[path]["weight"]
 
     # STE per markdown file.
     ste_cmd = [sys.executable, "-I", os.path.join(root, "core", "hooks", "ste-lint.py")]
@@ -602,18 +633,21 @@ def run_report(root, scope, out, config_path, budget_path, glossary):
     else:
         md.append("None.")
     md += ["", "## Proposed issues", ""]
-    proposals = [d for d in dups if d[0] in ("waste", "drift")]
-    if not proposals:
+    def and_list(items):
+        return items[0] if len(items) == 1 else "%s and %s" % (", ".join(items[:-1]), items[-1])
+
+    if not groups:
         md.append("None.")
-    for d in proposals:
-        if d[0] == "waste":
-            title = "Remove the repeated sentence at %s" % d[2]
-            target = "Keep it at %s; delete it at %s (both load in one context)." % (d[1], d[2])
+    for kind, locs, lo, hi in groups:
+        if kind == "waste":
+            title = "Remove the repeated sentence at %s" % and_list(locs[1:])
+            target = "Keep it at %s; delete it at %s (all load in one context)." % (locs[0], and_list(locs[1:]))
         else:
-            title = "Give the repeated sentence at %s and %s one owner" % (d[1], d[2])
-            target = "Move it to one owner under claude/core/ or the owning module and refer to it from both places."
+            title = "Give the repeated sentence at %s one owner" % and_list(locs)
+            target = "Move it to one owner under claude/core/ or the owning module and refer to it from every place."
+        sim = "%.2f" % lo if "%.2f" % lo == "%.2f" % hi else "%.2f to %.2f" % (lo, hi)
         md += ["### %s" % title, "",
-               "- Locations: %s and %s (similarity %.2f)" % (d[1], d[2], d[3]),
+               "- Locations: %s (similarity %s)" % (and_list(locs), sim),
                "- Target owner: %s" % target, ""]
     text = "\n".join(md).rstrip("\n") + "\n"
     try:
