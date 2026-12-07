@@ -205,8 +205,8 @@ exits 2 with the term on stderr; an unknown `--profile` value exits 2.
 ## Exception: `prompt-audit.py`
 
 `claude/modules/prompt-audit/hooks/prompt-audit.py <verb>` (standard library only) is one script with
-verbs. The verbs `load`, `dups`, `report`, `instr`, `protect` and `judge-parse` exist now; `fix-gate` and
-`budget` come in later issues. `load --plugin-root <dir> [--config <load-classes.json>]
+verbs. The verbs `load`, `dups`, `report`, `instr`, `protect` and `judge-parse` and `fix-gate` exist now; `budget`
+comes in later issues. `load --plugin-root <dir> [--config <load-classes.json>]
 [--budget <prompt-budget.json>]` reads `plugin.json` and the skill and agent frontmatter, and estimates
 tokens as `ceil(characters / chars_per_token)` with no network. Stdout: `FILE=<path>|<class>|<est_tokens>|<weight>|<weighted>`
 (class `always`, `preloaded`, `invocation` or `ralph`), `CTX=<context>|<path>`, `CLASS_TOTAL=<class>|<tokens>|<weighted>`,
@@ -243,6 +243,13 @@ after-id at most once, only with `added`; no other line. Stdout `VERDICT=pass|bl
 (every result that is not `same`); a block is exit 0. Exit 10 with `REASON=<text>` for malformed output
 (missing before-id, duplicate, unknown id or value, `added` on a before-id, other value on an after-id),
 2 usage, 20 unreadable. Tests: `scripts/test-prompt-audit-instr.sh`.
+
+`fix-gate --original <file> --rewritten <file> --judge1 <file> --judge2 <file>` is the deterministic gate of
+`/prompt-audit fix`. It runs the `protect` check first (a touch gives `GATE=block`, `REASON=protected`, and
+no judge file is read), then `judge-parse` logic on both judge files over the `instr` sets of the two
+files, and compares the two runs. Stdout `GATE=pass|block`; on block one `REASON=` in this order:
+`protected`, `disagreement` (the runs differ), `weakened`, `dropped`, `added`. A block is exit 0. Exit 10
+with `REASON=<text>` for malformed judge output, 2 usage, 20 unreadable. Tests: `scripts/test-prompt-audit-fix.sh`.
 
 ## The `ste.sh` verb
 

@@ -40,9 +40,19 @@ print the verdict. See SCRIPT_CONTRACT.md.
   prompt-audit.py instr --file <path> [--prefix B|A]
   prompt-audit.py protect --before <file> --after <file> [--patterns <file>]
   prompt-audit.py judge-parse --before <instr file> --after <instr file> --judge <file>
+
+Verb `fix-gate`: the deterministic gate of `/prompt-audit fix`. It runs the
+protected-span check, then reads two judge runs and compares them.
+
+  prompt-audit.py fix-gate --original <file> --rewritten <file> --judge1 <file> --judge2 <file>
+
+Stdout: GATE=pass|block, REASON=protected|disagreement|weakened|dropped|added
+(only on block). Exit 0 pass or block, 10 malformed judge output, 2 usage,
+20 unreadable.
 """
 
 import subprocess
+import tempfile
 
 import json
 import math
@@ -59,7 +69,7 @@ class Unreadable(Exception):
 
 def usage(msg):
     sys.stderr.write("prompt-audit.py: %s\n" % msg)
-    sys.stderr.write("usage: prompt-audit.py <load|dups|report|instr|protect|judge-parse> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
+    sys.stderr.write("usage: prompt-audit.py <load|dups|report|instr|protect|judge-parse|fix-gate> --plugin-root <dir> [--config <file>] [--budget <file>]\n")
     sys.exit(2)
 
 
@@ -942,10 +952,11 @@ def instr_ids(path):
     return ids
 
 
-def run_judge_parse(before, after, judge):
+def judge_values(before, after, judge):
+    """Parse one judge file; return {id: value}. Raise Malformed when it breaks the format."""
     b_ids, a_ids = instr_ids(before), instr_ids(after)
     b_set, a_set = set(b_ids), set(a_ids)
-    seen, blocked = set(), 0
+    seen, values = set(), {}
     for no, raw in enumerate(read_text(judge).split("\n"), 1):
         if not raw.strip():
             continue
@@ -958,31 +969,93 @@ def run_judge_parse(before, after, judge):
         if ident in seen:
             raise Malformed("line %d: duplicate id %s" % (no, ident))
         seen.add(ident)
+        values[ident] = value
         if ident in b_set:
             if value not in ("same", "weakened", "dropped"):
                 raise Malformed("line %d: %s needs same, weakened or dropped, got %r" % (no, ident, value))
         elif value != "added":
             raise Malformed("line %d: %s needs added, got %r" % (no, ident, value))
-        if value != "same":
-            blocked += 1
     missing = [i for i in b_ids if i not in seen]
     if missing:
         raise Malformed("no judge line for %s" % ", ".join(missing))
+    return values
+
+
+def run_judge_parse(before, after, judge):
+    blocked = sum(1 for v in judge_values(before, after, judge).values() if v != "same")
     print("VERDICT=%s" % ("block" if blocked else "pass"))
     print("BLOCKED=%d" % blocked)
+
+
+def run_fix_gate(original, rewritten, judge1, judge2):
+    """Deterministic part of `fix`: protected spans, then both judge runs. Return the exit code."""
+    default = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "protected-patterns.txt")
+    for path in (original, rewritten, judge1, judge2):
+        read_text(path)
+    # Protected spans first: a touch stops the gate before any judge file is read.
+    with open(os.devnull, "w") as devnull:
+        saved, sys.stdout = sys.stdout, devnull
+        try:
+            touched = run_protect(original, rewritten, default)
+        finally:
+            sys.stdout = saved
+    if touched:
+        print("GATE=block")
+        print("REASON=protected")
+        return 0
+    tmp = tempfile.mkdtemp(prefix="fix-gate-")
+    try:
+        files = []
+        for name, prefix, path in (("b.txt", "B", original), ("a.txt", "A", rewritten)):
+            out = os.path.join(tmp, name)
+            with open(out, "w") as fh:
+                n = 0
+                for lineno, unit, table_rule in instr_units(read_text(path)):
+                    form = instr_form(unit, table_rule)
+                    if form is None:
+                        continue
+                    n += 1
+                    fh.write("INSTR=%s%d|%d|%s|%s\n" % (prefix, n, lineno, form, normalize_text(unit)))
+            files.append(out)
+        try:
+            v1 = judge_values(files[0], files[1], judge1)
+            v2 = judge_values(files[0], files[1], judge2)
+        except Malformed as exc:
+            print("REASON=%s" % exc)
+            sys.stderr.write("prompt-audit.py: malformed judge output: %s\n" % exc)
+            return 10
+    finally:
+        for name in os.listdir(tmp):
+            os.remove(os.path.join(tmp, name))
+        os.rmdir(tmp)
+    reason = None
+    if v1 != v2:
+        reason = "disagreement"
+    else:
+        values = set(v1.values())
+        for value in ("weakened", "dropped", "added"):
+            if value in values:
+                reason = value
+                break
+    print("GATE=%s" % ("block" if reason else "pass"))
+    if reason:
+        print("REASON=%s" % reason)
+    return 0
 
 
 def main_check(verb, rest):
     opts = {}
     allowed = {"instr": ("--file", "--prefix"), "protect": ("--before", "--after", "--patterns"),
-               "judge-parse": ("--before", "--after", "--judge")}[verb]
+               "judge-parse": ("--before", "--after", "--judge"),
+               "fix-gate": ("--original", "--rewritten", "--judge1", "--judge2")}[verb]
     while rest:
         flag = rest.pop(0)
         if flag in allowed and rest:
             opts[flag] = rest.pop(0)
         else:
             usage("unknown or incomplete option %s" % flag)
-    need = {"instr": ("--file",), "protect": ("--before", "--after"), "judge-parse": ("--before", "--after", "--judge")}[verb]
+    need = {"instr": ("--file",), "protect": ("--before", "--after"), "judge-parse": ("--before", "--after", "--judge"),
+            "fix-gate": ("--original", "--rewritten", "--judge1", "--judge2")}[verb]
     for flag in need:
         if flag not in opts:
             usage("%s is required" % flag)
@@ -996,6 +1069,8 @@ def main_check(verb, rest):
         if verb == "protect":
             default = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "protected-patterns.txt")
             return run_protect(opts["--before"], opts["--after"], opts.get("--patterns", default))
+        if verb == "fix-gate":
+            return run_fix_gate(opts["--original"], opts["--rewritten"], opts["--judge1"], opts["--judge2"])
         try:
             run_judge_parse(opts["--before"], opts["--after"], opts["--judge"])
         except Malformed as exc:
@@ -1009,10 +1084,10 @@ def main_check(verb, rest):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("load", "dups", "report", "instr", "protect", "judge-parse"):
+    if not argv or argv[0] not in ("load", "dups", "report", "instr", "protect", "judge-parse", "fix-gate"):
         usage("unknown or missing verb")
     verb = argv[0]
-    if verb in ("instr", "protect", "judge-parse"):
+    if verb in ("instr", "protect", "judge-parse", "fix-gate"):
         return main_check(verb, argv[1:])
     opts, rest = {}, argv[1:]
     while rest:

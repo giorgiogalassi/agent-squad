@@ -23,9 +23,9 @@ through `claude/core/` (ADR-0006). A module references only `claude/core/` and i
 
 ## Layout
 
-- `skills/prompt-audit/SKILL.md`: the `audit` command (`fix` comes later). `agents/instruction-judge.md`: opus, Read only; judges whether a rewrite kept each instruction.
+- `skills/prompt-audit/SKILL.md`: the `audit` and `fix` commands. `agents/instruction-judge.md`: opus, Read only; judges whether a rewrite kept each instruction.
 - `hooks/prompt-audit.py`: one script with verbs (`load`, `dups`, `report`, `instr`, `protect`,
-  `judge-parse` now; `fix-gate`, `budget` later).
+  `judge-parse`, `fix-gate` now; `budget` later).
 - `protected-patterns.txt`: regexes of lines a rewrite must keep, seeded from `squad-lint.sh` greps, kept by hand.
 - `load-classes.json`: class weights, Ralph multipliers, hook entries, near-duplicate threshold.
 - `fixtures/hook-text/`: committed text of what each hook injects. A hook with `text` `runtime` is not measured.
