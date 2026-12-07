@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.33.0 — 2026-12-07
+
+### Added
+
+- [#619] Add the always-loaded token budget check to CI (#632; closes #619)
+
 ## 1.32.0 — 2026-12-07
 
 ### Added
