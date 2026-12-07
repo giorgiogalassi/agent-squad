@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.36.0 — 2026-12-07
+
+### Added
+
+- [#654] Replace the Last updated line with generated (#661; closes #654)
+
 ## 1.35.0 — 2026-12-07
 
 ### Added
