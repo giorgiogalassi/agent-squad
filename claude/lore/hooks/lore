@@ -402,7 +402,7 @@ EOF2
   # stamp does not roll the writes back; the fold still commits and reports STAMP=failed.
   if [ "$status_touched" = 1 ] && [ -f "$status" ]; then
     serr="$status.stamp-err.$$"
-    if ! ( cmd_stamp --file "$status" --context headless ) >/dev/null 2>"$serr"; then
+    if ! bash "$HOOK_DIR/lore" stamp --file "$status" --context headless >/dev/null 2>"$serr"; then
       FOLD_STAMP_FAILED=1
       FOLD_STAMP_ERR="$(grep -v '^$' "$serr" | tail -n 1)"
     fi

@@ -206,5 +206,77 @@ for _h in "$UN/home" "$UN/emptyhome"; do
   [ "$urc" -eq 0 ] && [ "$(printf '%s' "$uo" | grep -c '')" -le 1 ] && ok "10: unmapped repo ($(basename "$_h")) is quiet" || bad "10: unmapped repo ($(basename "$_h")): rc=$urc out=$uo"
 done
 
+# 11 (#653): the rebuild rewrites the body only and stamps it. The file's frontmatter survives, the
+#     model's own frontmatter is dropped, the headless actor is recorded once, a failed stamp keeps the body.
+cp "$REPO_ROOT"/claude/lore/hooks/lore "$TMPROOT/lore/hooks/lore"
+git -C "$F_VAULT" switch -q "$DEF" 2>/dev/null
+FM11='---\ntype: Project Status\nx-lore-project: fixture\ntitle: s\nx-test: 1\nverified:\n  - {by: "human:a", at: "2026-01-01T00:00:00+00:00"}\n  - {by: "human:b", at: "2026-01-02T00:00:00+00:00"}\n---\n'
+seed11() { # seed11 <label>: stale, tracked status.md with the fixed frontmatter
+  printf -- "$FM11"'# Status\nLast updated: %s by x\n\n## Goal\ng\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n' "$OLD" > "$STATUS"
+  $GIT -C "$F_VAULT" add -A; $GIT -C "$F_VAULT" commit -q -m "seed11 $1"
+}
+cat > "$TMPROOT/fakebin/claude" <<'EOS'
+#!/bin/sh
+cat > /dev/null
+printf -- '---\ntitle: x\n---\n# Status — p\nLast updated: x\n\n## Goal\nrebuilt11\n\n## Done\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+EOS
+seed11 a
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
+grep -q rebuilt11 "$STATUS" && ok "11: rebuild ran" || bad "11: rebuild ran"
+check "11: x-test kept" 1 "$(grep -cx 'x-test: 1' "$STATUS")"
+check "11: title unchanged" 1 "$(grep -cx 'title: s' "$STATUS")"
+check "11: model frontmatter dropped" 0 "$(grep -cx 'title: x' "$STATUS")"
+check "11: earlier human events byte-identical" 2 "$(grep -cE '^  - \{by: "human:[ab]", at: "2026-01-0[12]T00:00:00\+00:00"\}$' "$STATUS")"
+check "11: headless actor once" 1 "$(grep -c 'by: "process:lore-checkpoint"' "$STATUS")"
+check "11: no other human event" 2 "$(grep -c 'by: "human:' "$STATUS")"
+check "11: generated stamped" 1 "$(grep -c '^generated: {by: "lore/' "$STATUS")"
+# A second rebuild replaces the process event instead of adding one.
+sed -i.bak "s/^Last updated:.*/Last updated: $OLD by x/" "$STATUS"; rm -f "$STATUS.bak"; $GIT -C "$F_VAULT" commit -qam "stale again"
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
+check "11: process event replaced, not duplicated" 1 "$(grep -c 'by: "process:lore-checkpoint"' "$STATUS")"
+check "11: x-test kept after second rebuild" 1 "$(grep -cx 'x-test: 1' "$STATUS")"
+
+# body with no frontmatter at all: heading checks pass, frontmatter is the previous one
+seed11 b
+cat > "$TMPROOT/fakebin/claude" <<'EOS'
+#!/bin/sh
+cat > /dev/null
+printf -- '# Status — p\nLast updated: x\n\n## Goal\nrebuilt11b\n\n## Done\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+EOS
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
+grep -q rebuilt11b "$STATUS" && ok "11: body-only output accepted" || bad "11: body-only output accepted"
+check "11: body-only: x-test kept" 1 "$(grep -cx 'x-test: 1' "$STATUS")"
+
+# unclosed leading --- : not replaced
+seed11 c
+cat > "$TMPROOT/fakebin/claude" <<'EOS'
+#!/bin/sh
+cat > /dev/null
+printf -- '---\ntitle: x\n# Status — p\nLast updated: x\n\n## Goal\nrebuilt11c\n\n## Done\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+EOS
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
+grep -q rebuilt11c "$STATUS" && bad "11: unclosed frontmatter not replaced" || ok "11: unclosed frontmatter not replaced"
+
+# failing stamp: new body kept, committed, stderr line printed, exit 20
+seed11 d
+cat > "$TMPROOT/fakebin/claude" <<'EOS'
+#!/bin/sh
+cat > /dev/null
+printf -- '# Status — p\nLast updated: x\n\n## Goal\nrebuilt11d\n\n## Done\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+EOS
+mv "$TMPROOT/lore/hooks/lore" "$TMPROOT/lore/hooks/lore-real.sh"
+cat > "$TMPROOT/lore/hooks/lore" <<'EOW'
+#!/usr/bin/env bash
+if [ "${1:-}" = stamp ]; then echo "lore: stamp stub failure" >&2; exit 20; fi
+exec bash "$(dirname "${BASH_SOURCE[0]}")/lore-real.sh" "$@"
+EOW
+chmod +x "$TMPROOT/lore/hooks/lore"
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>"$TMPROOT/err11"; rc11=$?
+mv "$TMPROOT/lore/hooks/lore-real.sh" "$TMPROOT/lore/hooks/lore"
+check "11: stamp failure exits 20" 20 "$rc11"
+grep -q rebuilt11d "$STATUS" && ok "11: stamp failure keeps the new body" || bad "11: stamp failure keeps the new body"
+check "11: stamp failure prints stderr" 1 "$(grep -c 'stamp stub failure' "$TMPROOT/err11")"
+check "11: stamp failure body committed" "" "$(git -C "$F_VAULT" status --porcelain -- projects/fixture/status.md)"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
