@@ -20,9 +20,9 @@ check 23 enforces it. Hooks that run outside the session env (`worktree.sh`,
 `squad-stats.py`) call `squad-lore resolve` too. `PATH_RESOLUTION.md` at
 the repo root documents the algorithm and its rationale but is itself
 never read at runtime by anything — only `squad-lore resolve` is. If you
-change how project-root resolution works, edit Lore's `path-resolve.sh`
-(`claude/lore/hooks/`), then
-update `PATH_RESOLUTION.md` to match.
+change how project-root resolution works, edit the Lore script behind
+`squad-lore resolve` (`claude/lore/hooks/`), then update `PATH_RESOLUTION.md`
+to match.
 
 Second-brain: a SessionStart hook auto-orients (it first folds pending writer
 events, a vault commit when any are pending; the orientation itself is
