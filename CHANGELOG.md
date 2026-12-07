@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.34.0 — 2026-12-07
+
+### Added
+
+- [#652] Write OKF frontmatter from every Lore writer and Seed (#659; closes #652)
+
 ## 1.33.1 — 2026-12-07
 
 ### Fixed
