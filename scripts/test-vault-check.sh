@@ -48,7 +48,7 @@ Status: [[projects/clean/status]]
 - x
 IDX
   printf '# Status\nLast updated: 2026-10-25 21:58 by claude-code\n\n## Goal\nx\n\n## Last checkpoint\n[2026-10-25 21:00] ok\n' > "$v/projects/clean/status.md"
-  printf -- '---\ntitle: d\n---\n\n## [2026-10-20] First\nbody\n' > "$v/projects/clean/decisions.md"
+  printf -- '---\ntitle: d\ntype: Decision Log\n---\n\n## [2026-10-20] First\nbody\n' > "$v/projects/clean/decisions.md"
   printf '[2026-10-25 10:00] [ralph] start — batch: [#1]\n[2026-10-25 10:30] [ralph] end — resolved: 1\n' > "$v/projects/clean/.squad/session.log"
   printf 'x\n' > "$v/CLAUDE.md"
 }
