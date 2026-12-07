@@ -56,6 +56,7 @@
 #                                      nested-map (indented key: value under a key with no value)
 #   OKF_TYPE_MISSING=<file>            Lore-owned file (lore_okf_type paths) with frontmatter, no type
 #   OKF_KEY_UNPREFIXED=<file> <key>    Lore-owned file key that is neither an OKF key nor x-*
+#   OKF_MIGRATE=lore migrate okf       once, when any OKF_TYPE_MISSING is present (#656)
 #   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or INDEX.md
 #                                      holding the real name of a local-only project (#401)
 #   VAULT_CONFIG_INVALID=<file>        lore-config(.local).json that fails to parse;
@@ -499,6 +500,7 @@ EOF2
   fi
   local fm; fm="$(check_frontmatter "$vault")"
   [ -n "$fm" ] && out="${out}${fm}${NL}"
+  case "$fm" in *OKF_TYPE_MISSING=*) out="${out}OKF_MIGRATE=lore migrate okf${NL}" ;; esac
   out="${out}$(check_local_leak "$vault")"
   if [ -n "$out" ]; then emit VAULT_SCOPE vault; printf '%s' "$out"; fi
 }
@@ -687,6 +689,7 @@ render() {
       FRONTMATTER_INVALID) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* })" ;;
       FRONTMATTER_UNCHECKED) echo "${v%% *}: frontmatter construct ${v#* } is not checked (outside the Lore subset)" ;;
       OKF_TYPE_MISSING) echo "$v: Lore-owned file has frontmatter and no type (run lore stamp)" ;;
+      OKF_MIGRATE) echo "run \`$v\` to add the OKF keys" ;;
       OKF_KEY_UNPREFIXED) echo "${v%% *}: frontmatter key ${v#* } is neither an OKF key nor x-* (rename it x-${v#* })" ;;
       VAULT_CONFIG_INVALID) echo "$v is not valid JSON; project mappings in it are ignored (fix or restore it)" ;;
       VAULT_PROJECT_NO_INDEX) echo "INDEX.md: project $v has a status.md and no row" ;;
