@@ -10,6 +10,7 @@
 #   lore map [--root <dir>] [--name <n>] [--local] [--create-vault] [--adopt]
 #   lore version
 #   lore resolve                                 path-resolve.sh lines (no flags)
+#   lore stamp --file <path> --context in-session|headless [--actor <scheme:id>]   OKF frontmatter (#651)
 #   lore progress append|log|where ...           lore-progress.sh
 #   lore checkpoint --note <line>                lore-checkpoint.sh --note
 #   lore decide|check|status-seed|journal-pointer|pr ...   lore-decide.sh, vault-check.sh,
@@ -668,7 +669,143 @@ cmd_checkpoint() {
   exec bash "$HOOK_DIR/lore-checkpoint.sh" "$@"
 }
 
-LORE_USAGE="usage: lore <commit|root|event|fold|push|map|project|version|resolve|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
+# stamp --file <path> --context in-session|headless [--actor <scheme:id>] (#651): the only writer of
+# `type`, `generated` and `verified` in a Lore-owned file. Non-provenance keys come from the HEAD copy
+# when the file is tracked (else from the file); `generated` moves only when the body or those keys
+# differ from HEAD (lore_stamp_moves); `verified` gets one event per actor.
+LORE_STAMP_USAGE="usage: lore stamp --file <path> --context in-session|headless [--actor <scheme:id>]"
+
+# lore_stamp_moves <changed yes|no> <tracked yes|no> <have-generated yes|no>: print yes when
+# `generated` is rewritten. The one place to switch to "every write" later.
+lore_stamp_moves() {
+  if [ "$2" = no ] || [ "$3" = no ] || [ "$1" = yes ]; then echo yes; else echo no; fi
+}
+
+cmd_stamp() {
+  local file="" ctx="" actor=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --file)    [ $# -ge 2 ] || lore_fail 2 "$LORE_STAMP_USAGE"; file="$2"; shift 2 ;;
+      --context) [ $# -ge 2 ] || lore_fail 2 "$LORE_STAMP_USAGE"; ctx="$2"; shift 2 ;;
+      --actor)   [ $# -ge 2 ] || lore_fail 2 "$LORE_STAMP_USAGE"; actor="$2"; shift 2 ;;
+      *) lore_fail 2 "$LORE_STAMP_USAGE" ;;
+    esac
+  done
+  [ -n "$file" ] && [ -n "$ctx" ] || lore_fail 2 "$LORE_STAMP_USAGE"
+  case "$ctx" in in-session|headless) ;; *) lore_fail 2 "$LORE_STAMP_USAGE" ;; esac
+  if [ -n "$actor" ]; then
+    [ "$ctx" = headless ] || lore_fail 2 "--actor is valid only with --context headless"
+    case "$actor" in ?*:?*) ;; *) lore_fail 2 "--actor must be <scheme:id>" ;; esac
+    case "$actor" in *'"'*|*'\'*) lore_fail 2 "--actor holds a quote or backslash" ;; esac
+  fi
+  [ -f "$file" ] || lore_fail 10 "no such file: $file"
+
+  local dir abs top="" rel="" type="" git=no tail3 tail2
+  dir="$(cd "$(dirname "$file")" && pwd -P)" || lore_fail 10 "no such directory for $file"
+  abs="$dir/$(basename "$file")"
+  if top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
+    git=yes; rel="${abs#"$top"/}"
+    type="$(lore_okf_type "$rel")" || lore_fail 2 "not a Lore-owned file: $rel"
+  else
+    # Not a git repository: the type comes from the last path segments, the vault is what precedes them.
+    tail3="$(printf '%s' "$abs" | awk -F/ 'NF>=3{print $(NF-2) "/" $(NF-1) "/" $NF}')"
+    tail2="$(printf '%s' "$abs" | awk -F/ 'NF>=2{print $(NF-1) "/" $NF}')"
+    if type="$(lore_okf_type "$tail3")"; then rel="$tail3"
+    elif type="$(lore_okf_type "$tail2")"; then rel="$tail2"
+    else lore_fail 2 "not a Lore-owned file: $abs"; fi
+    top="${abs%"/$rel"}"
+  fi
+
+  local now t cl hcl tracked=no head_has_fm=no
+  now="$(lore_now_rfc3339)"
+  t="$(mktemp -d "${TMPDIR:-/tmp}/lore-stamp.XXXXXX")" || lore_fail 20 "cannot create a temp dir"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$t'" EXIT
+
+  # The file: frontmatter lines and body.
+  cl="$(lore_fm_close "$abs")"
+  [ "$cl" != bad ] || lore_fail 20 "frontmatter block is not closed in $rel"
+  if [ "$cl" = none ]; then : > "$t/fm"; cp "$abs" "$t/body"
+  else awk -v n="$cl" 'NR>1 && NR<n' "$abs" > "$t/fm"; tail -n +"$((cl + 1))" "$abs" > "$t/body"; fi
+
+  # The HEAD copy, when the file is tracked.
+  : > "$t/hfm"; : > "$t/hbody"
+  if [ "$git" = yes ] && git -C "$top" show "HEAD:$rel" > "$t/head" 2>/dev/null; then
+    tracked=yes
+    hcl="$(lore_fm_close "$t/head")"
+    case "$hcl" in
+      none|bad) cp "$t/head" "$t/hbody" ;;
+      *) head_has_fm=yes
+         awk -v n="$hcl" 'NR>1 && NR<n' "$t/head" > "$t/hfm"; tail -n +"$((hcl + 1))" "$t/head" > "$t/hbody" ;;
+    esac
+  fi
+
+  # Base keys: the HEAD copy's when it has a block, else the file's own.
+  local rc=0
+  lore_fm_entries strip < "$t/hfm" > "$t/hbase" || rc=$?
+  [ "$rc" = 0 ] || lore_fail 20 "HEAD frontmatter of $rel is not a block of key: value lines"
+  if [ "$head_has_fm" = yes ]; then cp "$t/hbase" "$t/base"
+  else lore_fm_entries strip < "$t/fm" > "$t/base" || lore_fail 20 "frontmatter of $rel is not a block of key: value lines"; fi
+
+  # Surviving generated / verified: the file's, else the HEAD copy's.
+  local k
+  for k in generated verified; do
+    lore_fm_entries get "$k" < "$t/fm" > "$t/$k"
+    [ -s "$t/$k" ] || lore_fm_entries get "$k" < "$t/hfm" > "$t/$k"
+  done
+
+  # Content change against HEAD: body plus non-provenance keys.
+  local changed=yes moved
+  if [ "$tracked" = yes ]; then
+    cat "$t/base" "$t/body" > "$t/new.cmp"; cat "$t/hbase" "$t/hbody" > "$t/head.cmp"
+    if cmp -s "$t/new.cmp" "$t/head.cmp"; then changed=no; fi
+  fi
+  moved="$(lore_stamp_moves "$changed" "$tracked" "$([ -s "$t/generated" ] && echo yes || echo no)")"
+  if [ "$moved" = yes ]; then
+    printf 'generated: {by: "lore/%s", at: "%s"}\n' "$(cmd_version | sed -n 's/^VERSION=//p')" "$now" > "$t/generated"
+  fi
+
+  # verified: one event per actor.
+  local by=""
+  if [ "$ctx" = in-session ]; then
+    if [ -f "$top/lore-config.json" ]; then
+      command -v jq >/dev/null 2>&1 || lore_fail 20 "jq is required to read lore-config.json"
+      by="$(jq -r '.human // empty' "$top/lore-config.json" 2>/dev/null)" || lore_fail 20 "cannot read lore-config.json"
+      [ -z "$by" ] || by="human:$by"
+    fi
+  else
+    by="$actor"
+  fi
+  : > "$t/vlist"
+  if [ -s "$t/verified" ]; then
+    sed -n '1p' "$t/verified" | grep -Eq '^verified:[[:space:]]*(\[\])?[[:space:]]*$' \
+      || lore_fail 20 "verified in $rel is not a block list"
+    sed -n '2,$p' "$t/verified" > "$t/vlist"
+  fi
+  if [ -n "$by" ]; then
+    LORE_EV_BY="$by" LORE_EV_LINE="  - {by: \"$by\", at: \"$now\"}" awk '
+      BEGIN { by = "by: \"" ENVIRON["LORE_EV_BY"] "\""; ev = ENVIRON["LORE_EV_LINE"] }
+      $0 ~ /^[[:space:]]*-/ && index($0, by) { if (!done) print ev; done = 1; next }
+      { print }
+      END { if (!done) print ev }' "$t/vlist" > "$t/vlist.new" || lore_fail 20 "cannot build verified"
+    mv "$t/vlist.new" "$t/vlist"
+  fi
+
+  {
+    echo "---"; printf 'type: %s\n' "$type"; cat "$t/base"; cat "$t/generated"
+    if [ -s "$t/vlist" ]; then echo "verified:"; cat "$t/vlist"; fi
+    echo "---"; cat "$t/body"
+  } > "$t/out" || lore_fail 20 "cannot build the stamped file"
+
+  if cmp -s "$t/out" "$abs"; then
+    lore_emit OUTCOME unchanged; lore_emit CHANGED no; lore_emit GENERATED_MOVED "$moved"
+  else
+    cat "$t/out" > "$abs" || lore_fail 20 "cannot write $abs"
+    lore_emit OUTCOME applied; lore_emit CHANGED yes; lore_emit GENERATED_MOVED "$moved"
+  fi
+}
+
+LORE_USAGE="usage: lore <commit|root|event|fold|push|map|project|version|resolve|stamp|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
 VERB="${1:-}"; [ $# -gt 0 ] && shift
 case "$VERB" in
   commit|root) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
@@ -679,6 +816,7 @@ case "$VERB" in
   project) cmd_project "$@" ;;
   version) cmd_version ;;
   resolve) cmd_resolve "$@" ;;
+  stamp)   cmd_stamp "$@" ;;
   progress) exec bash "$HOOK_DIR/lore-progress.sh" "$@" ;;
   checkpoint) cmd_checkpoint "$@" ;;
   decide)  exec bash "$HOOK_DIR/lore-decide.sh" "$@" ;;

@@ -111,6 +111,20 @@ verbs (`summary`, `resolve`) follow the contract above.
 - `project [--root <dir>]`: read-only lookup for clients that must not do first contact. Same
   resolution as `map`; writes nothing and creates no worktree. Emits `NAME`, `ROOT`. Exit 0 mapped,
   2 usage or the folder does not exist, 10 not mapped (`NEED=map`; run `/lore start`), 20 resolution failure.
+- `stamp --file <path> --context in-session|headless [--actor <scheme:id>]`: the only writer of `type`,
+  `generated` and `verified` in the four Lore-owned file kinds (`projects/*/status.md` -> `Project Status`,
+  `projects/*/decisions.md` -> `Decision Log`, `projects/*/golden.md` -> `Golden Set`, `preferences/*.md`
+  -> `Preferences`; one table in `lore-common.sh`). Non-provenance keys come byte-identical from the
+  `HEAD` copy when the file is tracked (else from the file); `generated: {by: "lore/<v>", at: <RFC 3339>}`
+  moves only when the body or those keys differ from `HEAD` (always outside a git repository); `verified`
+  holds one event per actor: `in-session` adds `human:<id>` from the `human` key of `lore-config.json`
+  (none without the key), `headless --actor <scheme:id>` adds that actor. Surviving `generated` and
+  `verified` come from the file on disk, falling back to the `HEAD` copy. A file with no block gets one.
+  Emits `OUTCOME=applied|unchanged`, `CHANGED=yes|no`, `GENERATED_MOVED=yes|no`. Exit 0 ok, 2 usage
+  (`--actor` with `in-session`, a path outside the four patterns), 10 file missing, 20 the base
+  frontmatter is not a block of `key: value` lines (nothing written) or the write failed. The helper
+  `lore_generated_at <file>` (lore-common.sh) prints `generated.at`, else the body line
+  `Last updated: YYYY-MM-DD HH:MM` as RFC 3339 with the local offset, else nothing.
 - `version`: emits `VERSION=<plugin version>` (`unknown` when not found), exit 0.
 - `resolve`: prints the `path-resolve.sh` lines unchanged (`VAULT_PATH`, `PROJECT_ROOT`,
   `DISPLAY_NAME`, `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`). Takes no flags (exit 2 on any argument).

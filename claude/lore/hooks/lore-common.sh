@@ -851,3 +851,82 @@ lore_fence_render() {
       print f
     }' "${2:--}"
 }
+
+# --- OKF frontmatter for Lore-owned files (#651) -------------------------------------
+# One table: vault-relative path pattern | OKF `type`. `*` stands for one path segment.
+# `lore stamp` is the only writer of `type`, `generated` and `verified` in these files.
+LORE_OKF_TABLE="projects/*/status.md|Project Status
+projects/*/decisions.md|Decision Log
+projects/*/golden.md|Golden Set
+preferences/*.md|Preferences"
+
+# lore_okf_type <vault-relative path>: print the OKF type and return 0; return 1 outside the table.
+lore_okf_type() {
+  local p="$1" line pat t
+  while IFS= read -r line; do
+    pat="${line%%|*}"; t="${line#*|}"
+    # shellcheck disable=SC2254
+    case "$p" in $pat) ;; *) continue ;; esac
+    # case's * crosses slashes: the segment count must match the pattern's.
+    [ "$(printf '%s' "$p" | tr -cd '/' | wc -c | tr -d ' ')" = "$(printf '%s' "$pat" | tr -cd '/' | wc -c | tr -d ' ')" ] || continue
+    printf '%s\n' "$t"; return 0
+  done <<EOT
+$LORE_OKF_TABLE
+EOT
+  return 1
+}
+
+# lore_now_rfc3339: the current instant, RFC 3339 with the local offset (2026-12-07T10:05:00+01:00).
+lore_now_rfc3339() {
+  local d
+  d="$(date +%Y-%m-%dT%H:%M:%S%z)"
+  printf '%s:%s\n' "${d%??}" "${d: -2}"
+}
+
+# lore_fm_close <file>: print the line number of the closing `---` of a leading frontmatter
+# block, `none` when the file has no block, `bad` when it opens one and never closes it.
+lore_fm_close() {
+  awk 'NR==1{ if ($0=="---") { o=1; next } else { print "none"; f=1; exit } }
+       o && $0=="---" { print NR; f=1; exit }
+       END { if (!f) print (o ? "bad" : "none") }' "$1"
+}
+
+# lore_fm_entries <strip|get> [<key>]: read frontmatter lines on stdin. An entry is a top-level
+# `key:` line plus its continuation lines (indented, list items, blank, comments). `strip` prints
+# every entry except the provenance keys (type, generated, verified) and exits 3 when a line is
+# neither; `get <key>` prints that entry (tolerant, never fails).
+lore_fm_entries() {
+  awk -v mode="$1" -v want="${2:-}" '
+    function isprov(k) { return k == "type" || k == "generated" || k == "verified" }
+    {
+      if ($0 ~ /^[A-Za-z0-9_.-]+[[:space:]]*:/) { k = $0; sub(/[[:space:]]*:.*/, "", k); cur = k; have = 1 }
+      else if ($0 ~ /^[[:space:]]/ || $0 ~ /^-/ || $0 ~ /^#/ || $0 == "") { have = 1 }
+      else { bad = 1; if (mode == "strip") exit 3; next }
+      if (mode == "strip") { if (!isprov(cur)) print }
+      else if (cur == want && have) print
+    }
+    END { if (bad && mode == "strip") exit 3 }'
+}
+
+# lore_generated_at <file>: print the last-update instant of a Lore file: `generated.at` when the
+# frontmatter has it, else the body line `Last updated: YYYY-MM-DD HH:MM` converted to RFC 3339
+# with the local offset, else nothing. The fallback stays through Lore 1.x. Always returns 0.
+lore_generated_at() {
+  local f="$1" cl at d t off
+  [ -f "$f" ] || return 0
+  cl="$(lore_fm_close "$f")"
+  case "$cl" in
+    none|bad) ;;
+    *)
+      at="$(awk -v n="$cl" 'NR>1 && NR<n' "$f" | lore_fm_entries get generated \
+        | sed -n 's/.*at:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+      if [ -n "$at" ]; then printf '%s\n' "$at"; return 0; fi ;;
+  esac
+  d="$(sed -n 's/^Last updated: \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\) \([0-9]\{2\}:[0-9]\{2\}\).*/\1 \2/p' "$f" | head -n 1)"
+  [ -n "$d" ] || return 0
+  # BSD date first (GNU rejects -j at once), then GNU.
+  off="$(date -j -f '%Y-%m-%d %H:%M' "$d" +%z 2>/dev/null)" || off="$(date -d "$d" +%z 2>/dev/null)" || off=""
+  [ -n "$off" ] || return 0
+  t="${d% *}T${d#* }:00"
+  printf '%s%s:%s\n' "$t" "${off%??}" "${off: -2}"
+}
