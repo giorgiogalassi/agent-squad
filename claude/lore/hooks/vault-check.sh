@@ -69,6 +69,8 @@ set -u
 # shellcheck source=lore-common.sh
 VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$VC_HOOK_DIR/lore-common.sh"
+# shellcheck source=lore-links.sh
+. "$VC_HOOK_DIR/lore-links.sh"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 KNOWN_ROOT_FILES=" CLAUDE.md INDEX.md lore-config.json lore-config.local.json squad-incidents.tsv "
@@ -86,6 +88,78 @@ week_ago() {
   fi
 }
 
+# ---- INDEX link forms (#682) ------------------------------------------------
+# INDEX rows and the Status: line may be wikilinks (an older client) or CommonMark
+# links; vault-check reads both through lore_link_parse and writes only CommonMark.
+
+# index_link_project <target>: the project a status link names, "" when it is no
+# status link. [[projects/p/status]], [p](/projects/p/status.md) and fragments all match.
+index_link_project() {
+  local t="${1%%#*}" n
+  t="${t#/}"; t="${t%.md}"
+  case "$t" in projects/*/status) n="${t#projects/}"; n="${n%/status}" ;; *) return 0 ;; esac
+  case "$n" in */*|'') return 0 ;; esac
+  printf '%s\n' "$n"
+}
+
+# index_rows <index.md> <project>: one "line US form US status US date" per row of the
+# Projects table whose link names <project> (US = \037).
+index_rows() {
+  local idx="$1" name="$2" n st d line tgt txt form
+  [ -f "$idx" ] || return 0
+  while IFS=$'\037' read -r n st d line; do
+    [ -n "$n" ] || continue
+    while IFS=$'\t' read -r tgt txt form; do
+      if [ "$(index_link_project "$tgt")" = "$name" ]; then
+        printf '%s\037%s\037%s\037%s\n' "$n" "$form" "$st" "$d"
+        break
+      fi
+    done <<EOF
+$(lore_link_parse "$line")
+EOF
+  done <<EOF
+$(awk -v name="$name" '
+    /^## / { insec = ($0 == "## Projects") }
+    insec && substr($0, 1, 1) == "|" && index($0, name) > 0 {
+      c = split($0, f, "|"); st = f[c - 2]; d = f[c - 1]
+      gsub(/^ +| +$/, "", st); gsub(/^ +| +$/, "", d)
+      printf "%d\037%s\037%s\037%s\n", NR, st, d, $0 }' "$idx")
+EOF
+}
+
+# index_pick <rows from index_rows>: "first US status US date US drops US count":
+# the position of the first row, the status and date of the winning row (newer
+# date, CommonMark on a tie, else the earlier row) and the other line numbers,
+# comma-separated. Prints nothing for no rows. Three or more rows follow the same rule.
+index_pick() {
+  local rows="$1" n form st d first="" wst="" wd="" wform="" drops="" cnt=0
+  [ -n "$rows" ] || return 0
+  while IFS=$'\037' read -r n form st d; do
+    [ -n "$n" ] || continue
+    cnt=$((cnt + 1))
+    if [ -z "$first" ]; then first="$n"; wst="$st"; wd="$d"; wform="$form"; continue; fi
+    drops="${drops:+$drops,}$n"
+    if [[ "$d" > "$wd" ]] || { [ "$d" = "$wd" ] && [ "$form" = md ] && [ "$wform" != md ]; }; then
+      wst="$st"; wd="$d"; wform="$form"
+    fi
+  done <<EOF
+$rows
+EOF
+  printf '%s\037%s\037%s\037%s\037%s\n' "$first" "$wst" "$wd" "$drops" "$cnt"
+}
+
+# index_status_projects <index.md>: every project any link in the file names as status.
+index_status_projects() {
+  local tgt txt form
+  [ -f "$1" ] || return 0
+  while IFS=$'\t' read -r tgt txt form; do
+    [ -n "$tgt" ] && index_link_project "$tgt"
+  done <<EOF
+$(lore_link_parse "$(cat "$1")")
+EOF
+  return 0
+}
+
 # ---- reusable repairs (also the entry points for #328 and #329) -----------
 
 # index_set_row <index.md> <project> <status> <date> [set-status]
@@ -96,34 +170,38 @@ week_ago() {
 # Updates the date of the project's row when behind, or appends a row at the
 # end of the Projects table when there is none. Never touches other rows.
 index_set_row() {
-  local idx="$1" name="$2" st="$3" date="$4" setst="${5:-0}" tmp res
+  local idx="$1" name="$2" st="$3" date="$4" setst="${5:-0}" tmp res pick
+  local prow="" pst="" pd="" pdrops="" pcnt=0
   [ -f "$idx" ] || return 0
   lore_local_only "$(dirname "$idx")" "$name" && return 0
+  pick="$(index_pick "$(index_rows "$idx" "$name")")"
+  [ -z "$pick" ] || IFS=$'\037' read -r prow pst pd pdrops pcnt <<EOF
+$pick
+EOF
   tmp="$idx.vc.$$"
-  res="$(IDX_NAME="$name" IDX_ST="$st" IDX_DATE="$date" IDX_SET="$setst" awk -v out="$tmp" '
+  res="$(IDX_NAME="$name" IDX_ST="$st" IDX_DATE="$date" IDX_SET="$setst" IDX_ROW="$prow" IDX_OST="$pst" \
+    IDX_OLD="$pd" IDX_DROPS="$pdrops" IDX_HEAL="$([ "${pcnt:-0}" -gt 1 ] && echo 1 || echo 0)" awk -v out="$tmp" '
     BEGIN { name = ENVIRON["IDX_NAME"]; st = ENVIRON["IDX_ST"]; date = ENVIRON["IDX_DATE"]; setst = ENVIRON["IDX_SET"]
-            key = "[[projects/" name "/status"; res = "" }
+            row = ENVIRON["IDX_ROW"] + 0; old = ENVIRON["IDX_OLD"]; ost = ENVIRON["IDX_OST"]; heal = ENVIRON["IDX_HEAL"] + 0
+            nd = split(ENVIRON["IDX_DROPS"], dl, ","); for (i = 1; i <= nd; i++) drop[dl[i] + 0] = 1
+            link = "[" name "](/projects/" name "/status.md)"; res = "" }
     { lines[++n] = $0
       if ($0 ~ /^## /) insec = ($0 == "## Projects")
-      if (insec && substr($0, 1, 1) == "|") last = n
-      if (insec && index($0, key) > 0 && substr($0, 1, 1) == "|") {
-        row = n; c = split($0, f, "|"); old = f[c - 1]; gsub(/^ +| +$/, "", old)
-        ost = f[c - 2]; gsub(/^ +| +$/, "", ost) } }
+      if (insec && substr($0, 1, 1) == "|") last = n }
     END {
       if (row) {
         chgd = (old < date); chgs = (setst == 1 && ost != st && (ost == "" || ost == "active" || ost == "paused"))
-        if (!chgd && !chgs) exit
-        l = lines[row]; c = split(l, f, "|")
-        if (chgd) f[c - 1] = " " date " "
-        if (chgs) f[c - 2] = " " st " "
-        s = ""; for (i = 2; i < c; i++) s = s "|" f[i]
-        lines[row] = s "|"; res = (chgd ? "date" : "status")
+        if (!chgd && !chgs && !heal) exit
+        nd2 = chgd ? date : old; ns = chgs ? st : ost
+        lines[row] = "| " link " | " ns " | " nd2 " |"
+        res = (heal ? "healed " : "") (chgd ? "date" : (chgs ? "status" : ""))
+        sub(/ $/, "", res)
       } else if (last) {
-        new = "| [[projects/" name "/status\\|" name "]] | " st " | " date " |"
+        new = "| " link " | " st " | " date " |"
         for (i = n; i > last; i--) lines[i + 1] = lines[i]
         lines[last + 1] = new; n++; res = "added"
       } else exit
-      for (i = 1; i <= n; i++) print lines[i] > out
+      for (i = 1; i <= n; i++) if (!(i in drop)) print lines[i] > out
       print res
     }' "$idx")" || res=""
   if [ -n "$res" ] && [ -s "$tmp" ]; then mv "$tmp" "$idx"; else rm -f "$tmp"; res=""; fi
@@ -184,7 +262,7 @@ index_set_active() {
     BEGIN { name = ENVIRON["IDX_NAME"]; date = ENVIRON["IDX_DATE"] }
     /^## / { insec = ($0 == "## Active project") }
     insec && /^Name:/ { print "Name: " name; next }
-    insec && /^Status:/ { print "Status: [[projects/" name "/status]]"; next }
+    insec && /^Status:/ { print "Status: [" name "](/projects/" name "/status.md)"; next }
     insec && date != "" && /^Last worked:/ { print "Last worked: " date; next }
     { print }' "$idx" > "$tmp" || { rm -f "$tmp"; return 0; }
   if cmp -s "$tmp" "$idx"; then rm -f "$tmp"; else mv "$tmp" "$idx" && echo set; fi
@@ -366,6 +444,9 @@ check_project() {
         r="$(index_set_row "$idx" "$name" "$([ "$paused" = 1 ] && echo paused || echo active)" "${updated%% *}")"
       fi
       case "$r" in
+        healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}"; r="${r#healed}"; r="${r# }" ;;
+      esac
+      case "$r" in
         date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}" ;;
         added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}" ;;
       esac
@@ -407,11 +488,9 @@ check_project() {
   if [ ! -f "$idx" ]; then
     findings="${findings}INDEX_FILE=missing${NL}"
   else
-    line="$(awk -v key="[[projects/$name/status" '
-      /^## / { insec = ($0 == "## Projects") }
-      insec && substr($0, 1, 1) == "|" && index($0, key) > 0 { found = 1; c = split($0, f, "|"); d = f[c - 1]; gsub(/ /, "", d) }
-      END { printf "%d|%s\n", found, d }' "$idx")"
-    local found="${line%%|*}" rdate="${line#*|}"
+    local pk found=1 rdate=""
+    pk="$(index_pick "$(index_rows "$idx" "$name")")"
+    if [ -z "$pk" ]; then found=0; else pk="${pk#*$'\037'}"; pk="${pk#*$'\037'}"; rdate="${pk%%$'\037'*}"; fi
     if [ "$found" = 0 ]; then
       [ -f "$status" ] && ! lore_local_only "$vault" "$name" && findings="${findings}INDEX_NO_ROW=$name${NL}"
     elif [ -n "$updated" ] && [[ "$rdate" < "${updated%% *}" ]]; then
@@ -449,20 +528,20 @@ check_project() {
 
 # check_vault <vault>: stray root files and projects with no INDEX row.
 check_vault() {
-  local vault="$1" out="" f b idx="" p n
+  local vault="$1" out="" f b idx="" have=0 p n
   local ivf; ivf="$(vc_vault_file "$vault" "" INDEX.md)"
-  [ -f "$ivf" ] && idx="$(cat "$ivf")"
+  [ -s "$ivf" ] && { have=1; idx="$(index_status_projects "$ivf")"; }
   for f in "$vault"/*; do
     [ -f "$f" ] || continue
     b="${f##*/}"
     case "$KNOWN_ROOT_FILES" in *" $b "*) ;; *) out="${out}VAULT_STRAY_ROOT=$b${NL}" ;; esac
   done
-  if [ -n "$idx" ]; then
+  if [ "$have" = 1 ]; then
     local miss=""
     for p in "$vault"/projects/*/status.md; do
       [ -f "$p" ] || continue
       n="${p%/status.md}"; n="${n##*/}"
-      case "$idx" in *"[[projects/$n/status"*) ;; *) miss="${miss}$n${NL}" ;; esac
+      case "$NL$idx$NL" in *"$NL$n$NL"*) ;; *) miss="${miss}$n${NL}" ;; esac
     done
     while IFS= read -r n; do
       [ -n "$n" ] && out="${out}VAULT_PROJECT_NO_INDEX=$n${NL}"
@@ -693,6 +772,7 @@ render() {
       OKF_KEY_UNPREFIXED) echo "${v%% *}: frontmatter key ${v#* } is neither an OKF key nor x-* (rename it x-${v#* })" ;;
       VAULT_CONFIG_INVALID) echo "$v is not valid JSON; project mappings in it are ignored (fix or restore it)" ;;
       VAULT_PROJECT_NO_INDEX) echo "INDEX.md: project $v has a status.md and no row" ;;
+      INDEX_ROW_HEALED) echo "fixed: INDEX had two rows for $v, merged into one CommonMark row" ;;
       FIXED_INDEX_ROW_DATE) echo "fixed: INDEX row date for $v" ;;
       FIXED_INDEX_ROW_ADDED) echo "fixed: INDEX row added for $v" ;;
       FIXED_SESSION_CLOSED) echo "fixed: closed ${v%% *} orphaned session start(s) in ${v#* } as 'closed without teardown'" ;;

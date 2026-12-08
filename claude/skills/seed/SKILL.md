@@ -278,7 +278,7 @@ tags: [index]
 ## Active project
 
 Name: <project-name>
-Status: [[projects/<project-name>/status]]
+Status: [<project-name>](/projects/<project-name>/status.md)
 Last worked: <YYYY-MM-DD>
 Companion: —
 
@@ -286,11 +286,11 @@ Companion: —
 
 | Project | Status | Last updated |
 |---------|--------|--------------|
-| [[projects/<project-name>/status\|<project-name>]] | active | <YYYY-MM-DD> |
+| [<project-name>](/projects/<project-name>/status.md) | active | <YYYY-MM-DD> |
 
 ## Preferences
 
-[[preferences/development]]
+[development](/preferences/development.md)
 ```
 
 If `<vault>/preferences/development.md` does not exist, create:
