@@ -198,4 +198,15 @@ SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --vault-level --message 
 check "vault-level commit: lore/_vault-<date>" 1 "$(git -C "$V" branch --list "lore/_vault-$(date +%Y-%m-%d)" | wc -l | tr -d ' ')"
 check "vault-level commit: no lore/vault-* branch" 0 "$(git -C "$V" branch --list 'lore/vault-*' | wc -l | tr -d ' ')"
 
+# branch-name ledger (#676): a dropped lore/* name is never handed out again
+. "$HOOKS/../lore/hooks/lore-common.sh"
+mkvault l '"vault_main":"pr"'; V="$TMPROOT/l"; CD="$(lore_git_common_dir "$V")"
+check "ledger absent: first name" "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)" "$(lore_vault_wt "$V" proj)"
+W="$(lore_vault_wt "$V" proj)"; lore_vault_drop "$V" "$W" "$BR" >/dev/null 2>&1
+check "drop appends the name" "$BR" "$(cat "$CD/lore-used-branches" 2>/dev/null)"
+check "dropped name skipped (-2)" "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)-2" "$(lore_vault_wt "$V" proj)"
+printf '%s\n%s\n' "$BR" "$BR-2" > "$CD/lore-used-branches"
+git -C "$V" worktree remove --force "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)-2"; git -C "$V" branch -D "$BR-2" >/dev/null 2>&1
+check "ledger -1,-2: creates -3" "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)-3" "$(lore_vault_wt "$V" proj)"
+
 echo "$PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]

@@ -396,9 +396,15 @@ EOL
 
 # lore_vault_drop <vault> <worktree> <branch>: remove a landed session worktree and
 # its local branch. Never forced: uncommitted changes make it refuse (returns 1).
+# The branch name goes into the lore-used-branches ledger (git common dir, one name
+# per line, append only, never pruned) before the branch is deleted, so lore_vault_wt
+# never hands the name out again (#676). A failed append is ignored.
 lore_vault_drop() {
+  local _cd
   git -C "$1" worktree remove "$2" >/dev/null 2>&1 \
     || { echo "squad: $3 already landed but $2 has uncommitted changes; left in place" >&2; return 1; }
+  _cd="$(lore_git_common_dir "$1")"
+  [ -n "$_cd" ] && echo "$3" >> "$_cd/lore-used-branches" 2>/dev/null
   git -C "$1" branch -D "$3" >/dev/null 2>&1
   return 0
 }
@@ -443,7 +449,7 @@ SQUAD_VAULT_LEVEL="_vault"
 # worktree is created: call it at the first write, never at session start or "just
 # in case" (#444); an empty <project> returns 10 and creates nothing.
 lore_vault_wt() {
-  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt
+  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt ledger
   _SQUAD_PR_CLOSED=""
   [ -n "${2:-}" ] || { echo "squad: no project for a vault session worktree; none created" >&2; return 10; }
   pub="$(lore_public_name "$v" "$2" | tr -c 'A-Za-z0-9._-' '-')"
@@ -475,9 +481,12 @@ lore_vault_wt() {
     [ "$cur" = "$br0" ] && lore_vault_level "$v" "$br0" "$b" "$wt"
     printf '%s' "$wt"; return 0
   fi
+  ledger="$(lore_git_common_dir "$v")"; [ -n "$ledger" ] && ledger="$ledger/lore-used-branches"
   while :; do
     sfx=""; [ "$i" -gt 1 ] && sfx="-$i"
     b="lore/$pub-$d$sfx"; wt="$v/.claude/worktrees/lore-$pub-$d$sfx"
+    # A name already dropped (ledger, #676) is never reused, even with no local ref.
+    if [ -n "$ledger" ] && grep -qxF "$b" "$ledger" 2>/dev/null; then i=$((i+1)); continue; fi
     if git -C "$v" show-ref -q --verify "refs/heads/$b"; then
       # Pushed before: the PR may have merged meanwhile, so look at origin again.
       if git -C "$v" show-ref -q --verify "refs/remotes/origin/$b"; then

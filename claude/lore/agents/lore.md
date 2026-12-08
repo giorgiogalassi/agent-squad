@@ -236,7 +236,8 @@ only; project-only → `projects/<n>/decisions.md` only. Never both.
    Read `OUTCOME` and `CHANGED`; exit 20 = report it, the change stays
    uncommitted. With `"vault_main": "pr"` in `lore-config.json` the commit
    lands on the session branch `lore/<project>-<date>` and the PR is opened by
-   the SessionEnd hook, never by hand.
+   the SessionEnd hook, never by hand. Dropped session branch names are kept in
+   `<git-common-dir>/lore-used-branches` (per clone, never pruned) and never reused.
 5. Output: `Lore: preference recorded (global).` or
    `Lore: preference recorded (project: <n>).`
 
