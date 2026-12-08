@@ -497,18 +497,19 @@ push_status() {  # push_status <gitdir> <OUTCOME> [reason]
 }
 
 cmd_push() {
-  local vault="" gitdir rc=0 errf outcome reason
+  local vault="" gitdir rc=0 errf outcome reason nodrop=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --vault) vault="${2:-}"; shift 2 || break ;;
-      *) lore_fail 2 "usage: lore push [--vault <dir>]" ;;
+      --no-drop) nodrop="--no-drop"; shift ;;
+      *) lore_fail 2 "usage: lore push [--vault <dir>] [--no-drop]" ;;
     esac
   done
   if [ -z "$vault" ]; then lore_resolve || exit 20; vault="$VAULT_PATH"; fi
   gitdir="$(lore_git_common_dir "$vault")" || gitdir=""
   [ -n "$gitdir" ] || lore_fail 20 "$vault is not a git repository"
   errf="$gitdir/lore-push.err.$$"
-  lore_vault_finish "$vault" 2> "$errf" || rc=$?
+  lore_vault_finish "$vault" $nodrop 2> "$errf" || rc=$?
   cat "$errf" >&2
   if [ "$rc" != 0 ]; then
     reason="$(grep -v '^$' "$errf" | tail -n 1)"

@@ -732,7 +732,7 @@ lore_vault_rroot() {
   printf '%s' "${wt:-$v}"
 }
 
-# lore_vault_finish <vault>: push each lore/* session branch that is ahead of main
+# lore_vault_finish <vault> [--no-drop]: push each lore/* session branch that is ahead of main
 # and open its PR (an open one is updated by the push). Branches whose work already
 # landed are dropped (worktree and local branch) instead of pushed. Gated on the
 # vault's PR mode and an origin remote, not on TRACKER_MODE: the vault is the user's
@@ -741,8 +741,13 @@ lore_vault_rroot() {
 # branch name (lore/<project>-<YYYY-MM-DD>[-N]), not from the caller. Without gh on PATH the
 # branch is still pushed and one stderr notice names the manual step: not a failure.
 # Returns 0 done or nothing to do, 20 on push failure or a failure of a present gh.
+# State-only branches (lore_vault_state_only, the vault_auto_merge allowlist) are squash-merged
+# with gh after the push and PR (also when the PR was already open): see _lore_vault_automerge.
+# --no-drop (optional second argument; `lore push --no-drop`): a merged branch keeps its worktree
+# and local branch. A failed merge never fails the push: the branch goes to lore-merge-pending.
 lore_vault_finish() {
-  local v="$1" wt b bproj br0 base n open tip rtip rc=0 hasgh=1 url
+  local v="$1" wt b bproj br0 base n open tip rtip rc=0 hasgh=1 url nodrop=0 merged=0 _m
+  [ "${2:-}" = "--no-drop" ] && nodrop=1
   SQUAD_VAULT_PUSHED=0
   lore_vault_main_local "$v" && return 0
   command -v gh >/dev/null 2>&1 || hasgh=0
@@ -751,6 +756,7 @@ lore_vault_finish() {
   br0="$(lore_vault_default_branch "$v")" || return 0
   git -C "$v" fetch -q --prune origin >/dev/null 2>&1
   base="$br0"; git -C "$v" rev-parse -q --verify "origin/$br0" >/dev/null 2>&1 && base="origin/$br0"
+  _lore_vault_pending_prune "$v" "$hasgh"
   for wt in "$v"/.claude/worktrees/lore-*; do
     [ -d "$wt" ] || continue
     b="$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null)"
@@ -774,12 +780,86 @@ lore_vault_finish() {
       continue
     fi
     open="$(cd "$v" && gh pr list --head "$b" --state open --json number --jq '.[0].number // empty' 2>/dev/null)"
-    case "$open" in ''|*[!0-9]*) ;; *) continue ;; esac
-    ( cd "$v" && gh pr create --head "$b" --base "$br0" --title "lore: ${b#lore/}" \
-        --body "Vault changes written by Lore during one session ($n commit(s))." >&2 ) \
-      && SQUAD_VAULT_PUSHED=$((SQUAD_VAULT_PUSHED+1)) || rc=20
+    case "$open" in
+      ''|*[!0-9]*)
+        ( cd "$v" && gh pr create --head "$b" --base "$br0" --title "lore: ${b#lore/}" \
+            --body "Vault changes written by Lore during one session ($n commit(s))." >&2 ) \
+          && SQUAD_VAULT_PUSHED=$((SQUAD_VAULT_PUSHED+1)) || { rc=20; continue; }
+        open="$(lore_vault_bounded_gh "$v" pr list --head "$b" --state open --json number --jq '.[0].number // empty' 2>/dev/null)" ;;
+    esac
+    case "$open" in ''|*[!0-9]*) continue ;; esac
+    lore_vault_state_only "$v" "$b" || continue
+    _lore_vault_automerge "$v" "$wt" "$b" "$open" "$nodrop" && { merged=1; SQUAD_VAULT_PUSHED=$((SQUAD_VAULT_PUSHED+1)); }
   done
+  # One fast-forward of the vault checkout after the merges (its own bounded fetch).
+  [ "$merged" = 1 ] && lore_vault_ff "$v"
   return "$rc"
+}
+
+# _lore_vault_pending_file <vault>: path of <git-common-dir>/lore-merge-pending (one branch
+# name per line, exact match, no duplicates, rewritten atomically); empty without a git dir.
+_lore_vault_pending_file() {
+  local _cd
+  _cd="$(lore_git_common_dir "$1")"
+  [ -n "$_cd" ] && printf '%s/lore-merge-pending' "$_cd"
+  return 0
+}
+
+# _lore_vault_pending_set <vault> <branch> <add|del>: add or remove one entry (atomic rewrite).
+_lore_vault_pending_set() {
+  local f tmp
+  f="$(_lore_vault_pending_file "$1")"; [ -n "$f" ] || return 0
+  tmp="$f.$$"
+  { grep -vxF "$2" "$f" 2>/dev/null; [ "$3" = add ] && printf '%s\n' "$2"; true; } > "$tmp" 2>/dev/null \
+    && { [ -s "$tmp" ] && mv "$tmp" "$f" || { rm -f "$tmp" "$f"; }; }
+  rm -f "$tmp" 2>/dev/null
+  return 0
+}
+
+# _lore_vault_pending_prune <vault> <hasgh>: drop entries whose branch is gone, landed
+# (the main loop then drops it as usual) or whose PR was closed: merged or closed outside Lore.
+_lore_vault_pending_prune() {
+  local f b
+  f="$(_lore_vault_pending_file "$1")"; [ -s "$f" ] || return 0
+  while IFS= read -r b; do
+    [ -n "$b" ] || continue
+    if ! git -C "$1" show-ref -q --verify "refs/heads/$b" \
+       || lore_vault_landed "$1" "$b" "$([ "$2" = 1 ] && echo gh)" \
+       || { [ "$2" = 1 ] && lore_vault_pr_closed "$1" "$b"; }; then
+      _lore_vault_pending_set "$1" "$b" del
+    fi
+  done < "$f"
+  return 0
+}
+
+# _lore_vault_automerge <vault> <worktree> <branch> <pr-number> <nodrop 0|1>: squash-merge the
+# PR (never gh's --delete-branch: gh cannot delete a branch checked out in a linked worktree).
+# Any non-zero merge is retried every 2 s until SQUAD_FETCH_TIMEOUT (default 8) has elapsed,
+# per branch (a fresh PR may report mergeability UNKNOWN). Merged: delete the remote branch
+# (a failure only warns), drop the worktree unless nodrop, clear the pending entry; 0.
+# Not merged: the PR stays open, one stderr line names it, the branch is listed in
+# lore-merge-pending so the next push retries; 1. Never marks the push failed.
+_lore_vault_automerge() {
+  local v="$1" wt="$2" b="$3" pr="$4" nodrop="$5" bound="${SQUAD_FETCH_TIMEOUT:-8}" start ok=0
+  start=$SECONDS
+  while :; do
+    if lore_vault_bounded_gh "$v" pr merge "$pr" --squash >/dev/null; then ok=1; break; fi
+    [ $((SECONDS - start)) -ge "$bound" ] && break
+    sleep 2
+  done
+  if [ "$ok" = 0 ]; then
+    echo "squad: PR #$pr of $b not merged; it stays open and the next push retries" >&2
+    _lore_vault_pending_set "$v" "$b" add
+    return 1
+  fi
+  git -C "$v" push -q origin --delete "$b" >/dev/null 2>&1 \
+    || echo "squad: remote branch $b not deleted; delete it yourself" >&2
+  _lore_vault_pending_set "$v" "$b" del
+  if [ "$nodrop" != 1 ]; then
+    lore_vault_drop "$v" "$wt" "$b" >/dev/null 2>&1 \
+      || echo "squad: $b merged; worktree not dropped (uncommitted changes)" >&2
+  fi
+  return 0
 }
 
 # lore_vault_push_pending <vault>: 0 when a `lore push` is worth running: the last
@@ -794,6 +874,15 @@ lore_vault_push_pending() {
   case "$cd" in /*) ;; *) cd="$v/$cd" ;; esac
   st="$(sed -n 's/^OUTCOME=//p' "$cd/lore-push-status" 2>/dev/null | head -n 1)"
   [ "$st" = failed ] && return 0
+  # A merge that failed earlier (lore-merge-pending) is retried while its session worktree exists.
+  if [ -s "$cd/lore-merge-pending" ]; then
+    while IFS= read -r b; do
+      [ -n "$b" ] || continue
+      for wt in "$v"/.claude/worktrees/lore-*; do
+        [ "$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null)" = "$b" ] && return 0
+      done
+    done < "$cd/lore-merge-pending"
+  fi
   def="$(lore_vault_default_branch "$v")" || return 1
   base="$def"; git -C "$v" rev-parse -q --verify "origin/$def" >/dev/null 2>&1 && base="origin/$def"
   while IFS= read -r b; do
