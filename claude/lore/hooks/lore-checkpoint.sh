@@ -389,8 +389,9 @@ trap 'rm -f "$TMPC" "$TMPB" "${VREC:-}" "${VLREC:-}"; [ "$MODE" = incidents ] ||
 # there by plain `>>` writers) into the section.
 add_checkpoint() {
   local strays out="$STATUS.tmp.$$"
-  # Stray = line starting with "[YYYY-MM-DD"; wikilinks "[[...]]" never match.
-  strays="$(section "$STATUS" "Context refs" | grep -E '^\[[0-9]{4}-[0-9]{2}-[0-9]{2}')"
+  # Stray = line starting with "[YYYY-MM-DD" that is not a CommonMark link
+  # "[2026-05-22](/p.md)"; wikilinks "[[...]]" never match.
+  strays="$(section "$STATUS" "Context refs" | grep -E '^\[[0-9]{4}-[0-9]{2}-[0-9]{2}' | grep -vE '^\[[^]]*\]\(')"
   if ! grep -q '^## Last checkpoint' "$STATUS"; then
     # Missing section: insert before ## Context refs (it must stay last), else append.
     if grep -q '^## Context refs' "$STATUS"; then
@@ -407,7 +408,7 @@ add_checkpoint() {
     [ -n "${1:-}" ] && printf '%s\n' "$1"; } | tail -n 3 > "$TMPC"
   if [ -n "$strays" ]; then
     awk '/^## /{ctx = (index($0, "## Context refs") == 1)}
-         !(ctx && /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {print}' "$STATUS" > "$out.s" \
+         !(ctx && /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ && !/^\[[^]]*\]\(/) {print}' "$STATUS" > "$out.s" \
       && replace_section "$out.s" "Last checkpoint" "$TMPC" > "$out" || { rm -f "$out" "$out.s"; return 1; }
     rm -f "$out.s"
   else
@@ -479,7 +480,7 @@ elif [ -n "$WEEK_AGO" ] && [[ "$UPDATED" < "$WEEK_AGO" ]]; then STALE=1
 elif [ -n "$(git log --branches --oneline --since="$UPDATED" -1 2>/dev/null)" ]; then STALE=1
 fi
 # Repair strays on every main-checkout exit (cheap awk, no model).
-if section "$STATUS" "Context refs" | grep -qE '^\[[0-9]{4}-[0-9]{2}-[0-9]{2}'; then
+if section "$STATUS" "Context refs" | grep -E '^\[[0-9]{4}-[0-9]{2}-[0-9]{2}' | grep -qvE '^\[[^]]*\]\('; then
   add_checkpoint "" && commit_vault "repair checkpoint"
 fi
 [ "$STALE" = "1" ] || exit 0

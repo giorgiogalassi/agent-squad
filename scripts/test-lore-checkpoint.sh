@@ -278,5 +278,17 @@ grep -q rebuilt11d "$STATUS" && ok "11: stamp failure keeps the new body" || bad
 check "11: stamp failure prints stderr" 1 "$(grep -c 'stamp stub failure' "$TMPROOT/err11")"
 check "11: stamp failure body committed" "" "$(git -C "$F_VAULT" status --porcelain -- projects/fixture/status.md)"
 
+# 12 (#681). A Context refs CommonMark link whose text is a date stays put; a real
+# stray "[date time] note" moves to Last checkpoint.
+OLD12="$(future 1)"
+printf -- '---\ntitle: s\n---\n# Status\nLast updated: %s by x\n\n## Goal\ng\n\n## Last checkpoint\n\n## Context refs\n[2026-05-22](/digests/ai/2026-05-22.md)\n[2026-12-07 23:38] stray note\n- [x](/y.md)\n' "$OLD12" > "$STATUS"
+run_hook
+cr12="$(sed -n '/^## Context refs/,$p' "$STATUS")"
+lc12="$(sed -n '/^## Last checkpoint/,/^## Context refs/p' "$STATUS")"
+case "$cr12" in *'[2026-05-22](/digests/ai/2026-05-22.md)'*) ok "12: date-text link stays under Context refs" ;; *) bad "12: date-text link moved: $cr12" ;; esac
+case "$lc12" in *'[2026-05-22]('*) bad "12: date-text link leaked into Last checkpoint" ;; *) ok "12: date-text link not in Last checkpoint" ;; esac
+case "$lc12" in *'[2026-12-07 23:38] stray note'*) ok "12: stray line moved to Last checkpoint" ;; *) bad "12: stray not moved: $lc12" ;; esac
+case "$cr12" in *'stray note'*) bad "12: stray still under Context refs" ;; *) ok "12: stray gone from Context refs" ;; esac
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
