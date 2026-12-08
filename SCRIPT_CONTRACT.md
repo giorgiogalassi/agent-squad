@@ -90,8 +90,13 @@ verbs (`summary`, `resolve`) follow the contract above.
   `inbox/quarantine/` with a `.why` file and are never committed. `inbox/` is
   listed in the vault's `.git/info/exclude`, with the rest of the local-only state
   (see "Local-only vault state" in PATH_RESOLUTION.md).
-- `push [--vault <dir>]`: pushes each `lore/*` session branch of the vault and
-  opens or updates its PR (wraps `lore_vault_finish`). Started detached by
+- `push [--vault <dir>] [--no-drop]`: pushes each `lore/*` session branch of the vault and
+  opens or updates its PR (wraps `lore_vault_finish`); with `vault_auto_merge`, a
+  state-only branch's PR is squash-merged too. `--no-drop` (the post-commit push
+  started by `lore commit`) never drops a landed worktree. Only one push runs per
+  vault (`<git-common-dir>/lore-push.lock`): a push that finds it held exits 0 with
+  `OUTCOME=unchanged` and `CHANGED=no`, prints `lore: push already running; skipped`
+  on stderr and writes no `lore-push-status`. Started detached by
   SessionEnd and retried by SessionStart; never run it where a wait matters.
   The vault lock is held only around the local worktree-drop step, never across
   the network. Emits `OUTCOME=applied|unchanged|failed` and `CHANGED=yes|no`.
