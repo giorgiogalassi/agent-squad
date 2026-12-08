@@ -139,6 +139,14 @@ verbs (`summary`, `resolve`) follow the contract above.
   (`where`: `FILE=<path>`). Exit 0 ok, 2 usage (no sub-verb, unknown sub-verb, `where --file` other
   than `progress|log`), 10 no project mapped or the vault is off its default branch in direct mode,
   20 resolution or I/O failure.
+- `migrate links [--apply] [--vault <dir>]` (#683): one-time, dry-run-first move of `[[p]]` / `[[p|t]]`
+  wikilinks to root-relative `[t](/p.md)`. Targets resolve relative to the file, then the vault root,
+  then a unique case-insensitive basename; anchors, non-`.md` targets, spaced paths, embeds, code and
+  ambiguous or unresolved links stay as they are. Stdout: `OUTCOME=dry-run|applied|unchanged`,
+  `CHANGED`, the counts `CONVERTED UNRESOLVED AMBIGUOUS EMBEDS SKIPPED_CODE ANCHORED NONMD SPACED`,
+  then `REPORT=<KEY> <file>:<line> <raw link>` per link not converted. Exit: 0, 2 usage, 10 no vault
+  or (with `--apply`) another `lore/*` worktree or open `lore/*` vault PR exists (`BLOCKER=` lines),
+  20 I/O, commit or `gh` failure. `--apply` makes one `[lore] migrate links` commit.
 - `migrate okf [--apply] [--vault <dir>]` (#656): one-time migration of the existing Lore-owned files
   (the four `stamp` path patterns, every project) to the OKF frontmatter; never run by a hook. Per file:
   adds `type` (the `stamp` table) and `generated: {by: "lore/<v>", at}` (`at` from status.md's `Last
