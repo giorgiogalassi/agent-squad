@@ -22,7 +22,7 @@ SS="$TMPROOT/lore/hooks/lore-status-seed.sh"
 VC="$TMPROOT/lore/hooks/vault-check.sh"
 V="$TMPROOT/v"; mkdir -p "$V"
 TODAY="$(date '+%Y-%m-%d')"
-printf '# Second Brain\n\n## Projects\n\n| Project | Status | Last updated |\n|---------|--------|--------------|\n| [[projects/p/status\\|p]] | active | %s |\n' "$TODAY" > "$V/INDEX.md"
+printf '# Second Brain\n\n## Projects\n\n| Project | Status | Last updated |\n|---------|--------|--------------|\n| [p](/projects/p/status.md) | active | %s |\n' "$TODAY" > "$V/INDEX.md"
 printf '# Decisions -- p\n' > "$TMPROOT/dec.md"
 mkdir -p "$V/projects/p"; cp "$TMPROOT/dec.md" "$V/projects/p/decisions.md"
 

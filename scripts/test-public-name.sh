@@ -35,7 +35,7 @@ cat > "$V/INDEX.md" <<'IDX'
 
 | Project | Status | Last updated |
 |---------|--------|--------------|
-| [[projects/open-app/status\|open-app]] | active | 2026-11-01 |
+| [open-app](/projects/open-app/status.md) | active | 2026-11-01 |
 
 ## Content
 
@@ -60,7 +60,7 @@ check "same date is a no-op" "" "$(index_set_local_row "$V/INDEX.md" zzcorp 2026
 check "newer date updates the row" "date" "$(index_set_local_row "$V/INDEX.md" zzcorp 2026-12-05)"
 check "row updated in place" "| client-1 | local | 2026-12-05 |" "$(grep 'client-1' "$V/INDEX.md")"
 check "one row only" "1" "$(grep -c 'client-1' "$V/INDEX.md")"
-check "open project row untouched" "| [[projects/open-app/status\\|open-app]] | active | 2026-11-01 |" "$(grep 'open-app' "$V/INDEX.md")"
+check "open project row untouched" "| [open-app](/projects/open-app/status.md) | active | 2026-11-01 |" "$(grep 'open-app' "$V/INDEX.md")"
 check "index_set_row still skips a local-only project" "" "$(index_set_row "$V/INDEX.md" zzcorp active 2026-12-09)"
 fixout="$(bash "$HOOKS/../lore/hooks/vault-check.sh" check --fix --vault "$V" --project zzcorp)"
 lacks "check --fix: no row-added churn when row is current" "FIXED_INDEX_ROW_ADDED" "$fixout"

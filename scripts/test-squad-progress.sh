@@ -288,7 +288,7 @@ mkdir -p "$TMPROOT/cpbin"; printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$TMPR
 for MODE502 in pr direct; do
   mkvault c-$MODE502 "{\"vault_main\": \"$MODE502\"}"; V="$TMPROOT/c-$MODE502"
   printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2020-01-01 00:00 by x\n\n## Goal\n\n## Last checkpoint\n\n## Context refs\n' > "$V/projects/proj/status.md"
-  printf '# Index\n\n## Projects\n\n| Project | Status | Last updated |\n|---|---|---|\n| [[projects/proj/status\\|proj]] | active | 2019-01-01 |\n' > "$V/INDEX.md"
+  printf '# Index\n\n## Projects\n\n| Project | Status | Last updated |\n|---|---|---|\n| [proj](/projects/proj/status.md) | active | 2019-01-01 |\n' > "$V/INDEX.md"
   git -C "$V" add -A; git -C "$V" commit -qm status; git -C "$V" push -q origin main 2>/dev/null
   git -C "$V" switch -qc content/x; echo c > "$V/c.txt"; git -C "$V" add c.txt; git -C "$V" commit -qm content
   TIP="$(git -C "$V" rev-parse content/x)"

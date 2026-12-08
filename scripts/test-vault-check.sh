@@ -172,8 +172,54 @@ check "fix on clean decisions.md: byte-identical" "$(cksum < "$TMPROOT/d5")" "$(
 V6="$TMPROOT/v6"; mkvault "$V6"; sed -i.bak '/^| \[\[projects/d' "$V6/INDEX.md"; rm -f "$V6/INDEX.md.bak"
 out="$(bash "$VC" check --fix --vault "$V6" --project clean)"
 has "fix: INDEX row added" "FIXED_INDEX_ROW_ADDED=clean" "$out"
-check "added row sits at the end of the Projects table" '| [[projects/clean/status\|clean]] | active | 2026-10-25 |' "$(grep -B1 '^$' "$V6/INDEX.md" | grep 'projects/clean/status\\' )"
+check "added row sits at the end of the Projects table" '| [clean](/projects/clean/status.md) | active | 2026-10-25 |' "$(grep -B1 '^$' "$V6/INDEX.md" | grep '^| \[clean')"
 has "Content section kept" "## Content" "$(cat "$V6/INDEX.md")"
+
+# ---- INDEX in CommonMark form (#682): same findings as the wikilink form; one wikilink fixture per matcher
+mkcm() { mkvault "$1"; sed -i.bak 's#\[\[projects/clean/status\\|clean\]\]#[clean](/projects/clean/status.md)#; s#\[\[projects/clean/status\]\]#[clean](/projects/clean/status.md)#' "$1/INDEX.md"; rm -f "$1/INDEX.md.bak"; }
+VW="$TMPROOT/vw"; mkvault "$VW"; VM="$TMPROOT/vm"; mkcm "$VM"
+check "CommonMark twin: no INDEX findings" "" "$(bash "$VC" check --vault "$VM" --project clean | grep INDEX_)"
+for tw in "$VW" "$VM"; do
+  sed -i.bak 's/| 2026-10-25 |/| 2026-10-05 |/' "$tw/INDEX.md"; rm -f "$tw/INDEX.md.bak"
+done
+check "ROW_BEHIND identical in both forms" "$(bash "$VC" check --vault "$VW" --project clean | grep INDEX_)" "$(bash "$VC" check --vault "$VM" --project clean | grep INDEX_)"
+has "ROW_BEHIND found in CommonMark form" "INDEX_ROW_BEHIND=2026-10-05" "$(bash "$VC" check --vault "$VM" --project clean)"
+for tw in "$VW" "$VM"; do sed -i.bak '/^| \[/d' "$tw/INDEX.md"; rm -f "$tw/INDEX.md.bak"; done
+check "NO_ROW identical in both forms" "$(bash "$VC" check --vault "$VW" --project clean | grep INDEX_)" "$(bash "$VC" check --vault "$VM" --project clean | grep INDEX_)"
+has "NO_ROW reported" "INDEX_NO_ROW=clean" "$(bash "$VC" check --vault "$VM" --project clean)"
+VN1="$TMPROOT/vn1"; VN2="$TMPROOT/vn2"; mkvault "$VN1"; mkcm "$VN2"
+for tw in "$VN1" "$VN2"; do mkdir -p "$tw/projects/zed"; printf '# s\n' > "$tw/projects/zed/status.md"; done
+check "NO_INDEX identical in both forms" "$(bash "$VC" check --vault "$VN1" --all | grep NO_INDEX)" "$(bash "$VC" check --vault "$VN2" --all | grep NO_INDEX)"
+has "NO_INDEX reported for a project without a row" "VAULT_PROJECT_NO_INDEX=zed" "$(bash "$VC" check --vault "$VN2" --all)"
+lacks "NO_INDEX quiet for a CommonMark row" "VAULT_PROJECT_NO_INDEX=clean" "$(bash "$VC" check --vault "$VN2" --all)"
+
+# fix updates a row in place in either form and appends nothing; label becomes CommonMark
+VI="$TMPROOT/vi"; mkvault "$VI"; sed -i.bak 's/| 2026-10-25 |/| 2026-10-05 |/' "$VI/INDEX.md"; rm -f "$VI/INDEX.md.bak"
+bash "$VC" check --fix --vault "$VI" --project clean >/dev/null
+check "wikilink row rewritten in place" "| [clean](/projects/clean/status.md) | active | 2026-10-25 |" "$(grep '^| \[' "$VI/INDEX.md")"
+VI2="$TMPROOT/vi2"; mkcm "$VI2"; sed -i.bak 's/| active | 2026-10-25 |/| paused | 2026-10-05 |/' "$VI2/INDEX.md"; rm -f "$VI2/INDEX.md.bak"
+bash "$VC" check --fix --vault "$VI2" --project clean >/dev/null
+check "CommonMark row keeps paused, date moves, none appended" "| [clean](/projects/clean/status.md) | paused | 2026-10-25 |" "$(grep '^| \[' "$VI2/INDEX.md")"
+check "fix rewrites a wikilink Status: line" "Status: [clean](/projects/clean/status.md)" "$(grep '^Status:' "$VI/INDEX.md")"
+VA="$TMPROOT/va"; mkvault "$VA"; printf 'Status: [[projects/q/status]]\n' > "$TMPROOT/sl"
+r="$( . "$VC"; index_set_active "$VA/INDEX.md" q 2026-10-26 )"
+check "index_set_active writes CommonMark" "Status: [q](/projects/q/status.md)" "$(grep '^Status:' "$VA/INDEX.md")"
+r="$( . "$VC"; index_set_row "$VA/INDEX.md" q active 2026-10-26 )"
+check "new project row is CommonMark" "| [q](/projects/q/status.md) | active | 2026-10-26 |" "$(grep '^| \[q' "$VA/INDEX.md")"
+
+# self-heal: a wikilink row and a CommonMark row for one project -> one CommonMark row
+VH="$TMPROOT/vh"; mkvault "$VH"
+sed -i.bak 's#^| \[\[projects/clean/status.*#| [[projects/clean/status\\|clean]] | done | 2026-10-25 |\n| [clean](/projects/clean/status.md) | active | 2026-10-01 |#' "$VH/INDEX.md"; rm -f "$VH/INDEX.md.bak"
+out="$(bash "$VC" check --vault "$VH" --project clean)"
+check "check mode leaves a duplicate pair alone" "2" "$(grep -c '^| \[' "$VH/INDEX.md")"
+out="$(bash "$VC" check --fix --vault "$VH" --project clean)"
+has "heal reported" "INDEX_ROW_HEALED=clean" "$out"
+check "one row left, from the newer row, CommonMark" "| [clean](/projects/clean/status.md) | done | 2026-10-25 |" "$(grep '^| \[' "$VH/INDEX.md")"
+lacks "second run does not heal again" "INDEX_ROW_HEALED" "$(bash "$VC" check --fix --vault "$VH" --project clean)"
+VH2="$TMPROOT/vh2"; mkvault "$VH2"
+sed -i.bak 's#^| \[\[projects/clean/status.*#| [[projects/clean/status\\|clean]] | paused | 2026-10-25 |\n| [clean](/projects/clean/status.md) | active | 2026-10-25 |#' "$VH2/INDEX.md"; rm -f "$VH2/INDEX.md.bak"
+bash "$VC" check --fix --vault "$VH2" --project clean >/dev/null
+check "tie: the CommonMark row wins" "| [clean](/projects/clean/status.md) | active | 2026-10-25 |" "$(grep '^| \[' "$VH2/INDEX.md")"
 
 # ---- --fix commits only what it wrote
 gitvault() { git -C "$1" init -q >/dev/null 2>&1; git -C "$1" config user.email t@t; git -C "$1" config user.name t
