@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.41.0 — 2026-12-08
+
+### Added
+
+- [#678] Auto-merge state-only vault PRs in lore push (#692; closes #678)
+
 ## 1.40.0 — 2026-12-08
 
 ### Added
