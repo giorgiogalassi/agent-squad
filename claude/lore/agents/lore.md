@@ -69,8 +69,20 @@ more segments (`digests/**` matches `digests/x.md` and `digests/2026/12/x.md`);
 non-string entries are ignored. `lore_vault_state_only <vault> <branch>`
 (`lore-common.sh`) returns 0 when every path in
 `git diff --no-renames --name-only <merge-base> <branch>` matches, else 1
-(also 1 without `jq`, without the origin ref, or for an empty diff). Nothing
-merges on it yet.
+(also 1 without `jq`, without the origin ref, or for an empty diff).
+
+**When Lore merges a vault PR.** `lore push` (and `vault-pr.sh finish`)
+squash-merges the PR of a pushed `lore/*` branch with `gh pr merge <n> --squash`
+only when `lore_vault_state_only` holds and gh is present, also for a PR left
+open by an earlier push. It then deletes the remote branch and drops the
+worktree and local branch (kept with `lore push --no-drop`), and fast-forwards
+the vault checkout's main when it is clean on the default branch. A merge
+refused (mergeability UNKNOWN, conflict, required checks) is retried every 2 s
+up to `SQUAD_FETCH_TIMEOUT`; if it still fails the PR stays open, one stderr
+line names it, the branch goes to `<git-common-dir>/lore-merge-pending` and the
+next push retries; the push is not marked failed. Mixed or structure-only
+branches, a vault without `vault_auto_merge`, and a machine without gh stay as
+before: pushed, PR opened, never merged.
 
 Exit codes and `TRACKED_FILES` handling: see `lore start` step 2.
 
