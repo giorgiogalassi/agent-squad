@@ -88,7 +88,7 @@ lore_link_scan() {
     FNR == 1 { fence = ""; ch = "" }
     {
       line = $0
-      if (match(line, /^? ? ?(```+|~~~+)/)) {
+      if (match(line, /^ ? ? ?(```+|~~~+)/)) {
         s = substr(line, RSTART, RLENGTH); gsub(/^ +/, "", s); c = substr(s, 1, 1)
         if (fence == "") { fence = c; next }
         if (fence == c) { fence = ""; next }
