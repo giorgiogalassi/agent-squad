@@ -81,7 +81,13 @@ echo n > "$V2/notes.md"; echo z > "$V2/a/z.md"; printf '[[NOTES]] [[a/Z]] [[A/z]
 git -C "$V2" add -A; git -C "$V2" commit -qm init
 OUT="$(bash "$LORE" migrate links --vault "$V2" --apply 2>"$TMPROOT/err")"; RC=$?
 check "case: apply exit 0" 0 "$RC"
-check "case: real-case targets, dash-named file" '[NOTES](/notes.md) [a/Z](/a/z.md) [A/z](/a/z.md)' "$(cat "$V2/-c.md")"
+# Path targets in the wrong case resolve only where [ -f ] ignores case (macOS
+# default); on a case-sensitive FS (Linux CI) they stay unconverted, as unresolved.
+if [ -f "$V2/A/Z.md" ]; then
+  check "case: real-case targets, dash-named file" '[NOTES](/notes.md) [a/Z](/a/z.md) [A/z](/a/z.md)' "$(cat "$V2/-c.md")"
+else
+  check "case: real-case targets, dash-named file (case-sensitive FS)" '[NOTES](/notes.md) [[a/Z]] [[A/z]]' "$(cat "$V2/-c.md")"
+fi
 
 # 4. usage and a non-git vault.
 OUT="$(bash "$LORE" migrate links --bogus 2>&1)"; RC=$?; check "usage exit 2" 2 "$RC"
