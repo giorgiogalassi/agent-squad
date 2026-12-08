@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.39.0 — 2026-12-08
+
+### Added
+
+- [#682] Lore: read and write CommonMark INDEX links in vault-check (#690; closes #682)
+
 ## 1.38.2 — 2026-12-08
 
 ### Fixed
