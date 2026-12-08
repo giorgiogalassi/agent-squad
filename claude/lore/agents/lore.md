@@ -200,9 +200,9 @@ across reconstruction.
 ## Context refs
 Files worth loading at the start of a session (auto-loaded by the SessionStart
 hook: max 5 refs, 60 lines each, 2400 chars total). Be selective — each costs
-tokens every session start. Wikilinks `[[path|label]]` or plain paths, relative
-to the vault.
-- <path/to/file>
+tokens every session start. CommonMark links: `[label](/path.md)` from the
+vault root or `[label](rel.md)` from this file, or plain paths.
+- [<label>](/<path/to/file>.md)
 ```
 
 ## `lore prefer "<decision>" [--global | --project | --decision]`

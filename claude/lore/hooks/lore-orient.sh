@@ -45,6 +45,8 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # checks SQUAD_COMMON_OK: without the file the hook still orients, with less.
 SQUAD_COMMON_OK=""
 [ -f "$HOOK_DIR/lore-common.sh" ] && . "$HOOK_DIR/lore-common.sh" >/dev/null 2>&1 && SQUAD_COMMON_OK=1
+LINKS_OK=""
+[ -f "$HOOK_DIR/lore-links.sh" ] && . "$HOOK_DIR/lore-links.sh" >/dev/null 2>&1 && LINKS_OK=1
 
 # record_start_head <proj-dir>: first write wins, so a compact or clear in the
 # same session (same session_id) never moves the starting HEAD that SessionEnd
@@ -307,8 +309,8 @@ else
 fi
 
 # Context refs: auto-load the files listed under "## Context refs" in
-# status.md (read-only). Wikilinks [[path|label]] and plain paths, resolved
-# relative to the vault. Caps: 5 refs, 60 lines per file, 2400 chars total.
+# status.md (read-only). CommonMark links [t](/p.md) (vault root) and [t](rel.md) (from status.md),
+# wikilinks [[path|label]] and plain paths (project root, then vault). Caps: 5 refs, 60 lines per file, 2400 chars total.
 if [ -f "$STATUS" ]; then
   REFS_MAX=5; REFS_LINES=60; REFS_BUDGET=2400
   REFS_OUT=""; REFS_N=0; REFS_FULL=0
@@ -317,18 +319,30 @@ if [ -f "$STATUS" ]; then
       '- '*|'* '*) _line="${_line:2}" ;;
       *) continue ;;
     esac
-    if [[ "$_line" =~ \[\[([^]|]+)(\|[^]]*)?\]\] ]]; then
-      _ref="${BASH_REMATCH[1]}"
+    # First link in the bullet wins (CommonMark or wikilink); else the first word.
+    _ref=""; _form=plain; _lk=""
+    [ -n "$LINKS_OK" ] && _lk="$(lore_link_parse "$_line" | head -n 1)"
+    if [ -n "$_lk" ]; then
+      _ref="${_lk%%$'\t'*}"; _form="${_lk##*$'\t'}"
     else
       _ref="${_line%% *}"
     fi
-    case "$_ref" in ''|'—'|'-'|/*|*..*) continue ;; esac
+    case "$_ref" in ''|'—'|'-') continue ;; esac
     REFS_N=$((REFS_N + 1))
     [ "$REFS_N" -gt "$REFS_MAX" ] && break
-    _file="$RROOT/$_ref"
-    [ -f "$_file" ] || _file="$RROOT/$_ref.md"
-    [ -f "$_file" ] || { _file="$VAULT/$_ref"; [ -f "$_file" ] || _file="$VAULT/$_ref.md"; }
-    if [ ! -f "$_file" ]; then
+    _file=""
+    if [ "$_form" = md ]; then
+      # CommonMark: "/" = vault root, else relative to status.md; contained in the vault.
+      _file="$(lore_link_resolve "$VAULT" "$STATUS" "$_ref")" || _file=""
+    else
+      # Wikilink or plain path: project root first, then vault; never "/" or "..".
+      case "$_ref" in /*|*..*) ;; *)
+        _file="$RROOT/$_ref"
+        [ -f "$_file" ] || _file="$RROOT/$_ref.md"
+        [ -f "$_file" ] || { _file="$VAULT/$_ref"; [ -f "$_file" ] || _file="$VAULT/$_ref.md"; }
+      ;; esac
+    fi
+    if [ -z "$_file" ] || [ ! -f "$_file" ]; then
       REFS_OUT="${REFS_OUT}⚠ Context ref not found: ${_ref} — skipping.${NL}"
       continue
     fi

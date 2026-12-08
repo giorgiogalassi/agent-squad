@@ -36,6 +36,8 @@ on:
       - "scripts/test-squad-branch.sh"
       - "claude/hooks/squad-branch.sh"
       - "scripts/test-lore-orient.sh"
+      - "scripts/test-lore-links.sh"
+      - "claude/lore/hooks/lore-links.sh"
       - "scripts/test-lore-journal-pointer.sh"
       - "claude/lore/hooks/lore-journal-pointer.sh"
       - "claude/lore/hooks/lore-orient.sh"
@@ -166,6 +168,10 @@ jobs:
       - name: Run scripts/test-squad-branch.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-branch.sh; else bash scripts/test-squad-branch.sh; fi
+
+      - name: Run scripts/test-lore-links.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-links.sh; else bash scripts/test-lore-links.sh; fi
 
       - name: Run scripts/test-lore-orient.sh (bash 3.2 on macOS)
         run: |
