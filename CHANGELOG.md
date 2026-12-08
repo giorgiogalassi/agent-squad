@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.42.0 — 2026-12-08
+
+### Added
+
+- [#679] Push after each state-only vault commit (#695; closes #679)
+
 ## 1.41.0 — 2026-12-08
 
 ### Added
