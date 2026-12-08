@@ -40,7 +40,7 @@ status_new() { printf -- '---\ntype: Project Status\ngenerated: {by: "lore/1", a
 export VAULT_CHECK_NOW="2026-10-26 12:00"
 mkvault() {  # mkvault <dir> <status writer> <status date> <checkpoint line> <index row date>
   local v="$1"; mkdir -p "$v/projects/p/.squad"
-  printf -- '---\nx-test: 1\n---\n# I\n\nName: p\nStatus: [[projects/p/status]]\n\n## Projects\n\n| Project | Status | Last updated |\n|---------|--------|--------------|\n| [[projects/p/status\\|p]] | active | %s |\n' "$5" > "$v/INDEX.md"
+  printf -- '---\nx-test: 1\n---\n# I\n\nName: p\nStatus: [p](/projects/p/status.md)\n\n## Projects\n\n| Project | Status | Last updated |\n|---------|--------|--------------|\n| [p](/projects/p/status.md) | active | %s |\n' "$5" > "$v/INDEX.md"
   "$2" "$v/projects/p/status.md" "$3" "$4"
   printf -- '---\ntitle: d\n---\n\n## [2026-10-20] First\nbody\n' > "$v/projects/p/decisions.md"
   printf 'x\n' > "$v/CLAUDE.md"
@@ -92,7 +92,7 @@ S_ROOT="$(printf '%s\n' "$out" | sed -n 's/^FIXTURE_ROOT=//p')"; S_PROJECT="$(pr
 S_VAULT="$(printf '%s\n' "$out" | sed -n 's/^VAULT=//p')"; FIXROOTS="$FIXROOTS $S_ROOT"
 git -C "$S_VAULT" init -q 2>/dev/null
 status_new "$S_VAULT/projects/fixture/status.md" "$(future 1)" "[$(future 0)] cp"
-printf -- '---\nx-test: 1\n---\n# I\n\nName: fixture\nStatus: [[projects/fixture/status]]\n\n## Projects\n\n| Project | Status | Last updated |\n|---|---|---|\n| [[projects/fixture/status\\|fixture]] | active | 2000-01-01 |\n' > "$S_VAULT/INDEX.md"
+printf -- '---\nx-test: 1\n---\n# I\n\nName: fixture\nStatus: [fixture](/projects/fixture/status.md)\n\n## Projects\n\n| Project | Status | Last updated |\n|---|---|---|\n| [fixture](/projects/fixture/status.md) | active | 2000-01-01 |\n' > "$S_VAULT/INDEX.md"
 printf '{"cwd":"%s"}' "$S_PROJECT" | SECOND_BRAIN_PATH="$S_VAULT" PATH="$TMPROOT/fakebin:$PATH" bash "$SUT" >/dev/null 2>&1; sleep 1.5
 has "INDEX sync: row takes the generated date" "| active | $(future 1 | cut -c1-10) |" "$(cat "$S_VAULT/INDEX.md")"
 check "INDEX sync: frontmatter byte-identical" "---

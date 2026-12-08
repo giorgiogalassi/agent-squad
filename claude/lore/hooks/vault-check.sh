@@ -63,7 +63,8 @@
 #                                      UNMAPPED is not reported while one is invalid
 #   VAULT_PROJECT_UNMAPPED=<project>   folder in projects/ named by no entry in
 #                                      lore-config.json or lore-config.local.json
-# Fix results: FIXED_INDEX_ROW_DATE, FIXED_INDEX_ROW_ADDED,
+# Fix results: INDEX_ROW_HEALED=<project> (a wikilink row and a CommonMark row for one
+#   project merged into one CommonMark row, #682), FIXED_INDEX_ROW_DATE, FIXED_INDEX_ROW_ADDED,
 #   FIXED_SESSION_CLOSED=<n> <tag>, DECISIONS_APPLIED_INVERSE.
 set -u
 # shellcheck source=lore-common.sh
@@ -268,6 +269,21 @@ index_set_active() {
   if cmp -s "$tmp" "$idx"; then rm -f "$tmp"; else mv "$tmp" "$idx" && echo set; fi
 }
 
+# index_heal_status <index.md>: rewrites a wikilink "Status:" line of the Active project
+# section to CommonMark (same project). Prints "healed" when the file changed.
+index_heal_status() {
+  local idx="$1" tmp
+  [ -f "$idx" ] || return 0
+  tmp="$idx.vh.$$"
+  awk '
+    /^## / { insec = ($0 == "## Active project") }
+    insec && /^Status: \[\[projects\/[^\/\]|]+\/status\]\][ ]*$/ {
+      n = $0; sub(/^Status: \[\[projects\//, "", n); sub(/\/status\]\].*$/, "", n)
+      print "Status: [" n "](/projects/" n "/status.md)"; next }
+    { print }' "$idx" > "$tmp" || { rm -f "$tmp"; return 0; }
+  if cmp -s "$tmp" "$idx"; then rm -f "$tmp"; else mv "$tmp" "$idx" && echo healed; fi
+}
+
 # session_orphans <session.log> [<before-date>]: "ts<TAB>tag" per start with no
 # end. A closure line ("... end — closed without teardown (start <ts>)") closes
 # exactly the start it names; a plain end closes the most recent open start of
@@ -443,6 +459,8 @@ check_project() {
       else
         r="$(index_set_row "$idx" "$name" "$([ "$paused" = 1 ] && echo paused || echo active)" "${updated%% *}")"
       fi
+      # A write that touched the INDEX also moves a wikilink Status: line to CommonMark.
+      [ -n "$r" ] && [ -n "$(index_heal_status "$idx")" ] && FIXED_FILES="${FIXED_FILES}INDEX.md${NL}"
       case "$r" in
         healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}"; r="${r#healed}"; r="${r# }" ;;
       esac

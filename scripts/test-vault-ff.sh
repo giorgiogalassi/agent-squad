@@ -106,7 +106,7 @@ cat > "$d/other/INDEX.md" <<'IDX'
 
 | Project | Status | Last updated |
 |---------|--------|--------------|
-| [[projects/p/status\|p]] | active | 2026-10-25 |
+| [p](/projects/p/status.md) | active | 2026-10-25 |
 IDX
 git -C "$d/other" add -A; git -C "$d/other" commit -q -m idx; git -C "$d/other" push -q origin main 2>/dev/null
 git -C "$v" fetch -q origin
