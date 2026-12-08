@@ -15,7 +15,7 @@ LORE_MIGRATE_LINKS_USAGE="usage: lore migrate links [--apply] [--vault <dir>]"
 
 # Phase 1: FILE<TAB>LINE<TAB>STATE<TAB>RAW per wikilink; STATE live|embed|code.
 _mlinks_scan_awk() {
-  awk '
+  awk -- '
     function emit(txt, state,   s) {
       s = txt
       while (match(s, /\[\[[^]]+\]\]/)) {
@@ -51,7 +51,7 @@ _mlinks_scan_awk() {
 # Phase 2: rewrite <file> with the RAW<TAB>NEW pairs of <map>; same code/embed rules as phase 1.
 # hasnl=0 keeps a missing final newline missing.
 _mlinks_rewrite_awk() {  # <hasnl> <map> <file>
-  awk -v hasnl="$1" '
+  awk -v hasnl="$1" -- '
     function conv(txt,   out, s, p, prev, raw) {
       out = ""; s = txt; prev = ""
       while (match(s, /\[\[[^]]+\]\]/)) {
@@ -90,6 +90,15 @@ _mlinks_rewrite_awk() {  # <hasnl> <map> <file>
     END { if (hasnl == 1 && NR > FNR) printf "\n" }' "$2" "$3"
 }
 
+# _mlinks_canon_case <rel>: the $T/files entry equal to <rel> (exact first, else case-insensitive); empty when none.
+# Non-.md paths pass through unchanged. Bash 3.2: no ${var,,}.
+_mlinks_canon_case() {
+  case "$1" in
+    *.md) awk -v r="$1" 'BEGIN { k = tolower(r) } $0 == r { print; found = 1; exit } tolower($0) == k && ci == "" { ci = $0 } END { if (!found && ci != "") print ci }' "$T/files" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
 # _mlinks_classify <vault-real> <rel-file> <raw>: sets CLS (CONVERT|UNRESOLVED|AMBIGUOUS|ANCHORED|
 # NONMD|SPACED|SKIP) and NEW. Needs $T/names (lowercase basename<TAB>vault-relative path).
 _mlinks_classify() {
@@ -116,6 +125,12 @@ _mlinks_classify() {
     *)  abs="$(lore_link_resolve "$vp" "$vp/$file" "$t")" \
           || abs="$(lore_link_resolve "$vp" "$vp/$file" "/$t")" ;;
   esac
+  if [ -n "$abs" ]; then
+    # [ -f ] also matches the wrong case on a case-insensitive filesystem: take the real name from the listing.
+    rel="$(_mlinks_canon_case "${abs#"$vp"/}")"
+    [ -n "$rel" ] || abs=""
+    case "$abs" in "") ;; *) abs="$vp/$rel" ;; esac
+  fi
   if [ -z "$abs" ]; then
     case "$t" in
       */*) CLS=UNRESOLVED; return 0 ;;

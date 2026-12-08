@@ -75,6 +75,14 @@ run --apply
 check "second apply unchanged" unchanged "$(key OUTCOME)"
 check "second apply no new commit" 1 "$(git -C "$V" rev-list --count "$HEAD0"..HEAD)"
 
+# 3b. wrong-case targets resolve to the real file name (a case-insensitive FS makes [ -f ] succeed on them).
+V2="$TMPROOT/vault2"; git init -q -b main "$V2"; mkdir -p "$V2/a"
+echo n > "$V2/notes.md"; echo z > "$V2/a/z.md"; printf '[[NOTES]] [[a/Z]] [[A/z]]\n' > "$V2/-c.md"
+git -C "$V2" add -A; git -C "$V2" commit -qm init
+OUT="$(bash "$LORE" migrate links --vault "$V2" --apply 2>"$TMPROOT/err")"; RC=$?
+check "case: apply exit 0" 0 "$RC"
+check "case: real-case targets, dash-named file" '[NOTES](/notes.md) [a/Z](/a/z.md) [A/z](/a/z.md)' "$(cat "$V2/-c.md")"
+
 # 4. usage and a non-git vault.
 OUT="$(bash "$LORE" migrate links --bogus 2>&1)"; RC=$?; check "usage exit 2" 2 "$RC"
 OUT="$(bash "$LORE" migrate links --vault "$TMPROOT/none" 2>&1)"; RC=$?; check "no vault exit 10" 10 "$RC"
