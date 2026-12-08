@@ -57,6 +57,21 @@ holds the mappings of local-only projects; a new vault's `.gitignore`
 lists it. A local-only project (`git -C <vault> check-ignore -q
 projects/<n>/status.md` succeeds) or `lore start --local` writes its
 mapping there; never into `lore-config.json` (`lore-map.sh set` enforces it).
+**`vault_auto_merge`** (optional key of `lore-config.json`): a JSON list of
+vault-relative path patterns that Lore may auto-merge. Suggested value, never
+written into a vault by Lore: `["projects/*/status.md",
+"projects/*/decisions.md", "digests/**", "squad-incidents.tsv"]`. Absent,
+empty, malformed or not a list: no auto-merge. It is read only from
+`origin/<default>:lore-config.json` (`git show`, no fetch), never from the
+working copy or a session branch. Patterns match the whole path (no basename
+match); `*` stays within one segment, `**` as a whole segment matches one or
+more segments (`digests/**` matches `digests/x.md` and `digests/2026/12/x.md`);
+non-string entries are ignored. `lore_vault_state_only <vault> <branch>`
+(`lore-common.sh`) returns 0 when every path in
+`git diff --no-renames --name-only <merge-base> <branch>` matches, else 1
+(also 1 without `jq`, without the origin ref, or for an empty diff). Nothing
+merges on it yet.
+
 Exit codes and `TRACKED_FILES` handling: see `lore start` step 2.
 
 **Paths.** `<STATE_DIR>/` below always means
