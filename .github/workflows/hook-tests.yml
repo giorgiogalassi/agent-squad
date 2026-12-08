@@ -38,6 +38,8 @@ on:
       - "scripts/test-lore-orient.sh"
       - "scripts/test-lore-links.sh"
       - "claude/lore/hooks/lore-links.sh"
+      - "scripts/test-lore-migrate-links.sh"
+      - "claude/lore/hooks/lore-migrate-links.sh"
       - "scripts/test-lore-journal-pointer.sh"
       - "claude/lore/hooks/lore-journal-pointer.sh"
       - "claude/lore/hooks/lore-orient.sh"
@@ -172,6 +174,10 @@ jobs:
       - name: Run scripts/test-lore-links.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-links.sh; else bash scripts/test-lore-links.sh; fi
+
+      - name: Run scripts/test-lore-migrate-links.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-migrate-links.sh; else bash scripts/test-lore-migrate-links.sh; fi
 
       - name: Run scripts/test-lore-orient.sh (bash 3.2 on macOS)
         run: |
