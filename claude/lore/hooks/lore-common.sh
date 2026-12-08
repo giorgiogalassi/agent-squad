@@ -227,6 +227,79 @@ lore_vault_default_branch() {
   return 1
 }
 
+# lore_vault_state_only <vault> <branch>: 0 when every path the local branch changed
+# since its merge base with origin/<default> matches the vault's auto-merge allowlist,
+# 1 otherwise (no list, no jq, no origin ref, unknown branch, nothing changed). Merges nothing.
+# The list is the "vault_auto_merge" key of lore-config.json: a JSON list of path
+# patterns, read only from origin/<default>:lore-config.json (git show; no fetch, the local
+# ref as is), never from the working copy or a branch, so a branch cannot widen its own
+# list. Absent, empty, malformed or not a list: no list. Non-string entries are ignored.
+# Default value to document, never written into a vault by Lore:
+#   ["projects/*/status.md", "projects/*/decisions.md", "digests/**", "squad-incidents.tsv"]
+# Matching: a pattern is anchored to the whole vault-relative path (no basename match).
+# "*" matches within one path segment and never crosses "/"; "**" as a whole segment
+# matches one or more whole segments ("digests/**" matches digests/x.md and
+# digests/2026/12/x.md, not "digests" itself). Other characters are literal.
+# Changed paths: git diff --no-renames --name-only <merge-base> <branch>, so a deleted
+# or renamed path counts under its old and its new name.
+lore_vault_state_only() {
+  local v="$1" b="$2" def mb pats p f any=0 ok
+  command -v jq >/dev/null 2>&1 || return 1
+  def="$(lore_vault_default_branch "$v")" || return 1
+  git -C "$v" rev-parse -q --verify "refs/remotes/origin/$def^{commit}" >/dev/null 2>&1 || return 1
+  git -C "$v" rev-parse -q --verify "refs/heads/$b^{commit}" >/dev/null 2>&1 || return 1
+  pats="$(git -C "$v" show "origin/$def:lore-config.json" 2>/dev/null \
+    | jq -r 'if (.vault_auto_merge | type) == "array" then .vault_auto_merge[] | select(type == "string" and length > 0 and (contains("\n") | not)) else empty end' 2>/dev/null)" || return 1
+  [ -n "$pats" ] || return 1
+  mb="$(git -C "$v" merge-base "origin/$def" "refs/heads/$b" 2>/dev/null)" || return 1
+  while IFS= read -r -d '' f; do
+    any=1; ok=0
+    while IFS= read -r p; do
+      if _lore_glob_path "$p" "$f"; then ok=1; break; fi
+    done <<EOF_PATS
+$pats
+EOF_PATS
+    [ "$ok" = 1 ] || return 1
+  done < <(git -C "$v" diff -z --no-renames --name-only "$mb" "refs/heads/$b" 2>/dev/null)
+  [ "$any" = 1 ]
+}
+
+# _lore_glob_seg <pattern-segment> <name-segment>: 0 when "*" (any run, no "/") globbing
+# matches; every other character is literal.
+_lore_glob_seg() {
+  local pat="$1" i c esc=""
+  for ((i = 0; i < ${#pat}; i++)); do
+    c="${pat:i:1}"
+    if [ "$c" = "*" ]; then esc="$esc*"; else esc="$esc\\$c"; fi
+  done
+  case "$2" in $esc) return 0 ;; esac
+  return 1
+}
+
+# _lore_glob_path <pattern> <path>: anchored whole-path match; "**" segment = 1+ segments.
+_lore_glob_path() {
+  local IFS=/ pa fa
+  set -f
+  pa=($1); fa=($2)
+  set +f
+  _lore_glob_rec 0 0
+}
+
+# _lore_glob_rec <pattern index> <path index>: reads pa/fa of _lore_glob_path (dynamic scope).
+_lore_glob_rec() {
+  local pi="$1" fi="$2" k
+  if [ "$pi" -ge "${#pa[@]}" ]; then [ "$fi" -ge "${#fa[@]}" ]; return; fi
+  [ "$fi" -lt "${#fa[@]}" ] || return 1
+  if [ "${pa[$pi]}" = "**" ]; then
+    for ((k = fi + 1; k <= ${#fa[@]}; k++)); do
+      _lore_glob_rec $((pi + 1)) "$k" && return 0
+    done
+    return 1
+  fi
+  _lore_glob_seg "${pa[$pi]}" "${fa[$fi]}" || return 1
+  _lore_glob_rec $((pi + 1)) $((fi + 1))
+}
+
 # lore_vault_offdefault <vault>: 0 when the vault checkout sits on a branch other
 # than the default (or a detached HEAD): another session's branch. 1 when on the
 # default branch, or when no default branch can be told.
