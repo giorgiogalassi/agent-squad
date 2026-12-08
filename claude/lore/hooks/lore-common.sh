@@ -763,7 +763,7 @@ lore_vault_finish() {
     case "$b" in lore/*) ;; *) continue ;; esac
     bproj="$(printf '%s' "${b#lore/}" | sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?$//')"
     lore_local_only "$v" "$bproj" && continue
-    if lore_vault_landed "$v" "$b" "$([ "$hasgh" = 1 ] && echo gh)"; then lore_vault_drop "$v" "$wt" "$b" || rc=20; continue; fi
+    if lore_vault_landed "$v" "$b" "$([ "$hasgh" = 1 ] && echo gh)"; then { [ "$nodrop" = 1 ] || lore_vault_drop "$v" "$wt" "$b" || rc=20; }; continue; fi
     n="$(git -C "$v" rev-list --count "$base..$b" 2>/dev/null)"
     [ "${n:-0}" -gt 0 ] || continue
     # Closed unmerged (#467): rejected work is neither pushed nor re-PR'd, nor dropped.
@@ -946,17 +946,18 @@ lore_vault_ff() {
   return 0
 }
 
-# lore_vault_push_detached <vault>: start `lore push` in its own process group,
+# lore_vault_push_detached <vault> [--no-drop]: start `lore push` in its own process group,
 # detached from this process's stdio, and return at once: the caller (SessionEnd,
 # SessionStart) never waits on the network. A killed push is retried by
 # lore_vault_push_pending at the next start.
 lore_vault_push_detached() {
-  local v="$1" self
+  local v="$1" self nd=""
+  [ "${2:-}" = "--no-drop" ] && nd="--no-drop"
   self="$LORE_HOOKS_DIR/lore"; [ -f "$self" ] || return 0
   if command -v setsid >/dev/null 2>&1; then
-    nohup setsid bash "$self" push --vault "$v" </dev/null >/dev/null 2>&1 &
+    nohup setsid bash "$self" push --vault "$v" $nd </dev/null >/dev/null 2>&1 &
   else
-    ( set -m; nohup bash "$self" push --vault "$v" </dev/null >/dev/null 2>&1 & )
+    ( set -m; nohup bash "$self" push --vault "$v" $nd </dev/null >/dev/null 2>&1 & )
   fi
   return 0
 }

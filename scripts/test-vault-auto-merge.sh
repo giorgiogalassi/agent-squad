@@ -54,7 +54,7 @@ mkvault() {
 }
 write() {  # write <vault> <path> <tag>
   echo "$3" >> "$1/$2"
-  bash "$LORE" commit --vault "$1" --project proj --message "[lore] $3" --paths "$2" >/dev/null 2>&1
+  LORE_NO_POST_PUSH=1 bash "$LORE" commit --vault "$1" --project proj --message "[lore] $3" --paths "$2" >/dev/null 2>&1
 }
 reset_gh() { : > "$GH_LOG"; rm -f "$GH_LOG.open" "$GH_LOG.tried"; unset MERGE_MODE; }
 remote_has() { git -C "$1" ls-remote "$TMPROOT/$2-origin.git" "refs/heads/$3" 2>/dev/null | wc -l | tr -d ' '; }
@@ -128,5 +128,48 @@ echo dirty >> "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)/projects/proj/st
 out="$(bash "$LORE" push --vault "$V" 2>"$TMPROOT/i.err")"; rc=$?
 check "dirty: exit 0" 0 "$rc"; has "dirty: merged line" "$BR merged; worktree not dropped (uncommitted changes)" "$(cat "$TMPROOT/i.err")"
 check "dirty: not pending" no "$([ -s "$V/.git/lore-merge-pending" ] && echo yes || echo no)"
+
+# 10. --no-drop also keeps a branch that already landed (landed path)
+reset_gh; mkvault j "$AM"; V="$TMPROOT/j"; write "$V" projects/proj/status.md one
+bash "$LORE" push --vault "$V" --no-drop >/dev/null 2>&1
+git -C "$V" rev-parse -q --verify "refs/heads/$BR" >/dev/null && LANDED_OK=yes || LANDED_OK=no
+check "landed: branch kept after merge" yes "$LANDED_OK"
+bash "$LORE" push --vault "$V" --no-drop >/dev/null 2>&1
+check "landed --no-drop: worktree kept" yes "$([ -d "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)" ] && echo yes || echo no)"
+bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "landed, plain push: worktree dropped" no "$([ -d "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)" ] && echo yes || echo no)"
+
+# 11. lore-push.lock held: skip, exit 0, unchanged, no status written
+reset_gh; mkvault k "$AM"; V="$TMPROOT/k"; write "$V" projects/proj/status.md one
+mkdir "$V/.git/lore-push.lock"; printf 'PID=%s\nAT=%s\n' "$$" "$(date +%s)" > "$V/.git/lore-push.lock/owner"
+out="$(bash "$LORE" push --vault "$V" 2>"$TMPROOT/k.err")"; rc=$?
+check "lock held: exit 0" 0 "$rc"; has "lock held: unchanged" "OUTCOME=unchanged" "$out"; has "lock held: CHANGED=no" "CHANGED=no" "$out"
+has "lock held: stderr line" "lore: push already running; skipped" "$(cat "$TMPROOT/k.err")"
+check "lock held: no status file" no "$([ -e "$V/.git/lore-push-status" ] && echo yes || echo no)"
+check "lock held: gh untouched" 0 "$(wc -l < "$GH_LOG" | tr -d ' ')"
+rm -rf "$V/.git/lore-push.lock"
+bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "lock released after push" no "$([ -e "$V/.git/lore-push.lock" ] && echo yes || echo no)"
+
+# 12. post-commit detached push: state-only starts one (--no-drop), mixed does not
+reset_gh; mkvault l "$AM"; V="$TMPROOT/l"
+echo one >> "$V/projects/proj/status.md"
+bash "$LORE" commit --vault "$V" --project proj --message m --paths projects/proj/status.md >/dev/null 2>&1
+for _i in 1 2 3 4 5 6 7 8 9 10; do grep -q '^gh pr merge' "$GH_LOG" && break; sleep 1; done
+check "post-commit: push merged state-only branch" 1 "$(grep -c '^gh pr merge' "$GH_LOG")"
+check "post-commit: --no-drop keeps worktree" yes "$([ -d "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)" ] && echo yes || echo no)"
+reset_gh; mkvault m "$AM"; V="$TMPROOT/m"
+echo one >> "$V/projects/proj/status.md"; echo two >> "$V/INDEX.md"
+bash "$LORE" commit --vault "$V" --project proj --message m --paths projects/proj/status.md INDEX.md >/dev/null 2>&1
+sleep 3
+check "post-commit: mixed branch starts no push" 0 "$(wc -l < "$GH_LOG" | tr -d ' ')"
+
+# 13. merge-pending entry pruned when the branch is gone
+reset_gh; mkvault n "$AM"; V="$TMPROOT/n"; write "$V" projects/proj/status.md one
+MERGE_MODE=never bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "pending: entry recorded" "$BR" "$(cat "$V/.git/lore-merge-pending" 2>/dev/null)"
+git -C "$V" worktree remove --force "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)" >/dev/null 2>&1; git -C "$V" branch -D "$BR" >/dev/null 2>&1
+unset MERGE_MODE; bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "pending: pruned when branch gone" no "$([ -s "$V/.git/lore-merge-pending" ] && echo yes || echo no)"
 
 echo "passed: $PASS failed: $FAIL"; [ "$FAIL" = 0 ]

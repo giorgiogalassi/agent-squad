@@ -84,6 +84,14 @@ next push retries; the push is not marked failed. Mixed or structure-only
 branches, a vault without `vault_auto_merge`, and a machine without gh stay as
 before: pushed, PR opened, never merged.
 
+**State commits push and merge right away.** A `lore commit` that leaves the
+project's session branch state-only starts a detached `lore push --no-drop`
+after the commit lock is released (the commit never waits on it), so main gets
+the state within seconds. That push never drops the worktree; only the
+SessionEnd/SessionStart push drops landed ones. One push runs per vault
+(`<git-common-dir>/lore-push.lock`): a second exits 0 with `OUTCOME=unchanged`
+and writes no `lore-push-status`.
+
 Exit codes and `TRACKED_FILES` handling: see `lore start` step 2.
 
 **Paths.** `<STATE_DIR>/` below always means

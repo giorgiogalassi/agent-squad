@@ -5,7 +5,7 @@
 #   lore root [--vault <dir>] [--project <name>|--vault-level] [--read]
 #   lore event --project <p> --source <s> --kind log|checkpoint|progress|note --line <text> [--key <k>] [--vault <dir>]
 #   lore fold [--project <p>] [--vault <dir>]
-#   lore push [--vault <dir>]
+#   lore push [--vault <dir>] [--no-drop]
 #   lore project [--root <dir>]
 #   lore map [--root <dir>] [--name <n>] [--local] [--create-vault] [--adopt]
 #   lore version
@@ -496,6 +496,8 @@ push_status() {  # push_status <gitdir> <OUTCOME> [reason]
     && mv "$1/lore-push-status.$$" "$1/lore-push-status"
 }
 
+push_unlock() { LOCK="$PUSH_LOCK"; MY_OWNER="$PUSH_OWNER"; lock_release; }
+
 cmd_push() {
   local vault="" gitdir rc=0 errf outcome reason nodrop=""
   while [ $# -gt 0 ]; do
@@ -508,6 +510,16 @@ cmd_push() {
   if [ -z "$vault" ]; then lore_resolve || exit 20; vault="$VAULT_PATH"; fi
   gitdir="$(lore_git_common_dir "$vault")" || gitdir=""
   [ -n "$gitdir" ] || lore_fail 20 "$vault is not a git repository"
+  # One push per vault at a time (#679): a second one skips at once, writes no status.
+  LOCK="$gitdir/lore-push.lock"
+  if ! lock_acquire "$LOCK" 0; then
+    echo "lore: push already running; skipped" >&2
+    lore_emit OUTCOME unchanged; lore_emit CHANGED no
+    return 0
+  fi
+  # lore_vault_drop reuses the LOCK/MY_OWNER globals for lore.lock: keep ours apart.
+  PUSH_LOCK="$LOCK"; PUSH_OWNER="$MY_OWNER"
+  trap push_unlock EXIT
   errf="$gitdir/lore-push.err.$$"
   lore_vault_finish "$vault" $nodrop 2> "$errf" || rc=$?
   cat "$errf" >&2

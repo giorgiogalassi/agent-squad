@@ -144,7 +144,30 @@ cmd_commit() {
     [ "$?" = 10 ] && lore_fail 10 "vault checkout is not on its default branch ($(lore_vault_mode_word "$vault")); nothing committed (see stderr above)"
     lore_fail 20 "vault commit failed; change left uncommitted"
   }
+  # Release the commit lock first: the push never runs under it (#679).
+  lock_release; trap - EXIT
+  [ "$COMMIT_OUTCOME" = applied ] && post_commit_push "$vault" "$proj"
   lore_emit OUTCOME "$COMMIT_OUTCOME"; lore_emit CHANGED "$([ "$COMMIT_OUTCOME" = applied ] && echo yes || echo no)"
+}
+
+# post_commit_push <vault> <project> (#679): after a commit that leaves the project's session
+# branch state-only (vault_auto_merge allowlist), start a detached `lore push --no-drop` so main
+# gets the state within seconds. Never waits on the network; --no-drop keeps the worktree a
+# writer may still hold (SessionEnd/SessionStart pushes drop landed ones). No-op for direct-mode
+# or local-only vaults, a vault without origin, and branches that are not state-only.
+post_commit_push() {
+  local v="$1" proj="$2" wt b
+  [ -n "${LORE_NO_POST_PUSH:-}" ] && return 0  # test hook: keeps fixtures free of background pushes
+  lore_vault_pr_mode_any "$v" || return 0
+  git -C "$v" remote get-url origin >/dev/null 2>&1 || return 0
+  lore_local_only "$v" "$proj" && return 0
+  while IFS= read -r wt; do
+    [ -n "$wt" ] || continue
+    b="$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null)"
+    case "$b" in lore/*) ;; *) continue ;; esac
+    if lore_vault_state_only "$v" "$b"; then lore_vault_push_detached "$v" --no-drop; return 0; fi
+  done < <(lore_vault_wt_existing "$v" "$proj" 2>/dev/null)
+  return 0
 }
 
 # root_repo_sq <vault> <project>: the repo SQUAD_DIR of a `context: repo` project
