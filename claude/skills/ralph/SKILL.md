@@ -621,8 +621,13 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
      - `risk` notes: one issue each, through `create-ticket` (as Chisel
        does). Write the body (link to the PR, quote of the note) to
        `<STATE_DIR>/drafts/ralph-<ID>/N<n>.md` (`mkdir -p`) and build
-       `N<n>.json` with Chisel's draft `jq`, `draft_key` `N<n>`, `labels`
-       `["bug"]`, no parent, then:
+       `N<n>.json` with the `jq` under "Drafts" in
+       `claude/modules/readiness/skills/chisel/SKILL.md` (schema
+       `claude/core/schemas/draft.schema.json`): `--rawfile body` the `N<n>.md`,
+       `dk` `N<n>`, `title` from the note, `parent` empty, `blocked_by` `[]`,
+       `review` `none`, `project` empty; then set `meta.labels` to
+       `["bug"]` (the jq writes `labels:[]`; `create-ticket` reads
+       `.meta.labels`), then:
        ```bash
        bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/ralph-<ID>/N<n>.json --batch-dir <STATE_DIR>/drafts/ralph-<ID>
        ```
