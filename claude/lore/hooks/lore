@@ -51,9 +51,11 @@
 # `commit` is the single committer: the only code that calls lore_vault_commit
 # (PR mode, session worktree, union merge stay in lore-common.sh; there is no
 # second commit path). It runs synchronously under one vault lock, the
-# directory <git-dir>/lore.lock/ holding `owner` (PID=, AT=<epoch>). The lock is
-# acquired with mkdir; it is stale when its pid is gone or it is older than
-# 10 minutes, and the next caller breaks it with a stderr notice.
+# file <git-dir>/lore.lock holding PID= and AT=<epoch> (an older plugin version
+# used a directory with an `owner` file; that still counts as a lock). The lock
+# is created exclusively with noclobber (O_EXCL, #719); it is stale when its
+# pid is gone or it is older than 10 minutes, and the next caller breaks it
+# with a stderr notice.
 # Stdout: OUTCOME=applied|unchanged, CHANGED=yes|no.
 # Exit: 0 ok, 2 usage, 20 vault not a git repo / lock wait timed out / commit failed.
 #

@@ -19,7 +19,7 @@ CORE_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$CORE_HOOK_DIR/lore-common.sh"
 
 LOCK_MAX_AGE=600
-LOCK_GRACE=10   # seconds an ownerless lock directory is left alone
+LOCK_GRACE=10   # seconds an empty (or ownerless legacy directory) lock is left alone
 MY_OWNER=""
 LOCK=""  # global: the EXIT trap runs after cmd_commit returns
 
@@ -27,23 +27,35 @@ lock_owner_field() {  # lock_owner_field <file> <KEY>
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
 }
 
-# lock_owner_text <lockdir>: the owner file verbatim on one line ("" when absent).
+# lock_owner_file <lock>: where the owner record lives. The lock is a regular
+# file holding PID=/AT= itself (taken with an O_EXCL create, #719); a lock
+# directory left by an older plugin version keeps its record in <lock>/owner.
+lock_owner_file() {
+  if [ -d "$1" ]; then printf '%s' "$1/owner"; else printf '%s' "$1"; fi
+}
+
+# lock_owner_text <lock>: the owner record verbatim on one line ("" when absent).
 lock_owner_text() {
-  tr '\n' ' ' < "$1/owner" 2>/dev/null
+  tr '\n' ' ' < "$(lock_owner_file "$1")" 2>/dev/null
 }
 
-# lock_mtime <path>: modification time in epoch seconds (BSD or GNU stat).
+# lock_mtime <path>: modification time in epoch seconds (BSD or GNU stat). GNU
+# first: GNU `stat -f` is filesystem status and exits 0 with non-numeric text, so
+# trying the BSD form first never reaches the fallback on Linux. BSD `stat -c`
+# fails (no such option), which falls through to `-f %m`.
 lock_mtime() {
-  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null
 }
 
-# lock_is_stale <lockdir>: 0 when the owner is gone, malformed or too old. A lock
-# without an owner file is a holder between mkdir and writing `owner`: stale only
-# once the directory itself is older than the grace period.
+# lock_is_stale <lock>: 0 when the owner is gone, malformed or too old. An empty
+# lock file (a holder between its exclusive create and its write) or a legacy
+# directory without an owner file is stale only once it is older than the grace
+# period.
 lock_is_stale() {
-  local f="$1/owner" pid at now m
+  local f pid at now m
+  f="$(lock_owner_file "$1")"
   now="$(date +%s)"
-  if [ ! -f "$f" ]; then
+  if [ ! -s "$f" ]; then
     m="$(lock_mtime "$1")"
     case "$m" in ''|*[!0-9]*) return 1 ;; esac
     [ $((now - m)) -gt "$LOCK_GRACE" ] && return 0
@@ -57,21 +69,22 @@ lock_is_stale() {
   return 1
 }
 
-# lock_acquire <lockdir> <wait-seconds>: 0 held, 1 timed out.
+# lock_acquire <lock> <wait-seconds>: 0 held, 1 timed out. The lock is taken by
+# creating the file with noclobber (O_EXCL): exclusive in the kernel, unlike
+# mkdir under uutils coreutils, where two racing mkdir calls can both succeed
+# (#719). An existing legacy lock directory makes the create fail as well.
 lock_acquire() {
   local lock="$1" wait="$2" waited=0 gone seen
   while :; do
-    if mkdir "$lock" 2>/dev/null; then
-      # owner appears whole (rename), never as an empty file a waiter could misread.
-      printf 'PID=%s\nAT=%s\n' "$$" "$(date +%s)" > "$lock/owner.$$" && mv "$lock/owner.$$" "$lock/owner"
+    if ( set -C; printf 'PID=%s\nAT=%s\n' "$$" "$(date +%s)" > "$lock" ) 2>/dev/null; then
       MY_OWNER="$(lock_owner_text "$lock")"
       return 0
     fi
     if lock_is_stale "$lock"; then
       seen="$(lock_owner_text "$lock")"
       [ -n "${LORE_TEST_BREAK_DELAY:-}" ] && sleep "$LORE_TEST_BREAK_DELAY"
-      # rename is atomic: of several breakers only one moves the directory. What
-      # it moved must still be the owner it judged stale; else it took a lock
+      # rename is atomic: of several breakers only one moves the lock. What it
+      # moved must still be the owner it judged stale; else it took a lock
       # acquired in between, which goes back untouched.
       gone="$lock.stale.$$"
       if mv "$lock" "$gone" 2>/dev/null; then
@@ -94,7 +107,7 @@ lock_acquire() {
 lock_release() {
   [ -n "$LOCK" ] && [ -n "$MY_OWNER" ] || return 0
   if [ -n "${LORE_TEST_RELEASE_SWAP:-}" ]; then
-    printf 'PID=424242\nAT=%s\n' "$(date +%s)" > "$LOCK/owner"
+    printf 'PID=424242\nAT=%s\n' "$(date +%s)" > "$(lock_owner_file "$LOCK")"
   fi
   [ "$(lock_owner_text "$LOCK")" = "$MY_OWNER" ] && rm -rf "$LOCK"
   return 0

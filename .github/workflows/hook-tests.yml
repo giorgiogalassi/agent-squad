@@ -111,6 +111,33 @@ on:
       - "scripts/test-prompt-audit-budget.sh"
       - "claude/modules/prompt-audit/**"
       - "claude/core/prompt-budget.json"
+      - "scripts/test-adr-stub.sh"
+      - "scripts/test-core-standalone.sh"
+      - "scripts/test-create-ticket.sh"
+      - "scripts/test-forge-premises.sh"
+      - "scripts/test-lore-checkpoint-worktree.sh"
+      - "scripts/test-lore-client.sh"
+      - "scripts/test-lore-commit.sh"
+      - "scripts/test-lore-fold.sh"
+      - "scripts/test-lore-local-excludes.sh"
+      - "scripts/test-lore-mapverb.sh"
+      - "scripts/test-lore-push.sh"
+      - "scripts/test-lore-redact.sh"
+      - "scripts/test-lore-root.sh"
+      - "scripts/test-lore-status-seed.sh"
+      - "scripts/test-public-name.sh"
+      - "scripts/test-reader-agent.sh"
+      - "scripts/test-repo-mode.sh"
+      - "scripts/test-reven-finding-ids.sh"
+      - "scripts/test-squad-fix-parse.sh"
+      - "scripts/test-squad-incident-capture.sh"
+      - "scripts/test-squad-validate.sh"
+      - "scripts/test-state-dir.sh"
+      - "scripts/test-ste-sh.sh"
+      - "scripts/test-vault-auto-merge.sh"
+      - "scripts/test-vault-closed-pr.sh"
+      - "scripts/test-vault-ff.sh"
+      - "scripts/test-worktree-divergence.sh"
       - ".github/workflows/hook-tests.yml"
 
 permissions:
@@ -316,3 +343,111 @@ jobs:
       - name: Run scripts/test-prompt-audit-budget.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-budget.sh; else bash scripts/test-prompt-audit-budget.sh; fi
+
+      - name: Run scripts/test-adr-stub.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-adr-stub.sh; else bash scripts/test-adr-stub.sh; fi
+
+      - name: Run scripts/test-core-standalone.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-core-standalone.sh; else bash scripts/test-core-standalone.sh; fi
+
+      - name: Run scripts/test-create-ticket.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-create-ticket.sh; else bash scripts/test-create-ticket.sh; fi
+
+      - name: Run scripts/test-forge-premises.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-forge-premises.sh; else bash scripts/test-forge-premises.sh; fi
+
+      - name: Run scripts/test-lore-checkpoint-worktree.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-checkpoint-worktree.sh; else bash scripts/test-lore-checkpoint-worktree.sh; fi
+
+      - name: Run scripts/test-lore-client.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-client.sh; else bash scripts/test-lore-client.sh; fi
+
+      - name: Run scripts/test-lore-commit.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-commit.sh; else bash scripts/test-lore-commit.sh; fi
+
+      - name: Run scripts/test-lore-fold.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-fold.sh; else bash scripts/test-lore-fold.sh; fi
+
+      - name: Run scripts/test-lore-local-excludes.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-local-excludes.sh; else bash scripts/test-lore-local-excludes.sh; fi
+
+      - name: Run scripts/test-lore-mapverb.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-mapverb.sh; else bash scripts/test-lore-mapverb.sh; fi
+
+      - name: Run scripts/test-lore-push.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-push.sh; else bash scripts/test-lore-push.sh; fi
+
+      - name: Run scripts/test-lore-redact.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-redact.sh; else bash scripts/test-lore-redact.sh; fi
+
+      - name: Run scripts/test-lore-root.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-root.sh; else bash scripts/test-lore-root.sh; fi
+
+      - name: Run scripts/test-lore-status-seed.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-lore-status-seed.sh; else bash scripts/test-lore-status-seed.sh; fi
+
+      - name: Run scripts/test-public-name.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-public-name.sh; else bash scripts/test-public-name.sh; fi
+
+      - name: Run scripts/test-reader-agent.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-reader-agent.sh; else bash scripts/test-reader-agent.sh; fi
+
+      - name: Run scripts/test-repo-mode.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-repo-mode.sh; else bash scripts/test-repo-mode.sh; fi
+
+      - name: Run scripts/test-reven-finding-ids.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-reven-finding-ids.sh; else bash scripts/test-reven-finding-ids.sh; fi
+
+      - name: Run scripts/test-squad-fix-parse.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-fix-parse.sh; else bash scripts/test-squad-fix-parse.sh; fi
+
+      - name: Run scripts/test-squad-incident-capture.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-incident-capture.sh; else bash scripts/test-squad-incident-capture.sh; fi
+
+      - name: Run scripts/test-squad-validate.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-validate.sh; else bash scripts/test-squad-validate.sh; fi
+
+      - name: Run scripts/test-state-dir.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-state-dir.sh; else bash scripts/test-state-dir.sh; fi
+
+      - name: Run scripts/test-ste-sh.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-ste-sh.sh; else bash scripts/test-ste-sh.sh; fi
+
+      - name: Run scripts/test-vault-auto-merge.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-vault-auto-merge.sh; else bash scripts/test-vault-auto-merge.sh; fi
+
+      - name: Run scripts/test-vault-closed-pr.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-vault-closed-pr.sh; else bash scripts/test-vault-closed-pr.sh; fi
+
+      - name: Run scripts/test-vault-ff.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-vault-ff.sh; else bash scripts/test-vault-ff.sh; fi
+
+      - name: Run scripts/test-worktree-divergence.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-worktree-divergence.sh; else bash scripts/test-worktree-divergence.sh; fi

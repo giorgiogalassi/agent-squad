@@ -136,7 +136,68 @@ check "linked worktree leaves no lock in its own git dir" 0 "$(ls "$V/.git/workt
 V="$TMP/v9"; mkvault "$V"
 echo x > "$V/projects/p/a.md"
 LORE_TEST_RELEASE_SWAP=1 bash "$LORE" commit --vault "$V" --project p --message "[lore] rel" --paths projects/p/a.md >/dev/null 2>&1
-check "release keeps a newer holder's lock" "PID=424242" "$(sed -n 1p "$V/.git/lore.lock/owner" 2>/dev/null)"
+check "release keeps a newer holder's lock" "PID=424242" "$(sed -n 1p "$V/.git/lore.lock" 2>/dev/null)"
+
+# lock is a file taken with O_EXCL (#719); legacy directory locks are still honoured
+# lock file: dead pid is broken
+V="$TMP/v10"; mkvault "$V"
+echo x > "$V/projects/p/a.md"
+printf 'PID=999999\nAT=%s\n' "$(date +%s)" > "$V/.git/lore.lock"
+bash "$LORE" commit --vault "$V" --project p --message "[lore] file stale" --paths projects/p/a.md >/dev/null 2>"$TMP/err"; rc=$?
+check "old lock file (dead pid): exit 0" 0 "$rc"
+has "old lock file: stderr notice" "stale" "$(cat "$TMP/err")"
+check "old lock file: committed" "[lore] file stale" "$(git -C "$V" log -1 --format=%s)"
+check "old lock file: lock released" no "$([ -e "$V/.git/lore.lock" ] && echo yes || echo no)"
+
+# lock file: live holder blocks, file kept
+V="$TMP/v11"; mkvault "$V"
+echo x > "$V/projects/p/a.md"
+sleep 30 & HOLDER4=$!
+printf 'PID=%s\nAT=%s\n' "$HOLDER4" "$(date +%s)" > "$V/.git/lore.lock"
+LORE_LOCK_WAIT=2 bash "$LORE" commit --vault "$V" --project p --message "[lore] busy" --paths projects/p/a.md >/dev/null 2>&1; rc=$?
+check "live lock file: exit 20" 20 "$rc"
+check "live lock file: kept as a file" yes "$([ -f "$V/.git/lore.lock" ] && echo yes || echo no)"
+kill "$HOLDER4" 2>/dev/null
+
+# lock file: empty (holder between create and write) is kept while fresh, broken once old
+V="$TMP/v12"; mkvault "$V"
+echo x > "$V/projects/p/a.md"
+: > "$V/.git/lore.lock"
+LORE_LOCK_WAIT=2 bash "$LORE" commit --vault "$V" --project p --message "[lore] fresh empty" --paths projects/p/a.md >/dev/null 2>&1; rc=$?
+check "fresh empty lock file: exit 20" 20 "$rc"
+touch -t 202001010000 "$V/.git/lore.lock"
+bash "$LORE" commit --vault "$V" --project p --message "[lore] old empty" --paths projects/p/a.md >/dev/null 2>&1; rc=$?
+check "old empty lock file: broken, exit 0" 0 "$rc"
+check "old empty lock file: committed" "[lore] old empty" "$(git -C "$V" log -1 --format=%s)"
+
+# legacy lock directory: stale owner is broken
+V="$TMP/v13"; mkvault "$V"
+echo x > "$V/projects/p/a.md"
+mkdir "$V/.git/lore.lock"
+printf 'PID=999999\nAT=%s\n' "$(date +%s)" > "$V/.git/lore.lock/owner"
+bash "$LORE" commit --vault "$V" --project p --message "[lore] legacy stale" --paths projects/p/a.md >/dev/null 2>"$TMP/err"; rc=$?
+check "legacy lock dir (dead pid): exit 0" 0 "$rc"
+has "legacy lock dir: stderr notice" "stale" "$(cat "$TMP/err")"
+check "legacy lock dir: committed" "[lore] legacy stale" "$(git -C "$V" log -1 --format=%s)"
+check "legacy lock dir: lock released" no "$([ -e "$V/.git/lore.lock" ] && echo yes || echo no)"
+
+# legacy lock directory: old ownerless is broken
+V="$TMP/v14"; mkvault "$V"
+echo x > "$V/projects/p/a.md"
+mkdir "$V/.git/lore.lock"; touch -t 202001010000 "$V/.git/lore.lock"
+bash "$LORE" commit --vault "$V" --project p --message "[lore] legacy ownerless" --paths projects/p/a.md >/dev/null 2>&1; rc=$?
+check "legacy old ownerless lock dir: broken, exit 0" 0 "$rc"
+check "legacy old ownerless lock dir: committed" "[lore] legacy ownerless" "$(git -C "$V" log -1 --format=%s)"
+
+# many concurrent commits: the exclusive lock admits one at a time
+V="$TMP/v15"; mkvault "$V"
+for i in 1 2 3 4 5 6; do echo "$i" > "$V/projects/p/f$i.md"; done
+for i in 1 2 3 4 5 6; do
+  bash "$LORE" commit --vault "$V" --project p --message "[lore] N$i" --paths "projects/p/f$i.md" >/dev/null 2>"$TMP/n$i" &
+done
+wait
+check "six concurrent commits all landed" 7 "$(git -C "$V" rev-list --count HEAD)"
+check "six concurrent commits: clean tree" "" "$(git -C "$V" status --porcelain)"
 
 # writers commit through lore: no direct commit in the scripts
 for s in lore-decide lore-map vault-check batch-audit lore-journal-pointer vault-pr; do
