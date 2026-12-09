@@ -64,13 +64,13 @@
 [ -n "${SQUAD_LORE_HOOK:-}" ] && exit 0
 
 LOG=""
-# A bail is a refusal or an error exit: nothing was written to status.md, so the EXIT trap
-# must not refresh INDEX.md (that would commit, and open a vault branch, for a no-op) (#712).
+# A refused --result wrote nothing to status.md, so the EXIT trap must not refresh INDEX.md
+# (that would commit, and open a vault branch, for a no-op) (#712). Other bails (rebuild
+# "status unchanged", SessionEnd) still sync: the index row can be behind with status unchanged.
 NO_INDEX_SYNC=""
 bail() {
-  NO_INDEX_SYNC=1
   # --result (#700) is a verb with an exit code: a refusal is exit 10 on stderr, never a silent 0.
-  if [ "${MODE:-}" = result ]; then echo "lore-checkpoint: $1" >&2; exit 10; fi
+  if [ "${MODE:-}" = result ]; then NO_INDEX_SYNC=1; echo "lore-checkpoint: $1" >&2; exit 10; fi
   echo "lore-checkpoint: $1"
   [ -n "$LOG" ] && printf '[%s] %s\n' "$(date "+%Y-%m-%d %H:%M")" "$1" > "$LOG" 2>/dev/null
   exit 0
