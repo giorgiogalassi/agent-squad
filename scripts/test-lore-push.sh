@@ -52,6 +52,8 @@ write() {  # write <vault> <file-content-tag>: a committed change through lore c
   echo "$2" >> "$1/projects/proj/decisions.md"
   bash "$LORE" commit --vault "$1" --project proj --message "[lore] $2" --paths projects/proj/decisions.md >/dev/null 2>&1
 }
+# wait_until <condition>: poll (0.1 s steps, 15 s cap) on observable state instead of sleeping a fixed time.
+wait_until() { local _i=0; while [ "$_i" -lt 150 ]; do eval "$1" && return 0; sleep 0.1; _i=$((_i+1)); done; return 1; }
 remote_has() { git -C "$1" ls-remote "$TMPROOT/$2-origin.git" "refs/heads/$3" 2>/dev/null | wc -l | tr -d ' '; }
 BR="lore/proj-$(date +%Y-%m-%d)"
 
@@ -76,32 +78,33 @@ st="$(cat "$V/.git/lore-push-status")"
 has "rejected: status failed" "OUTCOME=failed" "$st"; has "rejected: REASON" "REASON=" "$st"
 o="$(cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 has "orient names the failed push" "vault push failed" "$o"
-sleep 1; rm -f "$TMPROOT/b-origin.git/hooks/pre-receive"
+rm -f "$TMPROOT/b-origin.git/hooks/pre-receive"
 
 # 3. SessionEnd returns fast while a slow push completes afterwards
 mkvault c '"vault_main":"pr"'; V="$TMPROOT/c"; P="$TMPROOT/c-proj"
-printf '#!/bin/sh\nsleep 6\nexit 0\n' > "$TMPROOT/c-origin.git/hooks/pre-receive"; chmod +x "$TMPROOT/c-origin.git/hooks/pre-receive"
 printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2999-01-01 00:00 by x\n\n## Goal\n\n## Last checkpoint\n\n## Context refs\n' > "$V/projects/proj/status.md"
 git -C "$V" add -A; git -C "$V" commit -qm status; git -C "$V" push -q origin main 2>/dev/null
+# the hook holds the push until the test releases it (polls; gives up after ~30 s)
+printf '#!/bin/sh\ni=0\nwhile [ ! -e "%s" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i+1)); done\nexit 0\n' "$TMPROOT/c.release" > "$TMPROOT/c-origin.git/hooks/pre-receive"; chmod +x "$TMPROOT/c-origin.git/hooks/pre-receive"
 write "$V" one
 t0="$(date +%s)"
 printf '{"cwd":"%s"}' "$P" | SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1
 t1="$(date +%s)"
 [ $((t1 - t0)) -lt 3 ] && ok "SessionEnd returned in under 3 s ($((t1 - t0)) s)" || bad "SessionEnd took $((t1 - t0)) s"
 check "slow push not done at return" 0 "$(remote_has "$V" c "$BR")"
-i=0; while [ "$i" -lt 30 ] && [ "$(remote_has "$V" c "$BR")" = 0 ]; do sleep 1; i=$((i+1)); done
+touch "$TMPROOT/c.release"
+wait_until '[ "$(remote_has "$V" c "$BR")" != 0 ] && [ ! -e "$V/.git/lore-push.lock" ]'
 check "slow push completed afterwards" 1 "$(remote_has "$V" c "$BR")"
-sleep 1
 
 # 4. push killed right after start: SessionStart retries, remote has the branch once
 mkvault d '"vault_main":"pr"'; V="$TMPROOT/d"; P="$TMPROOT/d-proj"
 write "$V" one
 check "ahead branch before retry: not on remote" 0 "$(remote_has "$V" d "$BR")"
 ( cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 )
-i=0; while [ "$i" -lt 15 ] && [ "$(remote_has "$V" d "$BR")" = 0 ]; do sleep 1; i=$((i+1)); done
+wait_until '[ "$(remote_has "$V" d "$BR")" != 0 ] && [ ! -e "$V/.git/lore-push.lock" ]'
 check "SessionStart retried: branch on remote once" 1 "$(remote_has "$V" d "$BR")"
-sleep 1
-( cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 2
+( . "$HOOKS/../lore/hooks/lore-common.sh"; lore_vault_push_pending "$V" ); check "caught up: nothing pending" 1 "$?"
+( cd "$P" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 )
 check "caught up: still once" 1 "$(remote_has "$V" d "$BR")"
 
 # 5. vault_main local-only: local commit on the default branch, unchanged, gh never called
@@ -147,22 +150,26 @@ git -C "$V" worktree add -q -b "$BR" "$V/.claude/worktrees/lore-proj" main 2>/de
 echo y > "$V/.claude/worktrees/lore-proj/y"; git -C "$V/.claude/worktrees/lore-proj" add y; git -C "$V/.claude/worktrees/lore-proj" commit -qm y
 : > "$STUB_LOG"
 for _r in "$UNM" "$NOGIT"; do
-  printf '{"cwd":"%s"}' "$_r" | SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1; sleep 1
+  printf '{"cwd":"%s"}' "$_r" | SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1
+  wait_until 'grep -q "push --vault" "$STUB_LOG"'
   has "no project ($(basename "$_r")): SessionEnd pushes the vault" "push --vault $V" "$(cat "$STUB_LOG")"
   : > "$STUB_LOG"
-  ( cd "$_r" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
+  ( cd "$_r" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 )
+  wait_until 'grep -q "push --vault" "$STUB_LOG"'
   has "no project ($(basename "$_r")): SessionStart retries the push" "push --vault $V" "$(cat "$STUB_LOG")"
   : > "$STUB_LOG"
 done
 printf 'OUTCOME=failed\nREASON=rejected\n' > "$V/.git/lore-push-status"
-o="$(cd "$UNM" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"; sleep 1
+o="$(cd "$UNM" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
+wait_until 'grep -q "push --vault" "$STUB_LOG"'
 has "no project: orient prints the failed push" "Last vault push failed: rejected" "$o"
 has "no project: failed-push retry recorded" "push --vault $V" "$(cat "$STUB_LOG")"
 check "no project: no session worktree created" 1 "$(ls -d "$V"/.claude/worktrees/* | wc -l | tr -d ' ')"
 # no pending branch: no push call, nothing injected
 mkvault i '"vault_main":"pr"'; V="$TMPROOT/i"; : > "$STUB_LOG"
 printf '{"cwd":"%s"}' "$UNM" | SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1
-o="$(cd "$NOGIT" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"; sleep 1
+o="$(cd "$NOGIT" && SECOND_BRAIN_PATH="$V" bash "$SHOOKS/../lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
+( . "$HOOKS/../lore/hooks/lore-common.sh"; lore_vault_push_pending "$V" ); check "no pending: push_pending is false" 1 "$?"
 check "no pending: stub never called" 0 "$(wc -l < "$STUB_LOG" | tr -d ' ')"
 check "no pending: orient prints nothing" "{}" "$o"
 
@@ -183,10 +190,10 @@ git -C "$V" checkout -q -- .
 # SessionStart in an unmapped root, then a mapped project with an empty inbox
 UN2="$TMPROOT/unmapped2"; mkdir -p "$UN2"; git init -q -b main "$UN2"; echo x > "$UN2/f"; git -C "$UN2" add -A; git -C "$UN2" commit -qm init
 mkdir -p "$V/projects/proj/.lore/inbox"
-( cd "$UN2" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
+( cd "$UN2" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 )
 check "unmapped SessionStart: one worktree" 1 "$(wtn "$V")"; check "unmapped SessionStart: no lore branch" 0 "$(lbr "$V")"
 SECOND_BRAIN_PATH="$V" bash "$LORE" fold >/dev/null 2>&1; check "fold (all projects), empty inbox: no worktree" 1 "$(wtn "$V")"
-( cd "$TMPROOT/j-proj" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 ); sleep 1
+( cd "$TMPROOT/j-proj" && SECOND_BRAIN_PATH="$V" bash "$HOOKS/../lore/hooks/lore-orient.sh" </dev/null >/dev/null 2>&1 )
 check "mapped SessionStart, nothing pending: one worktree" 1 "$(wtn "$V")"; check "mapped SessionStart: no lore branch" 0 "$(lbr "$V")"
 # with an event waiting the fold does create the project's session worktree
 SECOND_BRAIN_PATH="$V" bash "$LORE" event --project proj --source t --kind log --line hi >/dev/null 2>&1
@@ -208,5 +215,112 @@ check "dropped name skipped (-2)" "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-
 printf '%s\n%s\n' "$BR" "$BR-2" > "$CD/lore-used-branches"
 git -C "$V" worktree remove --force "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)-2"; git -C "$V" branch -D "$BR-2" >/dev/null 2>&1
 check "ledger -1,-2: creates -3" "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)-3" "$(lore_vault_wt "$V" proj)"
+
+# --- #708: pending prune, push races, no-push modes, unreachable origin, drop refusal ---
+# Gate-aware gh shim: GH_MERGE=never refuses `pr merge`; a merge removes the "open" marker.
+cat > "$TMPROOT/bin/gh" <<'EOP'
+#!/usr/bin/env bash
+echo "gh $*" >> "$GH_LOG"
+case "$1 $2" in
+  "pr list") [ -f "$GH_LOG.open" ] && printf '7' ;;
+  "pr create") touch "$GH_LOG.open"; echo "https://example.invalid/pull/7" ;;
+  "pr merge") [ "${GH_MERGE:-ok}" = never ] && { echo "not mergeable" >&2; exit 1; }; rm -f "$GH_LOG.open" ;;
+  *) exit 1 ;;
+esac
+EOP
+reset_gh() { : > "$GH_LOG"; rm -f "$GH_LOG.open"; }
+AM='"vault_main":"pr","vault_auto_merge":["projects/*/status.md"]'
+swrite() {  # swrite <vault> <tag>: a state-only (status.md) commit; no detached push
+  echo "$2" >> "$1/projects/proj/status.md"
+  LORE_NO_POST_PUSH=1 bash "$LORE" commit --vault "$1" --project proj --message "[lore] $2" --paths projects/proj/status.md >/dev/null 2>&1
+}
+export SQUAD_FETCH_TIMEOUT=2
+WT0="/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)"
+pend() { [ -s "$1/.git/lore-merge-pending" ] && echo yes || echo no; }
+
+# 10. lore-merge-pending is pruned once the branch merges, and once it is dropped
+reset_gh; mkvault m1 "$AM"; V="$TMPROOT/m1"; echo '# s' > "$V/projects/proj/status.md"; git -C "$V" add -A; git -C "$V" commit -qm st; git -C "$V" push -q origin main 2>/dev/null
+swrite "$V" one
+GH_MERGE=never bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "pending: recorded when the merge is refused" "$BR" "$(cat "$V/.git/lore-merge-pending" 2>/dev/null)"
+bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "pending: cleared once the branch merged" no "$(pend "$V")"
+check "pending: merged branch dropped" no "$([ -d "$V$WT0" ] && echo yes || echo no)"
+reset_gh; mkvault m2 "$AM"; V="$TMPROOT/m2"; echo '# s' > "$V/projects/proj/status.md"; git -C "$V" add -A; git -C "$V" commit -qm st; git -C "$V" push -q origin main 2>/dev/null
+swrite "$V" one
+GH_MERGE=never bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "pending (2): recorded" "$BR" "$(cat "$V/.git/lore-merge-pending" 2>/dev/null)"
+git -C "$V" worktree remove --force "$V$WT0"; git -C "$V" branch -D "$BR" >/dev/null 2>&1
+GH_MERGE=never bash "$LORE" push --vault "$V" >/dev/null 2>&1
+check "pending: cleared once the branch is dropped" no "$(pend "$V")"
+
+# 11. two pushes racing: the second skips at once while the first holds the push lock
+mkvault r1 "$AM"; V="$TMPROOT/r1"; reset_gh
+printf '#!/bin/sh\ni=0\nwhile [ ! -e "%s" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i+1)); done\nexit 0\n' "$TMPROOT/r1.release" > "$TMPROOT/r1-origin.git/hooks/pre-receive"; chmod +x "$TMPROOT/r1-origin.git/hooks/pre-receive"
+swrite "$V" one
+bash "$LORE" push --vault "$V" >"$TMPROOT/r1.out1" 2>&1 &
+P1=$!
+wait_until '[ -e "$V/.git/lore-push.lock" ]'
+check "race: first push holds the lock" yes "$([ -e "$V/.git/lore-push.lock" ] && echo yes || echo no)"
+out="$(bash "$LORE" push --vault "$V" 2>&1)"; rc=$?
+check "race: second push exits 0" 0 "$rc"; has "race: second push unchanged" "OUTCOME=unchanged" "$out"
+has "race: second push says it skipped" "push already running; skipped" "$out"
+check "race: first push still running" yes "$(kill -0 "$P1" 2>/dev/null && echo yes || echo no)"
+touch "$TMPROOT/r1.release"; wait "$P1"; check "race: first push finishes" 0 "$?"
+has "race: first push applied" "OUTCOME=applied" "$(cat "$TMPROOT/r1.out1")"
+check "race: one PR created and merged" 1 "$(grep -c '^gh pr merge' "$GH_LOG")"; check "race: one pr create" 1 "$(grep -c '^gh pr create' "$GH_LOG")"
+check "race: lock released" no "$([ -e "$V/.git/lore-push.lock" ] && echo yes || echo no)"
+
+# 12. a writer commits while the detached post-commit push is running
+reset_gh; mkvault w1 "$AM"; V="$TMPROOT/w1"
+printf '#!/bin/sh\ni=0\nwhile [ ! -e "%s" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i+1)); done\nexit 0\n' "$TMPROOT/w1.release" > "$TMPROOT/w1-origin.git/hooks/pre-receive"; chmod +x "$TMPROOT/w1-origin.git/hooks/pre-receive"
+echo st >> "$V/projects/proj/status.md"
+bash "$LORE" commit --vault "$V" --project proj --message "[lore] first" --paths projects/proj/status.md >/dev/null 2>&1
+wait_until '[ -e "$V/.git/lore-push.lock" ]'
+check "writer during push: push lock is held" yes "$([ -e "$V/.git/lore-push.lock" ] && echo yes || echo no)"
+echo two >> "$V/projects/proj/status.md"
+out="$(bash "$LORE" commit --vault "$V" --project proj --message "[lore] second" --paths projects/proj/status.md 2>&1)"; rc=$?
+check "writer during push: commit exits 0" 0 "$rc"; has "writer during push: applied" "OUTCOME=applied" "$out"
+check "writer during push: commit on the session branch" "[lore] second" "$(git -C "$V" log -1 --format=%s "$BR")"
+check "writer during push: push still running" yes "$([ -e "$V/.git/lore-push.lock" ] && echo yes || echo no)"
+touch "$TMPROOT/w1.release"
+wait_until 'grep -q "^gh pr merge" "$GH_LOG" && [ ! -e "$V/.git/lore-push.lock" ]'
+check "writer during push: push completed (PR merged)" 1 "$(grep -c '^gh pr merge' "$GH_LOG")"
+check "writer during push: no lost commit" "[lore] second" "$(git -C "$V" log -1 --format=%s "$BR")"
+
+# 13. direct and local-only vaults never push: unchanged, no gh call, nothing on the remote
+for _m in direct local-only; do
+  reset_gh; mkvault "n$_m" "" ; V="$TMPROOT/n$_m"
+  printf '{"projects":{"%s":"proj"},"vault_main":"%s"}\n' "$TMPROOT/n$_m-proj" "$_m" > "$V/lore-config.json"; git -C "$V" commit -qam cfg
+  write "$V" one
+  out="$(bash "$LORE" push --vault "$V" 2>/dev/null)"; rc=$?
+  check "$_m: push exits 0" 0 "$rc"; has "$_m: OUTCOME=unchanged" "OUTCOME=unchanged" "$out"; has "$_m: CHANGED=no" "CHANGED=no" "$out"
+  check "$_m: no gh call" 0 "$(wc -l < "$GH_LOG" | tr -d ' ')"
+  check "$_m: nothing on the remote" 0 "$(remote_has "$V" "n$_m" "$BR")"
+  check "$_m: no lore branch" 0 "$(lbr "$V")"
+done
+
+# 14. unreachable origin: failed status, exit 20, the work stays local and pending
+reset_gh; mkvault u1 '"vault_main":"pr"'; V="$TMPROOT/u1"
+write "$V" one
+git -C "$V" remote set-url origin "$TMPROOT/does-not-exist.git"
+out="$(bash "$LORE" push --vault "$V" 2>"$TMPROOT/u1.err")"; rc=$?
+check "unreachable: exit 20" 20 "$rc"; has "unreachable: OUTCOME=failed" "OUTCOME=failed" "$out"
+has "unreachable: status failed" "OUTCOME=failed" "$(cat "$V/.git/lore-push-status")"
+has "unreachable: reason names the push" "push of $BR failed" "$(cat "$V/.git/lore-push-status")"
+check "unreachable: no PR created" 0 "$(grep -c '^gh pr create' "$GH_LOG")"
+check "unreachable: lock released" no "$([ -e "$V/.git/lore-push.lock" ] && echo yes || echo no)"
+check "unreachable: local branch kept" 1 "$(git -C "$V" branch --list "$BR" | wc -l | tr -d ' ')"
+( . "$HOOKS/../lore/hooks/lore-common.sh"; lore_vault_push_pending "$V" ); check "unreachable: push retried next start" 0 "$?"
+
+# 15. lore_vault_drop refuses a worktree with uncommitted changes: left in place, not forced
+mkvault dd '"vault_main":"pr"'; V="$TMPROOT/dd"; CD="$(lore_git_common_dir "$V")"
+W="$(lore_vault_wt "$V" proj)"; echo dirty >> "$W/f"; echo untracked > "$W/new.md"; git -C "$W" add new.md; rm -f "$CD/lore-used-branches"
+err="$(lore_vault_drop "$V" "$W" "$BR" 2>&1 >/dev/null)"; rc=$?
+check "drop dirty: returns 1" 1 "$rc"; has "drop dirty: names the worktree, left in place" "has uncommitted changes; left in place" "$err"
+check "drop dirty: worktree kept" yes "$([ -d "$W" ] && echo yes || echo no)"
+check "drop dirty: branch kept" 1 "$(git -C "$V" branch --list "$BR" | wc -l | tr -d ' ')"
+check "drop dirty: change not discarded" yes "$(grep -q dirty "$W/f" && echo yes || echo no)"
+check "drop dirty: ledger untouched" no "$([ -s "$CD/lore-used-branches" ] && echo yes || echo no)"
 
 echo "$PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]
