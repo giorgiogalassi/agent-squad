@@ -227,6 +227,17 @@ lore_vault_default_branch() {
   return 1
 }
 
+# lore_vault_auto_merge_pats <vault>: the "vault_auto_merge" patterns, one per line, read
+# from origin/<default>:lore-config.json only (see lore_vault_state_only). Empty output and
+# status 1 when there is no jq, no default branch or no list.
+lore_vault_auto_merge_pats() {
+  local v="$1" def
+  command -v jq >/dev/null 2>&1 || return 1
+  def="$(lore_vault_default_branch "$v")" || return 1
+  git -C "$v" show "origin/$def:lore-config.json" 2>/dev/null \
+    | jq -r 'if (.vault_auto_merge | type) == "array" then .vault_auto_merge[] | select(type == "string" and length > 0 and (contains("\n") | not)) else empty end' 2>/dev/null
+}
+
 # lore_vault_state_only <vault> <branch>: 0 when every path the local branch changed
 # since its merge base with origin/<default> matches the vault's auto-merge allowlist,
 # 1 otherwise (no list, no jq, no origin ref, unknown branch, nothing changed). Merges nothing.
@@ -248,8 +259,7 @@ lore_vault_state_only() {
   def="$(lore_vault_default_branch "$v")" || return 1
   git -C "$v" rev-parse -q --verify "refs/remotes/origin/$def^{commit}" >/dev/null 2>&1 || return 1
   git -C "$v" rev-parse -q --verify "refs/heads/$b^{commit}" >/dev/null 2>&1 || return 1
-  pats="$(git -C "$v" show "origin/$def:lore-config.json" 2>/dev/null \
-    | jq -r 'if (.vault_auto_merge | type) == "array" then .vault_auto_merge[] | select(type == "string" and length > 0 and (contains("\n") | not)) else empty end' 2>/dev/null)" || return 1
+  pats="$(lore_vault_auto_merge_pats "$v")" || return 1
   [ -n "$pats" ] || return 1
   mb="$(git -C "$v" merge-base "origin/$def" "refs/heads/$b" 2>/dev/null)" || return 1
   while IFS= read -r -d '' f; do
@@ -489,38 +499,150 @@ lore_vault_drop() {
 }
 
 # lore_vault_carry <vault> <old-worktree> <new-worktree>: move the uncommitted work of
-# <old-worktree> (tracked changes plus untracked files under projects/) onto
-# <new-worktree> with `git apply --3way` (#705). Nothing to move: 0. Applied: 0, the
-# old worktree's changes are discarded. Conflict: 10, both worktrees untouched, stderr
-# names both. The old worktree's branch is not touched here.
+# <old-worktree> onto <new-worktree> (#705, #713). Carried: tracked changes, plus
+# untracked files under projects/ or matching the vault_auto_merge patterns. Other
+# untracked files stay in the old worktree and are named on stderr with the command to
+# move them. The patch is first applied (`git apply --cached --3way`) to a private
+# index built from the new worktree's HEAD; the new worktree is touched only when that
+# succeeded, and only on the patch's own paths, which must be clean there. A failed
+# write rolls those paths back; nothing else of the new worktree is ever reset.
+# Nothing to move: 0. Applied: 0, the carried changes are removed from the old worktree.
+# Conflict: 10, both worktrees untouched, stderr gives the recovery steps and the
+# pair is recorded for `lore carry --abort`. The old worktree's branch is not touched.
 lore_vault_carry() {
-  local v="$1" old="$2" new="$3" td idx patch f
+  local v="$1" old="$2" new="$3" td idx idx2 patch f p pp pats tree bad=""
+  local nleft=0 left=""
   [ -n "$(git -C "$old" status --porcelain 2>/dev/null)" ] || return 0
   td="$(mktemp -d "${TMPDIR:-/tmp}/lore-carry.XXXXXX")" || return 10
-  idx="$td/index"; patch="$td/carry.patch"
+  idx="$td/index"; idx2="$td/index2"; patch="$td/carry.patch"
   # A private index: the old worktree's own index and files stay as they are.
   if ! GIT_INDEX_FILE="$idx" git -C "$old" read-tree HEAD >/dev/null 2>&1 \
      || ! GIT_INDEX_FILE="$idx" git -C "$old" add -u >/dev/null 2>&1; then
     rm -rf "$td"; echo "squad: could not read the uncommitted changes of $old; not carried to $new" >&2; return 10
   fi
+  pats="$(lore_vault_auto_merge_pats "$v" 2>/dev/null)"
+  : > "$td/untracked"
   while IFS= read -r -d '' f; do
-    GIT_INDEX_FILE="$idx" git -C "$old" add -- "$f" >/dev/null 2>&1
-  done < <(git -C "$old" ls-files -z --others --exclude-standard -- projects/ 2>/dev/null)
+    case "$f" in
+      projects/*) ;;
+      *) p=1
+         while IFS= read -r pp; do
+           [ -n "$pp" ] && _lore_glob_path "$pp" "$f" && { p=0; break; }
+         done <<EOF_PATS
+$pats
+EOF_PATS
+         if [ "$p" = 1 ]; then nleft=$((nleft+1)); left="$left$f"$'\n'; continue; fi ;;
+    esac
+    GIT_LITERAL_PATHSPECS=1 GIT_INDEX_FILE="$idx" git -C "$old" add -- "$f" >/dev/null 2>&1 \
+      && printf '%s\0' "$f" >> "$td/untracked"
+  done < <(git -C "$old" ls-files -z --others --exclude-standard 2>/dev/null)
+  if [ "$nleft" -gt 0 ]; then
+    echo "squad: $nleft untracked file(s) in $old are outside projects/ and the vault_auto_merge paths, so they are not carried; $old stays in place. Move them yourself, then remove the old worktree:" >&2
+    while IFS= read -r f; do
+      [ -n "$f" ] && echo "squad:   mkdir -p \"$new/$(dirname "$f")\" && mv \"$old/$f\" \"$new/$f\"" >&2
+    done <<EOF_LEFT
+$left
+EOF_LEFT
+    echo "squad:   git -C \"$v\" worktree remove \"$old\"" >&2
+  fi
   GIT_INDEX_FILE="$idx" git -C "$old" diff --cached --binary HEAD > "$patch" 2>/dev/null
   if [ ! -s "$patch" ]; then rm -rf "$td"; return 0; fi
-  if ! git -C "$new" apply --3way --check "$patch" >/dev/null 2>&1 \
-     || ! git -C "$new" apply --3way "$patch" >/dev/null 2>&1; then
-    # A failed 3-way apply can leave conflict markers: put back what --check passed over.
-    if [ -n "$(git -C "$new" ls-files -u 2>/dev/null)" ]; then git -C "$new" reset -q --hard HEAD >/dev/null 2>&1; fi
-    rm -rf "$td"
-    echo "squad: uncommitted changes in $old conflict with $new; neither worktree was changed. Resolve by hand: apply the diff of $old onto $new" >&2
-    return 10
+  GIT_INDEX_FILE="$idx" git -C "$old" diff --cached --no-renames --name-only -z HEAD > "$td/paths" 2>/dev/null
+  # The new worktree's own uncommitted edits to a patched path would be overwritten: a conflict.
+  while IFS= read -r -d '' p; do
+    [ -z "$(GIT_LITERAL_PATHSPECS=1 git -C "$new" status --porcelain -- "$p" 2>/dev/null)" ] || bad="$bad$p"$'\n'
+  done < "$td/paths"
+  if [ -z "$bad" ]; then
+    if GIT_INDEX_FILE="$idx2" git -C "$new" read-tree HEAD >/dev/null 2>&1 \
+       && GIT_INDEX_FILE="$idx2" git -C "$new" apply --cached --3way "$patch" >/dev/null 2>&1 \
+       && tree="$(GIT_INDEX_FILE="$idx2" git -C "$new" write-tree 2>/dev/null)" && [ -n "$tree" ]; then
+      if lore_vault_carry_write "$new" "$tree" "$td/paths"; then
+        lore_vault_carry_forget "$v" "$old"
+        git -C "$old" reset -q --hard HEAD >/dev/null 2>&1
+        while IFS= read -r -d '' f; do rm -f -- "$old/$f"; done < "$td/untracked"
+        rm -rf "$td"
+        echo "squad: carried uncommitted changes from $old to $new" >&2
+        return 0
+      fi
+      echo "squad: writing the carried changes into $new failed; its touched paths were restored, nothing else there was changed" >&2
+    else
+      while IFS= read -r p; do [ -n "$p" ] && bad="$bad$p"$'\n'; done <<EOF_U
+$(GIT_INDEX_FILE="$idx2" git -C "$new" ls-files -u 2>/dev/null | cut -f2 | sort -u)
+EOF_U
+      [ -n "$bad" ] || bad="$(tr '\0' '\n' < "$td/paths")"$'\n'
+    fi
   fi
+  # Conflict or failed write: nothing was touched in either worktree; report.
+  [ -n "$bad" ] || bad="$(tr '\0' '\n' < "$td/paths")"$'\n'
   rm -rf "$td"
-  git -C "$old" reset -q --hard HEAD >/dev/null 2>&1
-  git -C "$old" clean -fdq -- projects/ >/dev/null 2>&1
-  echo "squad: carried uncommitted changes from $old to $new" >&2
+  lore_vault_carry_record "$v" "$old" "$new"
+  lore_vault_carry_help "$v" "$old" "$new" "$bad"
+  return 10
+}
+
+# lore_vault_carry_write <new-worktree> <tree> <paths-file>: put the tree's version of each
+# NUL-listed path into the worktree (and its index); a path absent from the tree is removed.
+# A failure restores every listed path to HEAD (they were clean before) and returns 1.
+lore_vault_carry_write() {
+  local new="$1" tree="$2" pf="$3" p ok=1 n=0
+  export GIT_LITERAL_PATHSPECS=1
+  while IFS= read -r -d '' p; do
+    n=$((n+1))
+    if git -C "$new" cat-file -e "$tree:$p" 2>/dev/null; then
+      git -C "$new" checkout "$tree" -- "$p" >/dev/null 2>&1 || ok=0
+    else
+      git -C "$new" rm -q -f -- "$p" >/dev/null 2>&1 || ok=0
+    fi
+    # Test hook: fail after the first path, to exercise the rollback.
+    [ -n "${LORE_TEST_CARRY_FAIL:-}" ] && [ "$n" -ge 1 ] && ok=0
+    [ "$ok" = 1 ] || break
+  done < "$pf"
+  if [ "$ok" = 0 ]; then
+    while IFS= read -r -d '' p; do
+      git -C "$new" reset -q HEAD -- "$p" >/dev/null 2>&1
+      if git -C "$new" cat-file -e "HEAD:$p" 2>/dev/null; then
+        git -C "$new" checkout HEAD -- "$p" >/dev/null 2>&1
+      else
+        rm -f -- "$new/$p"
+      fi
+    done < "$pf"
+  fi
+  unset GIT_LITERAL_PATHSPECS
+  [ "$ok" = 1 ]
+}
+
+# lore_vault_carry_file <vault> <name>: <git-common-dir>/lore-carry-<name>; "pending" holds
+# "<old>\t<new>" lines of carries that conflicted, "keep" one old-worktree path per line
+# that `lore carry --abort` chose to stay the session worktree.
+lore_vault_carry_file() {
+  local cd; cd="$(lore_git_common_dir "$1")" || return 1
+  [ -n "$cd" ] && printf '%s/lore-carry-%s' "$cd" "$2"
+}
+
+lore_vault_carry_record() {
+  local f; f="$(lore_vault_carry_file "$1" pending)" || return 0
+  grep -qxF "$2	$3" "$f" 2>/dev/null || printf '%s\t%s\n' "$2" "$3" >> "$f" 2>/dev/null
   return 0
+}
+
+# lore_vault_carry_forget <vault> <old>: drop <old> from the pending record.
+lore_vault_carry_forget() {
+  local f; f="$(lore_vault_carry_file "$1" pending)" || return 0
+  [ -f "$f" ] || return 0
+  grep -v "^$2	" "$f" > "$f.$$" 2>/dev/null; mv "$f.$$" "$f" 2>/dev/null
+  return 0
+}
+
+# lore_vault_carry_help <vault> <old> <new> <paths>: recovery steps for a conflicting carry.
+lore_vault_carry_help() {
+  local v="$1" old="$2" new="$3" paths="$4" p
+  echo "squad: uncommitted changes in $old conflict with $new; neither worktree was changed. Conflicting paths:" >&2
+  while IFS= read -r p; do [ -n "$p" ] && echo "squad:   $p" >&2; done <<EOF_P
+$paths
+EOF_P
+  echo "squad: to recover, either" >&2
+  echo "squad:   1. merge by hand: git -C \"$old\" diff HEAD > carry.patch; git -C \"$new\" apply --3way carry.patch; fix the markers and commit in $new; then git -C \"$old\" checkout -- . and remove $old (git -C \"$v\" worktree remove \"$old\"); or" >&2
+  echo "squad:   2. keep $old as the session worktree: lore carry --abort (leaves $new as it is)" >&2
 }
 
 # lore_vault_level <vault> <main> <branch> <worktree>: when local main is strictly
@@ -563,7 +685,7 @@ SQUAD_VAULT_LEVEL="_vault"
 # worktree is created: call it at the first write, never at session start or "just
 # in case" (#444); an empty <project> returns 10 and creates nothing.
 lore_vault_wt() {
-  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt ledger skipped=""
+  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt ledger skipped="" kept="" kf
   _SQUAD_PR_CLOSED=""
   [ -n "${2:-}" ] || { echo "squad: no project for a vault session worktree; none created" >&2; return 10; }
   pub="$(lore_public_name "$v" "$2" | tr -c 'A-Za-z0-9._-' '-')"
@@ -579,6 +701,13 @@ lore_vault_wt() {
   while IFS= read -r ex; do
     [ -n "$ex" ] || continue
     b="lore/${ex##*/lore-}"
+    # Chosen by `lore carry --abort` (#713): the session worktree while it holds uncommitted
+    # work, whatever its branch or a newer worktree says. Clean again: the choice lapses.
+    kf="$(lore_vault_carry_file "$v" keep)"
+    if [ -n "$kf" ] && grep -qxF "$ex" "$kf" 2>/dev/null; then
+      if [ -n "$(git -C "$ex" status --porcelain 2>/dev/null)" ]; then kept="$ex"; open_wt="$ex"; nopen=$((nopen+1)); continue; fi
+      grep -vxF "$ex" "$kf" > "$kf.$$" 2>/dev/null; mv "$kf.$$" "$kf" 2>/dev/null
+    fi
     if git -C "$v" show-ref -q --verify "refs/heads/$b"; then
       # Pushed before: the PR may have merged meanwhile, so look at origin again.
       if git -C "$v" show-ref -q --verify "refs/remotes/origin/$b"; then
@@ -590,6 +719,7 @@ lore_vault_wt() {
     fi
     open_wt="$ex"; nopen=$((nopen+1))
   done < <(lore_vault_wt_existing "$v" "$2")
+  [ -n "$kept" ] && { open_wt="$kept"; nopen=1; }
   [ "$nopen" -gt 1 ] && echo "squad: $nopen open session branches for $2; using the newest (${open_wt##*/})" >&2
   if [ -n "$open_wt" ]; then
     wt="$open_wt"; b="lore/${wt##*/lore-}"
