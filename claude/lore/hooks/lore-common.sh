@@ -835,7 +835,7 @@ lore_vault_finish() {
   local v="$1" wt b bproj br0 base n open tip rtip rc=0 hasgh=1 url nodrop=0 merged=0 _m
   [ "${2:-}" = "--no-drop" ] && nodrop=1
   SQUAD_VAULT_PUSHED=0
-  _LORE_MERGE_T0=$SECONDS  # the merge step's clock starts before the fetch (#709)
+  local t0=$SECONDS  # the merge step's clock starts before the fetch (#709)
   lore_vault_main_local "$v" && return 0
   command -v gh >/dev/null 2>&1 || hasgh=0
   lore_vault_pr_mode_any "$v" || return 0
@@ -876,7 +876,7 @@ lore_vault_finish() {
     esac
     case "$open" in ''|*[!0-9]*) continue ;; esac
     lore_vault_state_only "$v" "$b" || continue
-    _lore_vault_automerge "$v" "$wt" "$b" "$open" "$nodrop" && { merged=1; SQUAD_VAULT_PUSHED=$((SQUAD_VAULT_PUSHED+1)); }
+    _lore_vault_automerge "$v" "$wt" "$b" "$open" "$nodrop" "$t0" && { merged=1; SQUAD_VAULT_PUSHED=$((SQUAD_VAULT_PUSHED+1)); }
   done
   # One fast-forward of the vault checkout after the merges (its own bounded fetch).
   [ "$merged" = 1 ] && lore_vault_ff "$v"
@@ -919,17 +919,17 @@ _lore_vault_pending_prune() {
   return 0
 }
 
-# _lore_vault_automerge <vault> <worktree> <branch> <pr-number> <nodrop 0|1>: squash-merge the
-# PR (never gh's --delete-branch: gh cannot delete a branch checked out in a linked worktree).
-# Any non-zero merge is retried every 2 s until SQUAD_FETCH_TIMEOUT (default 8) has elapsed
-# since the merge step began (the fetch of lore_vault_finish included, #709; one bound for both),
-# shared by all branches of the push (a fresh PR may report mergeability UNKNOWN). Merged: delete the remote branch
-# (a failure only warns), drop the worktree unless nodrop, clear the pending entry; 0.
+# _lore_vault_automerge <vault> <worktree> <branch> <pr-number> <nodrop 0|1> [<start>]:
+# squash-merge the PR (never gh's --delete-branch: gh cannot delete a branch checked out in a
+# linked worktree). Any non-zero merge is retried every 2 s until SQUAD_FETCH_TIMEOUT
+# (default 8) has elapsed since <start> (a $SECONDS value; default: now). lore_vault_finish
+# passes the time it began, so its fetch counts too (#709; one bound for both), shared by
+# all branches of the push (a fresh PR may report mergeability UNKNOWN). Merged: delete the
+# remote branch (a failure only warns), drop the worktree unless nodrop, clear the pending entry; 0.
 # Not merged: the PR stays open, one stderr line names it, the branch is listed in
 # lore-merge-pending so the next push retries; 1. Never marks the push failed.
 _lore_vault_automerge() {
-  local v="$1" wt="$2" b="$3" pr="$4" nodrop="$5" bound="${SQUAD_FETCH_TIMEOUT:-8}" start ok=0
-  start="${_LORE_MERGE_T0:-$SECONDS}"
+  local v="$1" wt="$2" b="$3" pr="$4" nodrop="$5" start="${6:-$SECONDS}" bound="${SQUAD_FETCH_TIMEOUT:-8}" ok=0
   while :; do
     if lore_vault_bounded_gh "$v" pr merge "$pr" --squash >/dev/null; then ok=1; break; fi
     [ $((SECONDS - start)) -ge "$bound" ] && break
