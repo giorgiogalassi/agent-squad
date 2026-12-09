@@ -9,6 +9,18 @@ The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
 - [#647] CI: wire unwired test scripts, lint check for unwired tests (#714; closes #647, #719)
 
+### Changed
+
+- **The Lore vault lock is now a file, not a directory.** Lore takes `<git-dir>/lore.lock`
+  with an atomic exclusive create (`noclobber`) instead of `mkdir`, which was not exclusive
+  with the uutils `mkdir` of Ubuntu 26.04: two concurrent vault commits could both hold the
+  lock and one write was lost. A lock directory left by an older plugin is still honoured.
+  (#719, #714)
+- **Update every session that writes to the same vault.** A plugin older than 1.45.0 reads
+  the new lock file as an owner-less lock and can break it after 10 s while it is still
+  held. Do not mix plugin versions on one vault; update all machines and sessions to 1.45.0
+  or later. (#720)
+
 ## 1.44.1 — 2026-12-09
 
 ### Fixed
