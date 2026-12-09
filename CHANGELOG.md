@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.46.3 — 2026-12-09
+
+### Fixed
+
+- [#713] Lore: safer carry-over (recovery on conflict, no reset --hard, untracked files) (#733; closes #713)
+
 ## 1.46.2 — 2026-12-09
 
 ### Fixed
