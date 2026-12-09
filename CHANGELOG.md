@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.46.0 — 2026-12-09
+
+### Added
+
+- [#726] Sort Reven's non-blocking notes: small fixed, risk filed, other dropped (#727; closes #726)
+
 ## 1.45.1 — 2026-12-09
 
 ### Fixed
