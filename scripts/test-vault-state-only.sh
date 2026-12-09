@@ -104,15 +104,18 @@ out="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; set +f; _lore_glob_path
 check "set +f survives _lore_glob_path" nof "$out"
 
 # several ** segments against a 12-segment path stay fast (#710), match and non-match
-now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
 P12="a/b/c/d/e/f/g/h/i/j/k/l"
-t0="$(now_ms)"
-r1="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; _lore_glob_path "**/c/**/h/**/l" "$2"; echo $?' _ "$REPO_ROOT" "$P12")"
-r2="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; _lore_glob_path "**/**/**/z" "$2"; echo $?' _ "$REPO_ROOT" "$P12")"
-t1="$(now_ms)"
-check "three ** segments match" 0 "$r1"
-check "three ** segments reject" 1 "$r2"
-if [ $((t1 - t0)) -lt 100 ]; then ok "three ** segments under 100 ms ($((t1 - t0)) ms for both)"; else bad "three ** segments too slow ($((t1 - t0)) ms)"; fi
+out="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; _lore_glob_path "**/c/**/h/**/l" "$2"; echo $?; _lore_glob_path "**/**/**/z" "$2"; echo $?' _ "$REPO_ROOT" "$P12" | tr '\n' ' ')"
+check "three ** segments match and reject" "0 1 " "$out"
+# Time only the two matcher calls, inside one bash process (the shell's own `time`,
+# so no interpreter startup is counted); budget 100 ms.
+ms="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; TIMEFORMAT=%3R; time { _lore_glob_path "**/c/**/h/**/l" "$2"; _lore_glob_path "**/**/**/z" "$2"; }' _ "$REPO_ROOT" "$P12" 2>&1 >/dev/null | tail -n1 | tr -d '.' | sed 's/^0*//')"
+case "$ms" in
+  ''|*[!0-9]*) [ "$ms" = "" ] && ms=0 || ms="" ;;
+esac
+if [ -z "$ms" ]; then echo "skip: three ** segments timing (no usable timer output)"
+elif [ "$ms" -lt 100 ]; then ok "three ** segments under 100 ms (${ms} ms for both)"
+else bad "three ** segments too slow (${ms} ms)"; fi
 
 # no jq on PATH
 mkenv '{"vault_auto_merge": ["INDEX.md"]}'; branch b1 INDEX.md
