@@ -307,8 +307,20 @@ B<n>: FINDING_UPHELD <reason> | B<n>: FINDING_WITHDRAWN <reason>
 [only when `<SQUAD_DIR>/forge/planned-graph.json` exists; grammar below]
 
 ## Observations
-[optional, non-blocking notes and questions]
+[optional, non-blocking notes and questions, one per line: `<n>. [small|risk|other] <note>`]
 ```
+
+Every non-blocking review finding under Observations carries exactly one tag,
+which you write. Suite and context notes (supersede suggestions,
+PRE_EXISTING/FLAKY lines, base-not-resolved) may go untagged:
+- `small`: a fix of a few lines in files the PR already touches, with no
+  behaviour change beyond the note. Example: a missing quote around a
+  variable in a script the PR edits.
+- `risk`: a real bug, race or data-loss path. Example: two runs can write the
+  same state file at once and drop a line.
+- `other`: everything else (style, naming, wording, test structure,
+  pre-existing quirks with no failure scenario). Example: a helper name that
+  reads badly.
 
 APPROVED = all criteria met, nothing blocking. CHANGES REQUESTED = ≥1
 blocking issue. COMMENT = nothing blocking, observations worth noting.
