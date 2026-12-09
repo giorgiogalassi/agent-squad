@@ -64,9 +64,13 @@
 [ -n "${SQUAD_LORE_HOOK:-}" ] && exit 0
 
 LOG=""
+# A refused --result wrote nothing to status.md, so the EXIT trap must not refresh INDEX.md
+# (that would commit, and open a vault branch, for a no-op) (#712). Other bails (rebuild
+# "status unchanged", SessionEnd) still sync: the index row can be behind with status unchanged.
+NO_INDEX_SYNC=""
 bail() {
   # --result (#700) is a verb with an exit code: a refusal is exit 10 on stderr, never a silent 0.
-  if [ "${MODE:-}" = result ]; then echo "lore-checkpoint: $1" >&2; exit 10; fi
+  if [ "${MODE:-}" = result ]; then NO_INDEX_SYNC=1; echo "lore-checkpoint: $1" >&2; exit 10; fi
   echo "lore-checkpoint: $1"
   [ -n "$LOG" ] && printf '[%s] %s\n' "$(date "+%Y-%m-%d %H:%M")" "$1" > "$LOG" 2>/dev/null
   exit 0
@@ -356,7 +360,9 @@ next_items() {
 TMPC="$(mktemp)"; TMPB="$(mktemp)"
 
 # INDEX sync (#328), on every exit past the status precondition (a rebuild, a
-# checkpoint line, or nothing to write): the project's INDEX row takes
+# checkpoint line, or nothing to write), except a refused `--result` (exit 10,
+# NO_INDEX_SYNC=1 set in bail's MODE=result branch), which skips it: the
+# project's INDEX row takes
 # status.md's last-update date (lore_generated_local) and status, a missing row is added, and the
 # project becomes the active one. Same functions as `lore check --fix`
 # (vault-check.sh, sourced in a subshell: it sets -u). Only INDEX.md is
@@ -396,7 +402,7 @@ sync_index() {
 }
 # Session end (#350, #427): start `lore push` detached after the local commit; it pushes
 # the vault's lore/* branches and opens or updates their PR without this hook waiting.
-trap 'rm -f "$TMPC" "$TMPB" "${VREC:-}" "${VLREC:-}"; [ "$MODE" = incidents ] || sync_index; [ "$MODE" = hook ] && lore_vault_push_detached "$VAULT"' EXIT
+trap 'rm -f "$TMPC" "$TMPB" "${VREC:-}" "${VLREC:-}"; [ "$MODE" = incidents ] || [ -n "$NO_INDEX_SYNC" ] || sync_index; [ "$MODE" = hook ] && lore_vault_push_detached "$VAULT"' EXIT
 
 # add_checkpoint <line>: insert inside ## Last checkpoint, keep the last 3.
 # Also moves stray dated "[...]" lines found under ## Context refs (appended

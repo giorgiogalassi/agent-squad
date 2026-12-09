@@ -294,5 +294,27 @@ gend g-yes
 has "git root: line names branch @ sha" "worktree branch feat @" "$(cat "$WT/projects/roma/status.md")"
 hasnt "git root, status rewritten: no STATUS_CHECKPOINT_NEWER" "STATUS_CHECKPOINT_NEWER" "$(vcheck)"
 
+# 15. #712: `lore checkpoint --result` in a PR-mode vault. Success commits only status.md on the
+# session branch; a refusal (exit 10) and a usage error (exit 2) leave worktrees and branches
+# untouched, INDEX.md refresh included.
+mkenv fifteen 0
+printf -- '---\ntitle: s\n---\n# Status\nLast updated: 2099-01-01 00:00 by x\n\n## Goal\ng\n\n## Next\nACTION: #684 one item\nCONTEXT: c\n\n## Last checkpoint\n\n## Context refs\n' > "$WT/projects/roma/status.md"
+( cd "$P" && bash "$H/../lore/hooks/lore-real" commit --project roma --message "[seed] status" --paths projects/roma/status.md ) >/dev/null 2>&1
+printf '# Index\n\n## Projects\n| Project | Status | Updated |\n|---|---|---|\n| [roma](/projects/roma/status.md) | active | 2020-01-01 |\n' > "$V/INDEX.md"
+git -C "$V" add INDEX.md; git -C "$V" commit -qm "index"
+snap15() { printf '%s\n%s\n' "$(git -C "$V" worktree list)" "$(git -C "$V" branch --list --format='%(refname:short) %(objectname)')"; }
+res15() { ( cd "$P" && bash "$H/../lore/hooks/lore-checkpoint.sh" --result "$@" </dev/null >/dev/null 2>&1 ); }
+SNAP15="$(snap15)"
+res15 "no such item" "x"; check "15: refused --result exits 10" 10 "$?"
+res15 "" "x"; check "15: usage error exits 2" 2 "$?"
+check "15: refusals leave worktrees and branches unchanged" "$SNAP15" "$(snap15)"
+SBR="$(git -C "$WT" rev-parse --abbrev-ref HEAD)"
+HEAD15="$(git -C "$WT" rev-parse HEAD)"
+res15 "#684" "done"; check "15: --result in PR mode exits 0" 0 "$?"
+check "15: HEAD is the result commit on the session branch" "lore: result roma" "$(git -C "$WT" log -1 --format=%s)"
+check "15: the commit holds only status.md" "projects/roma/status.md" "$(git -C "$WT" show --name-only --format= HEAD)"
+has "15: RESULT written in the session worktree" "RESULT: [" "$(cat "$WT/projects/roma/status.md")"
+check "15: checkout stays on main" main "$(git -C "$V" rev-parse --abbrev-ref HEAD)"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]
