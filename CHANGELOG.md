@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.44.1 — 2026-12-09
+
+### Fixed
+
+- [#705] Lore: auto-merge strands vault writes in landed or empty session worktrees (#706; closes #705)
+
 ## 1.44.0 — 2026-12-09
 
 ### Added
