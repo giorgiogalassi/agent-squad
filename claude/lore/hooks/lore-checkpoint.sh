@@ -360,7 +360,9 @@ next_items() {
 TMPC="$(mktemp)"; TMPB="$(mktemp)"
 
 # INDEX sync (#328), on every exit past the status precondition (a rebuild, a
-# checkpoint line, or nothing to write): the project's INDEX row takes
+# checkpoint line, or nothing to write), except a refused `--result` (exit 10,
+# NO_INDEX_SYNC=1 set in bail's MODE=result branch), which skips it: the
+# project's INDEX row takes
 # status.md's last-update date (lore_generated_local) and status, a missing row is added, and the
 # project becomes the active one. Same functions as `lore check --fix`
 # (vault-check.sh, sourced in a subshell: it sets -u). Only INDEX.md is
