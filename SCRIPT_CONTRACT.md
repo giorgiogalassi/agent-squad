@@ -64,8 +64,25 @@ verbs (`summary`, `resolve`) follow the contract above.
   (`LORE_LOCK_WAIT` seconds, default 60) or commit failed. A stale lock (dead
   pid, or older than 10 minutes) is broken with a stderr notice. Uncommitted
   changes in a landed session worktree are carried to the new session worktree
-  (`git apply --3way`) and the old worktree is dropped (`squad: carried
-  uncommitted changes from <old> to <new>`).
+  and the old worktree is dropped (`squad: carried uncommitted changes from <old>
+  to <new>`). The patch is applied (`git apply --cached --3way`) to a private index
+  first; the new worktree is touched only when that succeeded, only on the patched
+  paths (which must be clean there), and a failed write restores just those paths;
+  there is no `reset --hard` on the new worktree. Carried: tracked changes and
+  untracked files under `projects/` or matching the `vault_auto_merge` patterns;
+  other untracked files stay, the old worktree stays, and stderr names each with the
+  `mv` command and the `git worktree remove` to run afterwards. A conflict prints the
+  conflicting paths and the recovery steps, and is recorded for `carry --abort`.
+- `carry --abort [--vault <dir>] [--project <name>]` (#713): gives up on a conflicting
+  carry-over. The old worktree (whose uncommitted work could not be applied) stays the
+  session worktree while it holds that work, so `lore root` works again; the new
+  worktree is removed only when it is clean and still at its recorded start commit,
+  else left as it is. Neither worktree's files are touched. Emits
+  `OUTCOME=applied|unchanged` (`unchanged`: no conflicting carry recorded) and
+  `CHANGED=yes|no`, plus `ROOT=<kept worktree>` when applied. Exit 0 done or nothing
+  to abort, 2 usage (no `--abort`, unknown flag), 10 no project, 20 not a git
+  repository or lock wait timed out. Test hook `LORE_TEST_CARRY_FAIL` (any non-empty
+  value) makes the real write of a carry fail after its first path, to test the rollback.
 - `event --project <p> --source <s> --kind log|checkpoint|progress|note --line <text> [--key <k>] [--vault <dir>]`:
   writes one event file `<state>/inbox/<id>.ev` through a dot-prefixed temp file
   and `mv`. Emits `OUTCOME=applied`, `CHANGED=yes`, `ID=<id>`. Exit 0 written, 2

@@ -3,6 +3,7 @@
 #
 #   lore commit [--vault <dir>] [--project <name>|--vault-level] [--message <msg>] --paths <p>...
 #   lore root [--vault <dir>] [--project <name>|--vault-level] [--read]
+#   lore carry --abort [--vault <dir>] [--project <name>]
 #   lore event --project <p> --source <s> --kind log|checkpoint|progress|note --line <text> [--key <k>] [--vault <dir>]
 #   lore fold [--project <p>] [--vault <dir>]
 #   lore push [--vault <dir>] [--no-drop]
@@ -33,6 +34,13 @@
 # call: path-resolve.sh already reports the session worktree's SQUAD_DIR. `--read`
 # never creates anything: ROOT is the project's newest existing session worktree for
 # today, else the vault (for scripts that read state before they may write it).
+#
+# `carry --abort` (#713) gives up on a carry-over that conflicted (stderr of `commit` or
+# `root` says how to recover): the old worktree, whose uncommitted work could not be applied,
+# stays the session worktree while it holds that work; the new one is removed when it is
+# empty and untouched, else left as it is. Stdout: OUTCOME (applied|unchanged), CHANGED,
+# and ROOT (the kept worktree) when applied. Exit: 0 ok (also: nothing recorded), 2 usage,
+# 10 no project, 20 not a git repository / lock timeout.
 #
 # `event` drops one event file into <state>/inbox/; `fold` claims the inbox
 # events, applies them under the same lock and commits once through the same
@@ -975,10 +983,10 @@ EOF2
   lore_emit OUTCOME applied; lore_emit CHANGED yes
 }
 
-LORE_USAGE="usage: lore <commit|root|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
+LORE_USAGE="usage: lore <commit|root|carry|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
 VERB="${1:-}"; [ $# -gt 0 ] && shift
 case "$VERB" in
-  commit|root) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
+  commit|root|carry) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
   event)   cmd_event "$@" ;;
   fold)    cmd_fold "$@" ;;
   push)    cmd_push "$@" ;;

@@ -282,12 +282,73 @@ commit_locked() {
   return "$rc"
 }
 
+# cmd_carry --abort: give up on a conflicting carry-over (#713). For each recorded pair
+# (old worktree whose uncommitted work conflicted, new session worktree) of the project:
+# the old worktree stays the session worktree (recorded in <git-common-dir>/lore-carry-keep,
+# honoured by lore_vault_wt while it holds uncommitted work), and the new one is removed
+# only when it is clean and still at its recorded start commit (nothing of it is lost);
+# otherwise it is left as it is. Neither worktree's files are touched. Nothing recorded:
+# OUTCOME=unchanged, exit 0.
+cmd_carry() {
+  local vault="" proj="" abort=0 gitdir pf kf old new nb ob kept="" dropped="" wts n
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --abort) abort=1; shift ;;
+      --vault)   vault="${2:-}"; shift 2 || break ;;
+      --project) proj="${2:-}"; shift 2 || break ;;
+      *) lore_fail 2 "usage: lore carry --abort [--vault <dir>] [--project <name>]" ;;
+    esac
+  done
+  [ "$abort" = 1 ] || lore_fail 2 "usage: lore carry --abort [--vault <dir>] [--project <name>]"
+  if [ -z "$vault" ]; then
+    lore_resolve || exit 20
+    vault="$VAULT_PATH"
+    [ -n "$proj" ] || proj="${DISPLAY_NAME:-}"
+  fi
+  [ -n "$proj" ] || lore_fail 10 "no project for this carry; pass --project <name>"
+  gitdir="$(lore_git_common_dir "$vault")" || gitdir=""
+  [ -n "$gitdir" ] || lore_fail 20 "$vault is not a git repository"
+  LOCK="$gitdir/lore.lock"
+  lock_acquire "$LOCK" "${LORE_LOCK_WAIT:-60}" || lore_fail 20 "vault lock busy: $LOCK"
+  trap lock_release EXIT
+  pf="$gitdir/lore-carry-pending"; kf="$gitdir/lore-carry-keep"
+  wts="$(lore_vault_wt_existing "$vault" "$proj" 2>/dev/null)"
+  if [ -f "$pf" ]; then
+    while IFS="	" read -r old new; do
+      [ -n "$old" ] || continue
+      case "
+$wts
+" in *"
+$old
+"*) ;; *) continue ;; esac
+      [ -d "$old" ] || continue
+      grep -qxF "$old" "$kf" 2>/dev/null || printf '%s\n' "$old" >> "$kf"
+      lore_vault_carry_forget "$vault" "$old"
+      kept="$old"
+      nb="lore/${new##*/lore-}"
+      if [ -d "$new" ] && [ -z "$(git -C "$new" status --porcelain 2>/dev/null)" ] \
+         && [ "$(git -C "$new" rev-parse HEAD 2>/dev/null)" = "$(git -C "$vault" config --get "branch.$nb.loreStart" 2>/dev/null)" ]; then
+        lore_vault_drop "$vault" "$new" "$nb" && dropped="$new"
+      fi
+    done < "$pf"
+  fi
+  lock_release; trap - EXIT
+  if [ -z "$kept" ]; then
+    echo "squad: no conflicting carry-over recorded for $proj; nothing to abort" >&2
+    lore_emit OUTCOME unchanged; lore_emit CHANGED no
+    return 0
+  fi
+  echo "squad: carry-over aborted: $kept stays the session worktree${dropped:+; removed the empty $dropped}" >&2
+  lore_emit OUTCOME applied; lore_emit CHANGED yes; lore_emit ROOT "$kept"
+}
+
 # Run as a script; sourced by lore/hooks/lore only for the helpers above.
 if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
   VERB="${1:-}"; [ $# -gt 0 ] && shift
   case "$VERB" in
     commit) cmd_commit "$@" ;;
     root)   cmd_root "$@" ;;
-    *) lore_fail 2 "usage: lore-core <commit|root> ..." ;;
+    carry)  cmd_carry "$@" ;;
+    *) lore_fail 2 "usage: lore-core <commit|root|carry> ..." ;;
   esac
 fi
