@@ -64,7 +64,11 @@
 [ -n "${SQUAD_LORE_HOOK:-}" ] && exit 0
 
 LOG=""
+# A bail is a refusal or an error exit: nothing was written to status.md, so the EXIT trap
+# must not refresh INDEX.md (that would commit, and open a vault branch, for a no-op) (#712).
+NO_INDEX_SYNC=""
 bail() {
+  NO_INDEX_SYNC=1
   # --result (#700) is a verb with an exit code: a refusal is exit 10 on stderr, never a silent 0.
   if [ "${MODE:-}" = result ]; then echo "lore-checkpoint: $1" >&2; exit 10; fi
   echo "lore-checkpoint: $1"
@@ -396,7 +400,7 @@ sync_index() {
 }
 # Session end (#350, #427): start `lore push` detached after the local commit; it pushes
 # the vault's lore/* branches and opens or updates their PR without this hook waiting.
-trap 'rm -f "$TMPC" "$TMPB" "${VREC:-}" "${VLREC:-}"; [ "$MODE" = incidents ] || sync_index; [ "$MODE" = hook ] && lore_vault_push_detached "$VAULT"' EXIT
+trap 'rm -f "$TMPC" "$TMPB" "${VREC:-}" "${VLREC:-}"; [ "$MODE" = incidents ] || [ -n "$NO_INDEX_SYNC" ] || sync_index; [ "$MODE" = hook ] && lore_vault_push_detached "$VAULT"' EXIT
 
 # add_checkpoint <line>: insert inside ## Last checkpoint, keep the last 3.
 # Also moves stray dated "[...]" lines found under ## Context refs (appended
