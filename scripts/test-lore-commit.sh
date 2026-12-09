@@ -391,6 +391,67 @@ check "conflict: new untouched" "other" "$(cat "$N/projects/p/status.md")"
 check "conflict: new has no conflict state" "" "$(git -C "$N" status --porcelain)"
 check "conflict: nothing committed" "$head_n" "$(git -C "$N" rev-parse HEAD)"
 
+# conflict recovery (#713): the stderr says how to recover, `lore carry --abort` keeps the old worktree
+has "conflict: names the conflicting path" "projects/p/status.md" "$(cat "$TMP/err")"
+has "conflict: recovery lines" "to recover" "$(cat "$TMP/err")"
+has "conflict: names the abort verb" "lore carry --abort" "$(cat "$TMP/err")"
+out="$(bash "$LORE" carry --abort --vault "$V" --project p 2>"$TMP/err")"; rc=$?
+check "abort: exits 0" 0 "$rc"
+has "abort: OUTCOME=applied" "OUTCOME=applied" "$out"
+has "abort: ROOT is the old worktree" "ROOT=$A" "$out"
+check "abort: old keeps its change" "v2" "$(cat "$A/projects/p/status.md")"
+check "abort: new (holds a commit) is left as it is" "$head_n" "$(git -C "$N" rev-parse HEAD)"
+check "abort: lore_vault_wt now returns the old worktree" "$A" "$(lore_vault_wt "$V" p 2>/dev/null)"
+out="$(bash "$LORE" root --vault "$V" --project p 2>/dev/null)"; rc=$?
+check "abort: lore root works again" 0 "$rc"
+has "abort: lore root prints the old worktree" "ROOT=$A" "$out"
+out="$(bash "$LORE" carry --abort --vault "$V" --project p 2>/dev/null)"; rc=$?
+check "abort: again, nothing recorded: exit 0" 0 "$rc"
+has "abort: again is unchanged" "OUTCOME=unchanged" "$out"
+bash "$LORE" carry --vault "$V" --project p >/dev/null 2>&1; check "carry without --abort: exit 2" 2 "$?"
+
+# abort removes a new worktree that is empty and untouched
+landed_setup zc5; V="$TMP/zc5"; A="$V/.claude/worktrees/lore-p-$D"; N="$V/.claude/worktrees/lore-p-$D-2"
+git -C "$V" worktree add -q -b "$BR-2" "$N" origin/main >/dev/null 2>&1
+git -C "$V" config "branch.$BR-2.loreStart" "$(git -C "$N" rev-parse HEAD)"
+printf '%s\t%s\n' "$A" "$N" > "$V/.git/lore-carry-pending"
+out="$(bash "$LORE" carry --abort --vault "$V" --project p 2>/dev/null)"; rc=$?
+check "abort empty new: exit 0" 0 "$rc"
+check "abort empty new: worktree removed" no "$([ -d "$N" ] && echo yes || echo no)"
+check "abort empty new: old stays" v2 "$(cat "$A/projects/p/status.md")"
+
+# a failed real apply leaves the new worktree's other uncommitted edits intact (#713)
+landed_setup zc6; V="$TMP/zc6"; A="$V/.claude/worktrees/lore-p-$D"; N="$V/.claude/worktrees/lore-p-$D-2"
+git -C "$V" worktree add -q -b "$BR-2" "$N" origin/main >/dev/null 2>&1
+echo mine >> "$N/seed.md"; echo scratch > "$N/projects/p/scratch.md"
+before="$(git -C "$N" status --porcelain)"
+LORE_TEST_CARRY_FAIL=1 bash "$LORE" commit --vault "$V" --project p --message "[lore] carry" --paths projects/p/status.md >/dev/null 2>"$TMP/err"; rc=$?
+check "failed apply: exit 10" 10 "$rc"
+check "failed apply: new worktree status unchanged" "$before" "$(git -C "$N" status --porcelain)"
+check "failed apply: tracked edit intact" "seed
+mine" "$(cat "$N/seed.md")"
+check "failed apply: untracked file intact" scratch "$(cat "$N/projects/p/scratch.md")"
+check "failed apply: status.md restored" v1 "$(cat "$N/projects/p/status.md")"
+check "failed apply: old keeps its change" v2 "$(cat "$A/projects/p/status.md")"
+# the same without the failure: carried, and the other edits survive
+rm -f "$V/.git/lore-carry-pending"
+bash "$LORE" commit --vault "$V" --project p --message "[lore] carry" --paths projects/p/status.md >/dev/null 2>"$TMP/err"; rc=$?
+check "carry beside other edits: exit 0" 0 "$rc"
+check "carry beside other edits: tracked edit intact" "seed
+mine" "$(cat "$N/seed.md")"
+check "carry beside other edits: carried" v2 "$(git -C "$V" show "$BR-2:projects/p/status.md")"
+
+# untracked files outside projects/ (#713): carried under vault_auto_merge paths, named otherwise
+landed_setup zc7; V="$TMP/zc7"; A="$V/.claude/worktrees/lore-p-$D"
+origin_moves zc7 lore-config.json '{"vault_main": "pr", "vault_auto_merge": ["digests/**"]}'
+mkdir -p "$A/digests" "$A/notes"; echo dg > "$A/digests/d.md"; echo nt > "$A/notes/x.md"
+out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] carry" --paths projects/p/status.md digests/d.md 2>"$TMP/err")"; rc=$?
+check "untracked: exit 0" 0 "$rc"
+check "untracked: auto-merge path carried and committed" dg "$(git -C "$V" show "$BR-2:digests/d.md")"
+has "untracked: other file named with the move command" "mv \"$A/notes/x.md\"" "$(cat "$TMP/err")"
+check "untracked: old worktree stays for the move" yes "$([ -d "$A" ] && echo yes || echo no)"
+check "untracked: the other file is still there" nt "$(cat "$A/notes/x.md")"
+
 # unchanged paths in a session worktree: exit 10
 mkorigin zs4; V="$TMP/zs4"; W="$(lore_vault_wt "$V" p)"
 out="$(bash "$LORE" commit --vault "$V" --project p --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
