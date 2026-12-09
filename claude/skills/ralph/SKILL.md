@@ -597,24 +597,53 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
 3. **Classify the verdict:**
    - `APPROVED`, or `COMMENT` with nothing blocking: sort the notes under
      `## Observations` by their tag (a note without a tag counts as
-     `other`), then mark `resolved`. Count the round and
-     `squad-lore progress append` `[ID] review: <verdict> r<N>`. Verdict
-     `APPROVED` with `--atlas`: run 2f before the next issue.
+     `other`). Count the round and `squad-lore progress append`
+     `[ID] review: <verdict> r<N>`. Verdict `APPROVED` with `--atlas`: run
+     2f before the next issue. Handle the notes in this order, then mark
+     `resolved` as the last action (never before the `small` run is
+     verified):
      - `small` notes: one Cody run as `cody resume` with
        `branch action: continue`, `open pr: no`, the same
        `branch`/`base`/`mode`, and all `small` notes as the task. Capture
-       a baseline first and verify as in step 4. Then run the narrowed
-       tests for the touched scripts and push (connected). This run is not
-       a review round. Run Reven again only when Cody's report says the
-       fix changes behaviour.
+       a baseline first and verify with the three git checks of 2b only
+       (HEAD moved, clean tree, branch); there are no `B<n>` IDs, so no
+       `squad-fix-parse.sh`. Then run the narrowed tests for the touched
+       scripts and push (connected). This run is not a review round and
+       never counts against `Attempts`. A run that fails verification or
+       tests: the notes are `small not fixed` (listed in the report), no
+       escalation; a dirty tree or wrong branch escalates through 2c.
+       Run Reven again only when Cody's report says the fix changes
+       behaviour: that is a new review with the same inputs. It counts as
+       `Rounds` + 1 and `Contests` is unchanged; `CHANGES REQUESTED`
+       follows the fix loop below (the row stays unresolved until the
+       final verdict). Its own `small` notes are handled as `other`: no
+       second `small` run.
      - `risk` notes: one issue each, through `create-ticket` (as Chisel
-       does) with a draft whose `labels` is `bug` and whose body links the
-       PR and quotes the note. Exit 10 (apply off, detached): list the note
-       in the report as `risk` without an issue number. The issue is not
-       added to the running batch: the report lists it as queued last.
-     - `other` notes: before handing over for merge, post one PR comment
-       (connected) listing them under "Not acted on". No issue.
-     Record the outcome per note in `progress.txt` for the report.
+       does). Write the body (link to the PR, quote of the note) to
+       `<STATE_DIR>/drafts/ralph-<ID>/N<n>.md` (`mkdir -p`) and build
+       `N<n>.json` with Chisel's draft `jq`, `draft_key` `N<n>`, `labels`
+       `["bug"]`, no parent, then:
+       ```bash
+       bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/ralph-<ID>/N<n>.json --batch-dir <STATE_DIR>/drafts/ralph-<ID>
+       ```
+       Read `OUTCOME`, `KEY`, `URL` and `REASON`. Act on the exit code:
+
+       | Exit | Action |
+       |------|--------|
+       | 0 | `KEY` is the issue number (`OUTCOME=exists` too). It is not added to the running batch: the report lists it under `Queued last`. |
+       | 10 | Any exit 10 (`REASON` apply-off, not-connected, no-create-verb, dependency-not-created): list the note as `risk` without a number and note the `REASON` in the report. |
+       | 2, 20 | Same as exit 10; the stderr line goes in the report. |
+     - `other` notes: the last action for the issue, after the `small` run
+       and any re-review (so their `other` notes are included). Write
+       `## Description drift` with one `- add: Not acted on: <note>` line
+       per note to `${TMPDIR:-/tmp}/ralph-notes-<ID>.md`, then run
+       `squad-pr-desc.sh apply` as in the description-drift step (connected
+       `--pr <n>`; detached `--issue <ID> --handoff <handoff path>`, which
+       appends them as handoff checklist lines), with the same exit table.
+       No issue is created.
+     Then record each note: `squad-lore progress append`
+     `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`.
+     The Phase 3 `Notes:` line reads these lines back from `progress.txt`.
    - `INCOMPLETE` (Reven names what it did not read): not a fix request
      and not yet a round. Re-run Reven once per review round with
      `model: opus` and the same inputs. A second `INCOMPLETE` ends the loop: no Cody dispatch,
@@ -732,7 +761,8 @@ Detached: first set `Status: executed` in the batch file. Set `Status: complete`
   Atlas:     [#12 <page path>, #14 failed: <reason>]   (only with --atlas)
   Escalated: [#13] -- <reason>
   Skipped:   [#15] -- blocked by escalated issue
-  Notes:     one line per note, `[ID] note <n>: small fixed | risk #<issue> | other dropped`   (omit when none)
+  Queued last: [#31, ...]   (risk issues created from review notes; omit when empty)
+  Notes:     one line per note, `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`   (omit when none)
 
 Archive `.squad/review-context.md` if it exists: move it to
 `.squad/review-context-archive/review-context-<YYYYMMDD-HHMM>.md` (like

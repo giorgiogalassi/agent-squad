@@ -310,8 +310,9 @@ B<n>: FINDING_UPHELD <reason> | B<n>: FINDING_WITHDRAWN <reason>
 [optional, non-blocking notes and questions, one per line: `<n>. [small|risk|other] <note>`]
 ```
 
-Every non-blocking note under Observations carries exactly one tag, which you
-write:
+Every non-blocking review finding under Observations carries exactly one tag,
+which you write. Suite and context notes (supersede suggestions,
+PRE_EXISTING/FLAKY lines, base-not-resolved) may go untagged:
 - `small`: a fix of a few lines in files the PR already touches, with no
   behaviour change beyond the note. Example: a missing quote around a
   variable in a script the PR edits.
