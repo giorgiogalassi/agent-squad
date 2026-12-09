@@ -2,7 +2,7 @@
 # squad-lint.sh — parity and contract lint for the claude/ and codex/ trees.
 #
 # Turns the exhortation in CLAUDE.md ("grep both trees before declaring
-# done") into a gate. Nineteen checks, each independent and each able to fail
+# done") into a gate. Twenty-four checks, each independent and each able to fail
 # the run on its own:
 #
 #   1. path-resolution protocol presence in every skill and agent
@@ -888,22 +888,26 @@ EOF7
 
 # ---------------------------------------------------------------------
 # Check 24: every scripts/test-*.sh runs in a workflow (#647).
-# A test script no workflow names gives no CI protection. Either wire it
+# A test script no workflow step runs gives no CI protection. Either wire it
 # (hook-tests.yml / squad-lint.yml) or list it in
 # scripts/lint-allowlist-unwired-tests.txt as `<script> <reason>`.
 # Skipped when the tree has no .github/workflows (lint fixtures).
 # ---------------------------------------------------------------------
 check_tests_wired() {
-  local before="$VIOLATIONS" f b allow="scripts/lint-allowlist-unwired-tests.txt"
-  section "24. every scripts/test-*.sh is named in a workflow or allowlisted"
+  local before="$VIOLATIONS" f b esc allow="scripts/lint-allowlist-unwired-tests.txt"
+  section "24. every scripts/test-*.sh is run by a workflow step or allowlisted"
   if [ ! -d .github/workflows ]; then
     ok "no .github/workflows in this tree; check skipped"
     return 0
   fi
   while IFS= read -r f; do
     b="${f##*/}"
-    grep -rqF -- "scripts/$b" .github/workflows 2>/dev/null && continue
-    if [ -f "$allow" ] && grep -qE "^$b[[:space:]]+[^[:space:]#]" "$allow"; then continue; fi
+    esc="$(printf '%s' "$b" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"
+    # Run, not mention: a comment line or a bare `paths:` list entry does not count.
+    grep -rhE -- "scripts/$esc([^A-Za-z0-9_.-]|$)" .github/workflows 2>/dev/null \
+      | grep -vE '^[[:space:]]*(-[[:space:]]+)?#|^[[:space:]]*-[[:space:]]+["'"'"']?scripts/' \
+      | grep -q . && continue
+    if [ -f "$allow" ] && grep -qE "^$esc[[:space:]]+[^[:space:]#]" "$allow"; then continue; fi
     fail "$f: named in no workflow and not in $allow (wire it in hook-tests.yml/squad-lint.yml, or allowlist it with a reason)"
   done < <(find scripts -maxdepth 1 -type f -name 'test-*.sh' 2>/dev/null | sort)
   [ "$VIOLATIONS" -eq "$before" ] && ok "every scripts/test-*.sh is wired or allowlisted"

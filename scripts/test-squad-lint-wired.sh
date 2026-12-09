@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for check 24 of scripts/squad-lint.sh: every scripts/test-*.sh is named
-# in a workflow or listed in scripts/lint-allowlist-unwired-tests.txt (#647).
+# Tests for check 24 of scripts/squad-lint.sh: every scripts/test-*.sh is run
+# by a workflow step or listed in scripts/lint-allowlist-unwired-tests.txt (#647).
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,6 +26,18 @@ c24 "$TMP/a" | grep -q '\[FAIL\]' && ok "unwired script fails check 24" || bad "
 fixture "$TMP/b"
 printf '      - run: bash scripts/test-x.sh\n' >> "$TMP/b/.github/workflows/ci.yml"
 c24 "$TMP/b" | grep -q '\[FAIL\]' && bad "wired script passes check 24" || ok "wired script passes check 24"
+
+fixture "$TMP/e"
+printf 'on:\n  pull_request:\n    paths:\n      - "scripts/test-x.sh"\n# runs scripts/test-x.sh someday\n' >> "$TMP/e/.github/workflows/ci.yml"
+c24 "$TMP/e" | grep -q '\[FAIL\]' && ok "script only in paths: or a comment fails check 24" || bad "script only in paths: or a comment fails check 24"
+
+fixture "$TMP/f"
+printf '      - run: bash scripts/test-xsh.sh\n' >> "$TMP/f/.github/workflows/ci.yml"
+c24 "$TMP/f" | grep -q '\[FAIL\]' && ok "regex dot is not a wildcard in the workflow match" || bad "regex dot is not a wildcard in the workflow match"
+
+fixture "$TMP/g"
+printf 'test-xsh needs a real network\n' > "$TMP/g/scripts/lint-allowlist-unwired-tests.txt"
+c24 "$TMP/g" | grep -q '\[FAIL\]' && ok "regex dot is not a wildcard in the allowlist match" || bad "regex dot is not a wildcard in the allowlist match"
 
 fixture "$TMP/c"
 printf 'test-x.sh needs a real network\n' > "$TMP/c/scripts/lint-allowlist-unwired-tests.txt"

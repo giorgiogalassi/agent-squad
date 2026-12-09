@@ -80,3 +80,23 @@ jobs:
           fi
           claude plugin validate claude/ --strict
           claude plugin validate . --strict
+
+  # The lint test scripts also run on macOS (bash 3.2, BSD tools), as hook-tests.yml
+  # does: GNU/BSD differences in sed/find/stat only show on the other platform.
+  lint-tests-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Test the unwired-tests check (bash 3.2)
+        run: /bin/bash scripts/test-squad-lint-wired.sh
+
+      - name: Test the chisel-categories check (bash 3.2)
+        run: /bin/bash scripts/test-squad-lint-chisel.sh
+
+      - name: Test the tracker-verbs check (bash 3.2)
+        run: /bin/bash scripts/test-squad-lint-tracker.sh
+
+      - name: Test ste-lint (bash 3.2)
+        run: /bin/bash scripts/test-ste-lint.sh
