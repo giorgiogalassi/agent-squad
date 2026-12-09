@@ -25,7 +25,9 @@ cat > "$TMPROOT/bin/gh" <<'EOP'
 #!/usr/bin/env bash
 echo "gh $*" >> "$GH_LOG"
 case "$1 $2" in
-  "pr list") [ -f "$GH_LOG.open" ] && printf '7' ;;
+  "pr list") [ -f "$GH_LOG.open" ] && printf '7'
+    # GH_LIST_DELAY: the open-PR lookup before the PR exists is slow, to age the merge step's clock
+    case "$*" in *"--state open"*) [ -z "${GH_LIST_DELAY:-}" ] || [ -f "$GH_LOG.open" ] || sleep "$GH_LIST_DELAY" ;; esac; true ;;
   "pr create") touch "$GH_LOG.open"; echo "https://example.invalid/pull/7" ;;
   "pr merge")
     case "${MERGE_MODE:-ok}" in
@@ -171,5 +173,14 @@ check "pending: entry recorded" "$BR" "$(cat "$V/.git/lore-merge-pending" 2>/dev
 git -C "$V" worktree remove --force "$V/.claude/worktrees/lore-proj-$(date +%Y-%m-%d)" >/dev/null 2>&1; git -C "$V" branch -D "$BR" >/dev/null 2>&1
 unset MERGE_MODE; bash "$LORE" push --vault "$V" >/dev/null 2>&1
 check "pending: pruned when branch gone" no "$([ -s "$V/.git/lore-merge-pending" ] && echo yes || echo no)"
+
+# 14. (#709) a PR that never becomes mergeable: the merge step gives up within one
+# SQUAD_FETCH_TIMEOUT (+2 s) counted from before the fetch/list work, not from the merge loop.
+# The slow first open-PR lookup (1 s) ages the clock: a clock started at the loop would retry until ~6 s.
+reset_gh; export MERGE_MODE=never; mkvault o "$AM"; V="$TMPROOT/o"; write "$V" projects/proj/status.md one
+t0=$SECONDS; GH_LIST_DELAY=1 SQUAD_FETCH_TIMEOUT=3 bash "$LORE" push --vault "$V" >/dev/null 2>&1; el=$((SECONDS - t0))
+[ "$el" -le 5 ] && ok "never mergeable: gave up within timeout + 2 s (${el}s)" || bad "never mergeable: took ${el}s (> 5)"
+[ "$(grep -c '^gh pr merge' "$GH_LOG")" -ge 2 ] && ok "never mergeable: retried" || bad "never mergeable: not retried"
+unset MERGE_MODE
 
 echo "passed: $PASS failed: $FAIL"; [ "$FAIL" = 0 ]

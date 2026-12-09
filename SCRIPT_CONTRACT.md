@@ -117,6 +117,12 @@ verbs (`summary`, `resolve`) follow the contract above.
   writes `<git-common-dir>/lore-push-status` with the keys `AT=<epoch>`,
   `OUTCOME=applied|unchanged|failed` and `REASON=<one line, empty unless failed>`;
   the next SessionStart orientation shows a `failed` status and retries.
+  The auto-merge retry (every 2 s) is bounded together with the fetch by one
+  `SQUAD_FETCH_TIMEOUT` (default 8 s), counted from the start of the merge step.
+  Environment `LORE_NO_POST_PUSH` (any non-empty value): `lore commit` skips the
+  detached `lore push --no-drop` it starts after a state-only commit; the commit is
+  unchanged and the next SessionEnd/SessionStart push does the work. Set it in tests
+  and for offline work.
 - `map [--root <dir>] [--name <n>] [--local] [--create-vault] [--adopt]`: first contact; never
   prompts. Resolves vault and root, creates `projects/<name>/` and records the mapping
   through `lore-map.sh set` (committed through `commit`). Emits `OUTCOME=applied|unchanged`,

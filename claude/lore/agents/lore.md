@@ -78,7 +78,8 @@ open by an earlier push. It then deletes the remote branch and drops the
 worktree and local branch (kept with `lore push --no-drop`), and fast-forwards
 the vault checkout's main when it is clean on the default branch. A merge
 refused (mergeability UNKNOWN, conflict, required checks) is retried every 2 s
-up to `SQUAD_FETCH_TIMEOUT`; if it still fails the PR stays open, one stderr
+up to one `SQUAD_FETCH_TIMEOUT` counted from the start of the merge step, the
+fetch included; if it still fails the PR stays open, one stderr
 line names it, the branch goes to `<git-common-dir>/lore-merge-pending` and the
 next push retries; the push is not marked failed. Mixed or structure-only
 branches, a vault without `vault_auto_merge`, and a machine without gh stay as
@@ -91,6 +92,11 @@ the state within seconds. That push never drops the worktree; only the
 SessionEnd/SessionStart push drops landed ones. One push runs per vault
 (`<git-common-dir>/lore-push.lock`): a second exits 0 with `OUTCOME=unchanged`
 and writes no `lore-push-status`.
+
+`LORE_NO_POST_PUSH=1` (any non-empty value) disables that detached push after
+a state-only commit; the commit itself is unchanged and the next SessionEnd or
+SessionStart push does the work. Set it in tests and when working offline, so
+no background push runs.
 
 Exit codes and `TRACKED_FILES` handling: see `lore start` step 2.
 
