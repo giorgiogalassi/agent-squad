@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.46.1 — 2026-12-09
+
+### Fixed
+
+- [#712] Lore: a refused --result must not commit INDEX.md (#731; closes #712)
+
 ## 1.46.0 — 2026-12-09
 
 ### Added
