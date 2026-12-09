@@ -595,11 +595,26 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
    The next round's Reven (or the end of the loop) then sees the updated
    description.
 3. **Classify the verdict:**
-   - `APPROVED`, or `COMMENT` with nothing blocking: done, no Cody run.
-     Count the round, `squad-lore progress append`
-     `[ID] review: <verdict> r<N>` (for `COMMENT`, add the observations
-     in one line so the human gate sees them), mark `resolved`. Verdict
+   - `APPROVED`, or `COMMENT` with nothing blocking: sort the notes under
+     `## Observations` by their tag (a note without a tag counts as
+     `other`), then mark `resolved`. Count the round and
+     `squad-lore progress append` `[ID] review: <verdict> r<N>`. Verdict
      `APPROVED` with `--atlas`: run 2f before the next issue.
+     - `small` notes: one Cody run as `cody resume` with
+       `branch action: continue`, `open pr: no`, the same
+       `branch`/`base`/`mode`, and all `small` notes as the task. Capture
+       a baseline first and verify as in step 4. Then run the narrowed
+       tests for the touched scripts and push (connected). This run is not
+       a review round. Run Reven again only when Cody's report says the
+       fix changes behaviour.
+     - `risk` notes: one issue each, through `create-ticket` (as Chisel
+       does) with a draft whose `labels` is `bug` and whose body links the
+       PR and quotes the note. Exit 10 (apply off, detached): list the note
+       in the report as `risk` without an issue number. The issue is not
+       added to the running batch: the report lists it as queued last.
+     - `other` notes: before handing over for merge, post one PR comment
+       (connected) listing them under "Not acted on". No issue.
+     Record the outcome per note in `progress.txt` for the report.
    - `INCOMPLETE` (Reven names what it did not read): not a fix request
      and not yet a round. Re-run Reven once per review round with
      `model: opus` and the same inputs. A second `INCOMPLETE` ends the loop: no Cody dispatch,
@@ -717,6 +732,7 @@ Detached: first set `Status: executed` in the batch file. Set `Status: complete`
   Atlas:     [#12 <page path>, #14 failed: <reason>]   (only with --atlas)
   Escalated: [#13] -- <reason>
   Skipped:   [#15] -- blocked by escalated issue
+  Notes:     one line per note, `[ID] note <n>: small fixed | risk #<issue> | other dropped`   (omit when none)
 
 Archive `.squad/review-context.md` if it exists: move it to
 `.squad/review-context-archive/review-context-<YYYYMMDD-HHMM>.md` (like
