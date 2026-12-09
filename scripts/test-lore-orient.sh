@@ -356,5 +356,10 @@ for _h in "$UN/home" "$UN/emptyhome"; do
   [ "$urc" -eq 0 ] && [ "$(printf '%s' "$uo" | grep -c '')" -le 1 ] && ok "unmapped repo ($(basename "$_h")): lore-orient exits 0 with at most one line" || bad "unmapped repo ($(basename "$_h")): rc=$urc out=$uo"
 done
 
+# (#700) the live session is told how to record a result on a Next item, once, before the recover hint.
+c="$(ctx "$(run_orient "$TMPROOT/absent.tsv")")"
+[ "$(printf '%s\n' "$c" | grep -c 'lore checkpoint --result "<words from the ACTION line>" "<result>"')" = 1 ] && ok "result instruction appears once" || bad "result instruction appears once"
+case "$c" in *'record it before ending'*'/lore recover'*) ok "result instruction sits before the recover hint" ;; *) bad "result instruction order" ;; esac
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

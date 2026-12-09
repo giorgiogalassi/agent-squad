@@ -290,5 +290,84 @@ case "$lc12" in *'[2026-05-22]('*) bad "12: date-text link leaked into Last chec
 case "$lc12" in *'[2026-12-07 23:38] stray note'*) ok "12: stray line moved to Last checkpoint" ;; *) bad "12: stray not moved: $lc12" ;; esac
 case "$cr12" in *'stray note'*) bad "12: stray still under Context refs" ;; *) ok "12: stray gone from Context refs" ;; esac
 
+# 13 (#700): --result writes one RESULT line under exactly one ACTION line of Next, commits, rest byte-identical.
+TODAY="$(date +%Y-%m-%d)"
+seed13() { # a fresh, committed status.md with three Next items
+  printf -- '---\ntitle: s\n---\n# Status\nLast updated: %s by x\n\n## Goal\ng\n\n## Next\nACTION: #684 links conversion in one PR\nCONTEXT: c684\nACTION: #690 other thing\nCONTEXT: c690\nACTION: #685 more\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n' "$(future 1)" > "$STATUS"
+  $GIT -C "$F_VAULT" add -A; $GIT -C "$F_VAULT" commit -q -m "seed13 $1"
+}
+run_result() { ( cd "$F_PROJECT" && bash "$SUT" --result "$@" </dev/null >"$TMPROOT/res.out" 2>"$TMPROOT/res.err" ); }
+seed13 a
+cp "$STATUS" "$TMPROOT/before13"
+HEAD13="$(git -C "$F_VAULT" rev-parse HEAD)"
+run_result "#684" "dry run clean"; rc=$?
+check "13: exit 0" 0 "$rc"
+check "13: empty stdout" "" "$(cat "$TMPROOT/res.out")"
+check "13: RESULT line follows its ACTION" "RESULT: [$TODAY] dry run clean" "$(grep -A1 '^ACTION: #684' "$STATUS" | tail -n 1)"
+check "13: CONTEXT stays under the RESULT" "CONTEXT: c684" "$(grep -A2 '^ACTION: #684' "$STATUS" | tail -n 1)"
+sed -n '/^# Status/,$p' "$TMPROOT/before13" > "$TMPROOT/b13"
+sed -n '/^# Status/,$p' "$STATUS" | grep -v '^RESULT: ' > "$TMPROOT/after13"
+diff "$TMPROOT/b13" "$TMPROOT/after13" >/dev/null && ok "13: rest of status.md byte-identical (frontmatter stamp aside)" || bad "13: rest of status.md changed"
+check "13: one vault commit" 1 "$(git -C "$F_VAULT" rev-list --count "$HEAD13..HEAD")"
+git -C "$F_VAULT" show --name-only --format= HEAD | grep -qx 'projects/fixture/status.md' && ok "13: commit holds status.md" || bad "13: commit holds status.md"
+# a second result follows the first
+run_result "#684" "second"; rc=$?
+check "13: second exit 0" 0 "$rc"
+check "13: second RESULT follows the first" "RESULT: [$TODAY] second" "$(grep -A2 '^ACTION: #684' "$STATUS" | tail -n 1)"
+check "13: item order kept" "RESULT: [$TODAY] dry run clean" "$(grep -A1 '^ACTION: #684' "$STATUS" | tail -n 1)"
+# the last item (no CONTEXT) gets its line too
+run_result "#685" "last item"; rc=$?
+check "13: last item exit 0" 0 "$rc"
+check "13: last item RESULT" "RESULT: [$TODAY] last item" "$(grep -A1 '^ACTION: #685' "$STATUS" | tail -n 1)"
+check "13: next section still intact" 1 "$(grep -c '^## Blocked' "$STATUS")"
+# several or zero matches: exit 10, count on stderr, nothing written, no commit
+cp "$STATUS" "$TMPROOT/before13b"; HEAD13="$(git -C "$F_VAULT" rev-parse HEAD)"
+run_result "#68" "x"; rc=$?
+check "13: several matches exit 10" 10 "$rc"
+grep -q ' 2 ' "$TMPROOT/res.err" && ok "13: stderr names the count" || bad "13: stderr count: $(cat "$TMPROOT/res.err")"
+check "13: several: one stderr line" 1 "$(grep -c '' "$TMPROOT/res.err")"
+check "13: several: status.md unchanged" "$(cat "$TMPROOT/before13b")" "$(cat "$STATUS")"
+run_result "no such item" "x"; rc=$?
+check "13: zero matches exit 10" 10 "$rc"
+grep -q ' 0 ' "$TMPROOT/res.err" && ok "13: zero: stderr names the count" || bad "13: zero stderr: $(cat "$TMPROOT/res.err")"
+check "13: zero: status.md unchanged" "$(cat "$TMPROOT/before13b")" "$(cat "$STATUS")"
+check "13: refusals make no commit" "$HEAD13" "$(git -C "$F_VAULT" rev-parse HEAD)"
+# a match in a non-ACTION line or outside Next does not count
+run_result "c684" "x"; rc=$?
+check "13: CONTEXT-only match is zero ACTION matches" 10 "$rc"
+# usage: empty match or empty line
+run_result "" "x"; check "13: empty match exit 2" 2 "$?"
+run_result "#684" ""; check "13: empty line exit 2" 2 "$?"
+run_result "#684"; check "13: missing line exit 2" 2 "$?"
+check "13: usage errors leave status.md unchanged" "$(cat "$TMPROOT/before13b")" "$(cat "$STATUS")"
+# the same through the lore verb
+( cd "$F_PROJECT" && bash "$TMPROOT/lore/hooks/lore" checkpoint --result "#690" "via verb" </dev/null >/dev/null 2>&1 ); check "13: lore checkpoint --result exit 0" 0 "$?"
+grep -q "^RESULT: \[$TODAY\] via verb" "$STATUS" && ok "13: verb dispatches the flag" || bad "13: verb dispatch"
+
+# 14 (#700): a SessionEnd rebuild keeps RESULT lines verbatim and does not count them as a reworded item.
+seed14() {
+  printf -- '---\ntitle: s\n---\n# Status\nLast updated: %s by x\n\n## Goal\ng\n\n## Next\nACTION: #684 links conversion in one PR\nRESULT: [2026-12-08] dry run clean\nCONTEXT: c684\nACTION: #690 drop me\nCONTEXT: c690\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n' "$OLD" > "$STATUS"
+  $GIT -C "$F_VAULT" add -A; $GIT -C "$F_VAULT" commit -q -m "seed14 $1"
+}
+cat > "$TMPROOT/fakebin/claude" <<'EOS'
+#!/bin/sh
+cat > /dev/null
+printf -- '---\ntitle: x\n---\n# Status\n\n## Goal\nrebuilt14\n\n## Done\n\n## Next\nACTION: #684 links conversion in one PR\nRESULT: [2026-12-08] dry run clean\nCONTEXT: c684\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+EOS
+seed14 a
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
+grep -q rebuilt14 "$STATUS" && ok "14: rebuild with a RESULT line runs (not seen as a reworded item)" || bad "14: rebuild bailed: $(cat "$F_VAULT/projects/fixture/.lore-checkpoint.log" 2>/dev/null)"
+check "14: RESULT stays under its ACTION" "RESULT: [2026-12-08] dry run clean" "$(grep -A1 '^ACTION: #684' "$STATUS" | tail -n 1)"
+grep -q 'drop me' "$STATUS" && bad "14: finished item dropped" || ok "14: finished item dropped"
+# dropping the RESULT line is a rewrite and bails
+cat > "$TMPROOT/fakebin/claude" <<'EOS'
+#!/bin/sh
+cat > /dev/null
+printf -- '---\ntitle: x\n---\n# Status\n\n## Goal\nrebuilt14b\n\n## Done\n\n## Next\nACTION: #684 links conversion in one PR\nCONTEXT: c684\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+EOS
+seed14 b
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
+grep -q rebuilt14b "$STATUS" && bad "14: a rebuild that drops the RESULT line bails" || ok "14: a rebuild that drops the RESULT line bails"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

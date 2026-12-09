@@ -480,7 +480,12 @@ and rebuilds status.md headlessly (registered async, so it runs inline; main
 checkout only; worktree sessions append a checkpoint line, `uncommitted work
 on <branch>: N files` when the tree is dirty). The hook's rebuild treats
 `## Next` as remove-only: it may drop a finished ACTION item, never add or
-reword one; only `lore recover` and hand edits change Next items. Other writers add
+reword one; only `lore recover` and hand edits change Next items. The one sanctioned way
+the live session adds text to a Next item is `lore checkpoint --result "<match>" "<line>"`
+(`lore-checkpoint.sh --result`): it writes `RESULT: [date] <line>` under the one ACTION line
+containing `<match>`, and the rebuild keeps that line (it sits under the ACTION item, copied
+verbatim). The headless rebuild sees git evidence, not the transcript, so only the live
+session can record the result of a dry run, a test or a verification. Other writers add
 checkpoint lines with `lore-checkpoint.sh --note "<line>"`, never `>>`. `lore recover` is the fallback when the hook is
 not installed.
 
