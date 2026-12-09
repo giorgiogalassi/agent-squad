@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.45.1 — 2026-12-09
+
+### Fixed
+
+- [#709] Lore: bound auto-merge by one SQUAD_FETCH_TIMEOUT; document LORE_NO_POST_PUSH (#724; closes #709)
+
 ## 1.45.0 — 2026-12-09
 
 ### Added
