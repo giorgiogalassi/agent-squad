@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.44.0 — 2026-12-09
+
+### Added
+
+- [#700] Lore: record a result on a Next item (lore-checkpoint --result) (#702; closes #700)
+
 ## 1.43.0 — 2026-12-09
 
 ### Added
