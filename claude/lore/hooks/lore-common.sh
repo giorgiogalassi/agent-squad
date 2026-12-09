@@ -509,6 +509,9 @@ lore_vault_drop() {
 # Nothing to move: 0. Applied: 0, the carried changes are removed from the old worktree.
 # Conflict: 10, both worktrees untouched, stderr gives the recovery steps and the
 # pair is recorded for `lore carry --abort`. The old worktree's branch is not touched.
+# lore_shq <string>: single-quote it for a shell, escaping embedded quotes.
+lore_shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 lore_vault_carry() {
   local v="$1" old="$2" new="$3" td idx idx2 patch f p pp pats tree bad=""
   local nleft=0 left=""
@@ -533,17 +536,20 @@ $pats
 EOF_PATS
          if [ "$p" = 1 ]; then nleft=$((nleft+1)); left="$left$f"$'\n'; continue; fi ;;
     esac
-    GIT_LITERAL_PATHSPECS=1 GIT_INDEX_FILE="$idx" git -C "$old" add -- "$f" >/dev/null 2>&1 \
-      && printf '%s\0' "$f" >> "$td/untracked"
+    if GIT_LITERAL_PATHSPECS=1 GIT_INDEX_FILE="$idx" git -C "$old" add -- "$f" >/dev/null 2>&1; then
+      printf '%s\0' "$f" >> "$td/untracked"
+    else
+      nleft=$((nleft+1)); left="$left$f"$'\n'
+    fi
   done < <(git -C "$old" ls-files -z --others --exclude-standard 2>/dev/null)
   if [ "$nleft" -gt 0 ]; then
     echo "squad: $nleft untracked file(s) in $old are outside projects/ and the vault_auto_merge paths, so they are not carried; $old stays in place. Move them yourself, then remove the old worktree:" >&2
     while IFS= read -r f; do
-      [ -n "$f" ] && echo "squad:   mkdir -p \"$new/$(dirname "$f")\" && mv \"$old/$f\" \"$new/$f\"" >&2
+      [ -n "$f" ] && echo "squad:   mkdir -p $(lore_shq "$new/$(dirname "$f")") && mv $(lore_shq "$old/$f") $(lore_shq "$new/$f")" >&2
     done <<EOF_LEFT
 $left
 EOF_LEFT
-    echo "squad:   git -C \"$v\" worktree remove \"$old\"" >&2
+    echo "squad:   git -C $(lore_shq "$v") worktree remove $(lore_shq "$old")" >&2
   fi
   GIT_INDEX_FILE="$idx" git -C "$old" diff --cached --binary HEAD > "$patch" 2>/dev/null
   if [ ! -s "$patch" ]; then rm -rf "$td"; return 0; fi
@@ -585,13 +591,12 @@ EOF_U
 # A failure restores every listed path to HEAD (they were clean before) and returns 1.
 lore_vault_carry_write() {
   local new="$1" tree="$2" pf="$3" p ok=1 n=0
-  export GIT_LITERAL_PATHSPECS=1
   while IFS= read -r -d '' p; do
     n=$((n+1))
-    if git -C "$new" cat-file -e "$tree:$p" 2>/dev/null; then
-      git -C "$new" checkout "$tree" -- "$p" >/dev/null 2>&1 || ok=0
+    if GIT_LITERAL_PATHSPECS=1 git -C "$new" cat-file -e "$tree:$p" 2>/dev/null; then
+      GIT_LITERAL_PATHSPECS=1 git -C "$new" checkout "$tree" -- "$p" >/dev/null 2>&1 || ok=0
     else
-      git -C "$new" rm -q -f -- "$p" >/dev/null 2>&1 || ok=0
+      GIT_LITERAL_PATHSPECS=1 git -C "$new" rm -q -f -- "$p" >/dev/null 2>&1 || ok=0
     fi
     # Test hook: fail after the first path, to exercise the rollback.
     [ -n "${LORE_TEST_CARRY_FAIL:-}" ] && [ "$n" -ge 1 ] && ok=0
@@ -599,15 +604,14 @@ lore_vault_carry_write() {
   done < "$pf"
   if [ "$ok" = 0 ]; then
     while IFS= read -r -d '' p; do
-      git -C "$new" reset -q HEAD -- "$p" >/dev/null 2>&1
-      if git -C "$new" cat-file -e "HEAD:$p" 2>/dev/null; then
-        git -C "$new" checkout HEAD -- "$p" >/dev/null 2>&1
+      GIT_LITERAL_PATHSPECS=1 git -C "$new" reset -q HEAD -- "$p" >/dev/null 2>&1
+      if GIT_LITERAL_PATHSPECS=1 git -C "$new" cat-file -e "HEAD:$p" 2>/dev/null; then
+        GIT_LITERAL_PATHSPECS=1 git -C "$new" checkout HEAD -- "$p" >/dev/null 2>&1
       else
         rm -f -- "$new/$p"
       fi
     done < "$pf"
   fi
-  unset GIT_LITERAL_PATHSPECS
   [ "$ok" = 1 ]
 }
 
@@ -629,7 +633,7 @@ lore_vault_carry_record() {
 lore_vault_carry_forget() {
   local f; f="$(lore_vault_carry_file "$1" pending)" || return 0
   [ -f "$f" ] || return 0
-  grep -v "^$2	" "$f" > "$f.$$" 2>/dev/null; mv "$f.$$" "$f" 2>/dev/null
+  if awk -F '\t' -v o="$2" '$1 != o' "$f" > "$f.$$" 2>/dev/null; then mv "$f.$$" "$f" 2>/dev/null; else rm -f "$f.$$"; fi
   return 0
 }
 
@@ -641,7 +645,7 @@ lore_vault_carry_help() {
 $paths
 EOF_P
   echo "squad: to recover, either" >&2
-  echo "squad:   1. merge by hand: git -C \"$old\" diff HEAD > carry.patch; git -C \"$new\" apply --3way carry.patch; fix the markers and commit in $new; then git -C \"$old\" checkout -- . and remove $old (git -C \"$v\" worktree remove \"$old\"); or" >&2
+  echo "squad:   1. merge by hand: git -C $(lore_shq "$old") diff HEAD > carry.patch; git -C $(lore_shq "$new") apply --3way carry.patch; fix the markers and commit in $new; then git -C $(lore_shq "$old") checkout -- . and remove $old (git -C $(lore_shq "$v") worktree remove $(lore_shq "$old")); or" >&2
   echo "squad:   2. keep $old as the session worktree: lore carry --abort (leaves $new as it is)" >&2
 }
 
@@ -935,6 +939,21 @@ lore_vault_wroot() {
   printf '%s' "$v"
 }
 
+# lore_vault_kept_wt <vault> <project>: read-only. Print the worktree `lore carry --abort`
+# chose to stay the session worktree (#713) while it still exists and holds uncommitted
+# work; nothing otherwise. The read twin of the rule in lore_vault_wt (which also lets the
+# choice lapse once the worktree is clean).
+lore_vault_kept_wt() {
+  local kf ex
+  kf="$(lore_vault_carry_file "$1" keep)"
+  [ -n "$kf" ] && [ -s "$kf" ] || return 0
+  while IFS= read -r ex; do
+    [ -n "$ex" ] && grep -qxF "$ex" "$kf" 2>/dev/null || continue
+    [ -n "$(git -C "$ex" status --porcelain 2>/dev/null)" ] && { printf '%s' "$ex"; return 0; }
+  done < <(lore_vault_wt_existing "$1" "$2" 2>/dev/null)
+  return 0
+}
+
 # lore_vault_rroot <vault> <project>: the directory a reader takes a project's vault
 # files from (#453); the read twin of lore_vault_wroot, and what `lore root --read`
 # prints. PR-mode vault: the project's newest existing session worktree (it holds the
@@ -943,7 +962,8 @@ lore_vault_wroot() {
 lore_vault_rroot() {
   local v="$1" proj="$2" wt=""
   if [ -n "$proj" ] && git -C "$v" rev-parse --git-dir >/dev/null 2>&1 && ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
-    wt="$(lore_vault_wt_existing "$v" "$proj" 2>/dev/null | tail -n 1)"
+    wt="$(lore_vault_kept_wt "$v" "$proj")"
+    [ -n "$wt" ] || wt="$(lore_vault_wt_existing "$v" "$proj" 2>/dev/null | tail -n 1)"
   fi
   printf '%s' "${wt:-$v}"
 }

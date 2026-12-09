@@ -405,6 +405,9 @@ check "abort: lore_vault_wt now returns the old worktree" "$A" "$(lore_vault_wt 
 out="$(bash "$LORE" root --vault "$V" --project p 2>/dev/null)"; rc=$?
 check "abort: lore root works again" 0 "$rc"
 has "abort: lore root prints the old worktree" "ROOT=$A" "$out"
+out="$(bash "$LORE" root --read --vault "$V" --project p 2>/dev/null)"
+has "abort: lore root --read prints the kept worktree" "$A" "$out"
+check "abort: lore_vault_rroot is the kept worktree" "$A" "$(lore_vault_rroot "$V" p 2>/dev/null)"
 out="$(bash "$LORE" carry --abort --vault "$V" --project p 2>/dev/null)"; rc=$?
 check "abort: again, nothing recorded: exit 0" 0 "$rc"
 has "abort: again is unchanged" "OUTCOME=unchanged" "$out"
@@ -448,7 +451,12 @@ mkdir -p "$A/digests" "$A/notes"; echo dg > "$A/digests/d.md"; echo nt > "$A/not
 out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] carry" --paths projects/p/status.md digests/d.md 2>"$TMP/err")"; rc=$?
 check "untracked: exit 0" 0 "$rc"
 check "untracked: auto-merge path carried and committed" dg "$(git -C "$V" show "$BR-2:digests/d.md")"
-has "untracked: other file named with the move command" "mv \"$A/notes/x.md\"" "$(cat "$TMP/err")"
+has "untracked: other file named with the move command" "mv '$A/notes/x.md'" "$(cat "$TMP/err")"
+check "shq: embedded quote and dollar" "'a'\\''b\$c'" "$(lore_shq "a'b\$c")"
+F="$TMP/pend"; printf '%s\t%s\n%s\t%s\n' "/x/[a]" "/n" "/x/b" "/n" > "$F"
+git init -q "$TMP/fg" >/dev/null 2>&1; printf '%s\t%s\n' "/x/[a]" "/n" > "$TMP/fg/.git/lore-carry-pending"
+lore_vault_carry_forget "$TMP/fg" "/x/[a]"
+check "forget: regex-special path removed exactly" "" "$(cat "$TMP/fg/.git/lore-carry-pending")"
 check "untracked: old worktree stays for the move" yes "$([ -d "$A" ] && echo yes || echo no)"
 check "untracked: the other file is still there" nt "$(cat "$A/notes/x.md")"
 
