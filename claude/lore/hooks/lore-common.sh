@@ -277,27 +277,35 @@ _lore_glob_seg() {
 }
 
 # _lore_glob_path <pattern> <path>: anchored whole-path match; "**" segment = 1+ segments.
+# Dynamic programming over (pattern segment, path segment): linear in path segments per
+# pattern segment, no backtracking, so several "**" segments stay fast. Restores the
+# caller's "set -f" state on return.
 _lore_glob_path() {
-  local IFS=/ pa fa
+  local IFS=/ pa fa had_f=0 np nf i k j any
+  case $- in *f*) had_f=1 ;; esac
   set -f
   pa=($1); fa=($2)
-  set +f
-  _lore_glob_rec 0 0
-}
-
-# _lore_glob_rec <pattern index> <path index>: reads pa/fa of _lore_glob_path (dynamic scope).
-_lore_glob_rec() {
-  local pi="$1" fi="$2" k
-  if [ "$pi" -ge "${#pa[@]}" ]; then [ "$fi" -ge "${#fa[@]}" ]; return; fi
-  [ "$fi" -lt "${#fa[@]}" ] || return 1
-  if [ "${pa[$pi]}" = "**" ]; then
-    for ((k = fi + 1; k <= ${#fa[@]}; k++)); do
-      _lore_glob_rec $((pi + 1)) "$k" && return 0
-    done
-    return 1
-  fi
-  _lore_glob_seg "${pa[$pi]}" "${fa[$fi]}" || return 1
-  _lore_glob_rec $((pi + 1)) $((fi + 1))
+  [ "$had_f" = 1 ] || set +f
+  np=${#pa[@]}; nf=${#fa[@]}
+  local cur=() nxt=()
+  cur[0]=1
+  for ((k = 1; k <= nf; k++)); do cur[k]=0; done
+  for ((i = 0; i < np; i++)); do
+    for ((k = 0; k <= nf; k++)); do nxt[k]=0; done
+    if [ "${pa[i]}" = "**" ]; then
+      any=0
+      for ((k = 1; k <= nf; k++)); do
+        [ "${cur[k-1]}" = 1 ] && any=1
+        nxt[k]=$any
+      done
+    else
+      for ((k = 0; k < nf; k++)); do
+        if [ "${cur[k]}" = 1 ] && _lore_glob_seg "${pa[i]}" "${fa[k]}"; then nxt[k+1]=1; fi
+      done
+    fi
+    for ((k = 0; k <= nf; k++)); do cur[k]=${nxt[k]}; done
+  done
+  [ "${cur[nf]}" = 1 ]
 }
 
 # lore_vault_offdefault <vault>: 0 when the vault checkout sits on a branch other

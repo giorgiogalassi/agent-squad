@@ -97,6 +97,26 @@ mkenv '{"vault_auto_merge": ["INDEX.md"]}'; branch b1 INDEX.md
 git -C "$V" update-ref -d refs/remotes/origin/main
 check "no origin ref" 1 "$(run b1)"
 
+# _lore_glob_path keeps the caller's set -f / set +f state (#710)
+out="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; set -f; _lore_glob_path "a/*/c" "a/b/c"; case $- in *f*) echo f;; *) echo nof;; esac' _ "$REPO_ROOT")"
+check "set -f survives _lore_glob_path" f "$out"
+out="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; set +f; _lore_glob_path "a/*/c" "a/b/c"; case $- in *f*) echo f;; *) echo nof;; esac' _ "$REPO_ROOT")"
+check "set +f survives _lore_glob_path" nof "$out"
+
+# several ** segments against a 12-segment path stay fast (#710), match and non-match
+P12="a/b/c/d/e/f/g/h/i/j/k/l"
+out="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; _lore_glob_path "**/c/**/h/**/l" "$2"; echo $?; _lore_glob_path "**/**/**/z" "$2"; echo $?' _ "$REPO_ROOT" "$P12" | tr '\n' ' ')"
+check "three ** segments match and reject" "0 1 " "$out"
+# Time only the two matcher calls, inside one bash process (the shell's own `time`,
+# so no interpreter startup is counted); budget 100 ms.
+ms="$(bash -c '. "$1/claude/lore/hooks/lore-common.sh"; TIMEFORMAT=%3R; time { _lore_glob_path "**/c/**/h/**/l" "$2"; _lore_glob_path "**/**/**/z" "$2"; }' _ "$REPO_ROOT" "$P12" 2>&1 >/dev/null | tail -n1 | tr -d '.' | sed 's/^0*//')"
+case "$ms" in
+  ''|*[!0-9]*) [ "$ms" = "" ] && ms=0 || ms="" ;;
+esac
+if [ -z "$ms" ]; then echo "skip: three ** segments timing (no usable timer output)"
+elif [ "$ms" -lt 100 ]; then ok "three ** segments under 100 ms (${ms} ms for both)"
+else bad "three ** segments too slow (${ms} ms)"; fi
+
 # no jq on PATH
 mkenv '{"vault_auto_merge": ["INDEX.md"]}'; branch b1 INDEX.md
 mkdir -p "$TMP/nojq"; for t in git bash dirname cat sed grep tr; do ln -sf "$(command -v $t)" "$TMP/nojq/$t"; done
