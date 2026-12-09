@@ -651,6 +651,7 @@ fi
 [ -n "$SIGNALS" ] && OUTPUT="${OUTPUT}${NL}### Signals${NL}${SIGNALS}"
 [ -n "$HEALTH" ] && OUTPUT="${OUTPUT}${NL}${HEALTH}${NL}"
 
+OUTPUT="${OUTPUT}${NL}When this session runs a check whose result decides a Next item (a dry run, a test, a verification), record it before ending: lore checkpoint --result \"<words from the ACTION line>\" \"<result>\".${NL}"
 OUTPUT="${OUTPUT}${NL}If the status looks stale next to the evidence, run /lore recover to rebuild it.${NL}"
 
 # Export final JSON — systemMessage shows in UI, hookSpecificOutput.additionalContext is injected as prompt context

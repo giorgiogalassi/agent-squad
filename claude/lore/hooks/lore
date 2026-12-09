@@ -15,6 +15,7 @@
 #   lore migrate links [--apply] [--vault <dir>] wikilinks to CommonMark root-relative links (#683)
 #   lore progress append|log|where ...           lore-progress.sh
 #   lore checkpoint --note <line>                lore-checkpoint.sh --note
+#   lore checkpoint --result <match> <line>      lore-checkpoint.sh --result (#700)
 #   lore decide|check|status-seed|journal-pointer|pr ...   lore-decide.sh, vault-check.sh,
 #                                                lore-status-seed.sh, lore-journal-pointer.sh,
 #                                                vault-pr.sh (arguments passed through verbatim)
@@ -702,7 +703,11 @@ cmd_resolve() {
 
 # checkpoint --note <line>: the only public form of lore-checkpoint.sh (a hook otherwise).
 cmd_checkpoint() {
-  [ "${1:-}" = --note ] && [ $# -ge 2 ] || lore_fail 2 "usage: lore checkpoint --note <line>"
+  case "${1:-}" in
+    --note) [ $# -ge 2 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
+    --result) [ $# -eq 3 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
+    *) lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
+  esac
   exec bash "$HOOK_DIR/lore-checkpoint.sh" "$@"
 }
 

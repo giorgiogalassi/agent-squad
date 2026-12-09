@@ -21,6 +21,12 @@
 # is never shown, so a skipped or failed run leaves one line in
 # <vault>/projects/<name>/.lore-checkpoint.log (overwritten each run).
 #
+# `lore-checkpoint.sh --result "<match>" "<line>"` (#700) is the live session's one write
+# path onto a Next item: it adds `RESULT: [YYYY-MM-DD] <line>` under the one ACTION: line
+# that contains <match> (fixed string), after the ACTION: line and any RESULT: lines already
+# there (so before a CONTEXT: line). Exit 0 written and committed, 2 usage, 10 refused (no
+# match, several matches, no status.md, vault not writable), 20 stamp or commit failed.
+#
 # Entry point for other writers (Cody, Ralph): `lore-checkpoint.sh --note "<line>"`
 # emits a `checkpoint` event (lore event); the next fold writes it inside
 # `## Last checkpoint` (3-line cap). Nothing is written or committed here. A note
@@ -59,13 +65,21 @@
 
 LOG=""
 bail() {
+  # --result (#700) is a verb with an exit code: a refusal is exit 10 on stderr, never a silent 0.
+  if [ "${MODE:-}" = result ]; then echo "lore-checkpoint: $1" >&2; exit 10; fi
   echo "lore-checkpoint: $1"
   [ -n "$LOG" ] && printf '[%s] %s\n' "$(date "+%Y-%m-%d %H:%M")" "$1" > "$LOG" 2>/dev/null
   exit 0
 }
 
-MODE=hook; NOTE=""
+MODE=hook; NOTE=""; RES_MATCH=""; RES_LINE=""
 case "${1:-}" in
+  --result)
+    RES_MATCH="${2:-}"; RES_LINE="${3:-}"
+    if [ -z "$RES_MATCH" ] || [ -z "$RES_LINE" ] || [ $# -ne 3 ]; then
+      echo 'usage: lore checkpoint --result "<match>" "<line>" (both non-empty)' >&2; exit 2
+    fi
+    MODE=result ;;
   --note) MODE=note; NOTE="${2:-}"; [ -n "$NOTE" ] || bail "--note needs a line, skipped" ;;
   --incidents) MODE=incidents ;;
 esac
@@ -426,6 +440,26 @@ stamp_own_write() {
   [ -n "$STATUS_SELF" ] || return 0
   bash "$HOOK_DIR/lore" stamp --file "$STATUS" --context headless --actor process:lore-checkpoint >/dev/null 2>&1 || true
 }
+
+# --result (#700): one RESULT line under one Next item, written where the rebuild writes.
+if [ "$MODE" = result ]; then
+  _one="$(printf '%s' "$RES_LINE" | tr '\r\n' '  ')"
+  _n="$(section "$STATUS" Next | RES_M="$RES_MATCH" awk '/^ACTION:/ && index($0, ENVIRON["RES_M"]) { n++ } END { print n + 0 }')"
+  [ "$_n" = 1 ] || bail "--result match found $_n ACTION lines in Next (need exactly 1), nothing written"
+  RES_OUT="$STATUS.res.$$"
+  RES_M="$RES_MATCH" RES_L="RESULT: [$(date +%Y-%m-%d)] $_one" awk '
+    /^## / { innext = (index($0, "## Next") == 1); if (pend) { print ins; pend = 0 } }
+    pend && !/^RESULT:/ { print ins; pend = 0 }
+    { print }
+    innext && !done && /^ACTION:/ && index($0, ENVIRON["RES_M"]) { pend = 1; ins = ENVIRON["RES_L"]; done = 1 }
+    END { if (pend) print ins }' "$STATUS" > "$RES_OUT" && mv "$RES_OUT" "$STATUS" \
+    || { rm -f "$RES_OUT"; bail "--result write failed, nothing written"; }
+  _rrc=0
+  bash "$HOOK_DIR/lore" stamp --file "$STATUS" --context in-session >/dev/null 2>&1 || _rrc=20
+  lcommit "lore: result $(lore_public_name "$VAULT" "$DISPLAY")" "projects/$DISPLAY/status.md" || _rrc=20
+  [ "$_rrc" = 0 ] || echo "lore-checkpoint: --result written, stamp or commit failed" >&2
+  exit "$_rrc"
+fi
 
 # --- Worktree session: checkpoint line only -------------------------------
 if [ "$TOP" != "$ROOT" ]; then

@@ -168,6 +168,13 @@ verbs (`summary`, `resolve`) follow the contract above.
   `okf`), 10 no vault or not a git repository, 20 a write or commit failed (written files on stderr).
 - `checkpoint --note <line>`: records one checkpoint event, the same as the SessionEnd hook's `--note`
   (folded into `status.md` later). Exit 2 without `--note <line>`.
+- `checkpoint --result "<match>" "<line>"` (#700): records a result on one `## Next` item of the current
+  project's `status.md`. `<match>` is a fixed string that must be found in exactly one `ACTION:` line. It
+  writes `RESULT: [YYYY-MM-DD] <line>` as one line directly under that `ACTION:` line, after any `RESULT:`
+  lines already there (before a `CONTEXT:` line), then `lore stamp` and a commit through `lore commit`.
+  Stdout is empty. Exit 0 written and committed, 2 empty or missing `<match>`/`<line>`, 10 refused with
+  one stderr line and nothing written (zero or several matches, with the count; no vault, mapping or
+  `status.md`; vault checkout off its default branch), 20 written but the stamp or commit failed.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
