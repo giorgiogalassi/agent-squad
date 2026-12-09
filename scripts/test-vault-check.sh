@@ -407,5 +407,23 @@ lacks "wikilink: worktrees not scanned" "w.md" "$out"
 check "wikilink: exit code unchanged" "$rc0" "$rc1"
 has "wikilink: rendered" "notes/n.md:3: wikilink outside code" "$(printf '%s\n' "VAULT_SCOPE=vault" "WIKILINK_LEFTOVER=notes/n.md:3" | bash "$VC" render)"
 
+# --fix commit answered "nothing to commit" (COMMIT=none, exit 10) in a PR-mode vault with a session
+# worktree (#705): not a failure, exit 0; any other exit 10 still fails. vault-check emits no OUTCOME.
+. "$REPO_ROOT/scripts/lib/lore-commit-stub.sh"
+make_commit_stub "$TMPROOT/lore/hooks" || exit 1
+mkfixvault() {  # mkfixvault <dir>: git vault with a stale INDEX row date that --fix repairs
+  mkvault "$1"
+  printf '# Status\nLast updated: 2026-10-10 09:00 by claude-code\n' > "$1/projects/clean/status.md"
+  sed -i.bak 's/| active | 2026-10-25 |/| active | 2026-10-05 |/' "$1/INDEX.md"; rm -f "$1/INDEX.md.bak"
+  git -C "$1" init -q && git -C "$1" add -A && git -C "$1" -c user.email=t@t -c user.name=t commit -qm init
+}
+VN="$TMPROOT/vfn"; mkfixvault "$VN"
+out="$(STUB_COMMIT=none bash "$VC" check --fix --vault "$VN" --project clean 2>/dev/null)"; rc=$?
+check "fix: nothing to commit exits 0" 0 "$rc"
+has "fix: nothing to commit still reports the repair" "FIXED_INDEX_ROW_DATE=clean" "$out"
+VN="$TMPROOT/vfo"; mkfixvault "$VN"
+STUB_COMMIT=other bash "$VC" check --fix --vault "$VN" --project clean >/dev/null 2>&1; rc=$?
+check "fix: other exit 10 still fails with 10" 10 "$rc"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
