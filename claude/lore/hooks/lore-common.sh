@@ -498,6 +498,10 @@ lore_vault_drop() {
   return 0
 }
 
+# lore_shq <string>: single-quote it for a shell, escaping embedded quotes. A sentinel
+# char keeps $(...) from stripping trailing newlines of the string.
+lore_shq() { local q; q="$(printf '%sx' "$1" | sed "s/'/'\\\\''/g")"; printf "'%s'" "${q%x}"; }
+
 # lore_vault_carry <vault> <old-worktree> <new-worktree>: move the uncommitted work of
 # <old-worktree> onto <new-worktree> (#705, #713). Carried: tracked changes, plus
 # untracked files under projects/ or matching the vault_auto_merge patterns. Other
@@ -509,9 +513,6 @@ lore_vault_drop() {
 # Nothing to move: 0. Applied: 0, the carried changes are removed from the old worktree.
 # Conflict: 10, both worktrees untouched, stderr gives the recovery steps and the
 # pair is recorded for `lore carry --abort`. The old worktree's branch is not touched.
-# lore_shq <string>: single-quote it for a shell, escaping embedded quotes.
-lore_shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
-
 lore_vault_carry() {
   local v="$1" old="$2" new="$3" td idx idx2 patch f p pp pats tree bad=""
   local nleft=0 left=""
