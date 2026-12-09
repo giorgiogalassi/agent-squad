@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.46.2 — 2026-12-09
+
+### Fixed
+
+- [#710] Lore: _lore_glob_path restores set -f; linear ** matching (#728; closes #710)
+
 ## 1.46.1 — 2026-12-09
 
 ### Fixed
