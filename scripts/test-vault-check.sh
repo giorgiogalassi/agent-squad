@@ -21,11 +21,11 @@ mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{lore,squad-incidents.sh} "$TMPROOT/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh} "$TMPROOT/hooks/../core/hooks"
+cp "$REPO_ROOT"/claude/core/hooks/squad-common.sh "$TMPROOT/hooks/../core/hooks/"
 VC="$TMPROOT/lore/hooks/vault-check.sh"
 
 # mkvault <dir>: clean vault with project "clean" (everything consistent).
-mkvault() {
+mkwl() {
   local v="$1"
   mkdir -p "$v/projects/clean/.squad"
   printf '{"projects":{"/clean":"clean"}}\n' > "$v/lore-config.json"
@@ -52,7 +52,9 @@ IDX
   printf '[2026-10-25 10:00] [ralph] start — batch: [#1]\n[2026-10-25 10:30] [ralph] end — resolved: 1\n' > "$v/projects/clean/.squad/session.log"
   printf 'x\n' > "$v/CLAUDE.md"
 }
-mkcm() { mkvault "$1"; sed -i.bak 's#\[\[projects/clean/status\\|clean\]\]#[clean](/projects/clean/status.md)#; s#\[\[projects/clean/status\]\]#[clean](/projects/clean/status.md)#' "$1/INDEX.md"; rm -f "$1/INDEX.md.bak"; }
+# mkvault: the default fixture, INDEX.md in CommonMark links (no WIKILINK_LEFTOVER); mkwl keeps the wikilink form.
+mkvault() { mkwl "$1"; sed -i.bak 's#\[\[projects/clean/status\\|clean\]\]#[clean](/projects/clean/status.md)#; s#\[\[projects/clean/status\]\]#[clean](/projects/clean/status.md)#' "$1/INDEX.md"; rm -f "$1/INDEX.md.bak"; }
+mkcm() { mkvault "$1"; }
 
 # ---- clean project: nothing at all
 V1="$TMPROOT/v1"; mkcm "$V1"
@@ -109,7 +111,7 @@ has "decisions missing" "DECISIONS_FILE=missing" "$out"
 has "status missing" "STATUS_FILE=missing" "$out"
 V3b="$TMPROOT/v3b"; mkvault "$V3b"; : > "$V3b/projects/clean/decisions.md"
 has "decisions empty" "DECISIONS_FILE=empty" "$(bash "$VC" check --vault "$V3b" --project clean)"
-V3c="$TMPROOT/v3c"; mkvault "$V3c"; sed -i.bak '/^| \[\[projects/d' "$V3c/INDEX.md"; rm -f "$V3c/INDEX.md.bak"
+V3c="$TMPROOT/v3c"; mkvault "$V3c"; sed -i.bak '/^| \[/d' "$V3c/INDEX.md"; rm -f "$V3c/INDEX.md.bak"
 has "no INDEX row" "INDEX_NO_ROW=clean" "$(bash "$VC" check --vault "$V3c" --project clean)"
 
 # status over budget
@@ -170,14 +172,14 @@ bash "$VC" check --fix --vault "$V5" --project clean >/dev/null
 check "fix on clean decisions.md: byte-identical" "$(cksum < "$TMPROOT/d5")" "$(cksum < "$V5/projects/clean/decisions.md")"
 
 # INDEX row added
-V6="$TMPROOT/v6"; mkvault "$V6"; sed -i.bak '/^| \[\[projects/d' "$V6/INDEX.md"; rm -f "$V6/INDEX.md.bak"
+V6="$TMPROOT/v6"; mkvault "$V6"; sed -i.bak '/^| \[/d' "$V6/INDEX.md"; rm -f "$V6/INDEX.md.bak"
 out="$(bash "$VC" check --fix --vault "$V6" --project clean)"
 has "fix: INDEX row added" "FIXED_INDEX_ROW_ADDED=clean" "$out"
 check "added row sits at the end of the Projects table" '| [clean](/projects/clean/status.md) | active | 2026-10-25 |' "$(grep -B1 '^$' "$V6/INDEX.md" | grep '^| \[clean')"
 has "Content section kept" "## Content" "$(cat "$V6/INDEX.md")"
 
 # ---- INDEX in CommonMark form (#682): same findings as the wikilink form; one wikilink fixture per matcher
-VW="$TMPROOT/vw"; mkvault "$VW"; VM="$TMPROOT/vm"; mkcm "$VM"
+VW="$TMPROOT/vw"; mkwl "$VW"; VM="$TMPROOT/vm"; mkcm "$VM"
 check "CommonMark twin: no INDEX findings" "" "$(bash "$VC" check --vault "$VM" --project clean | grep INDEX_)"
 for tw in "$VW" "$VM"; do
   sed -i.bak 's/| 2026-10-25 |/| 2026-10-05 |/' "$tw/INDEX.md"; rm -f "$tw/INDEX.md.bak"
@@ -187,28 +189,28 @@ has "ROW_BEHIND found in CommonMark form" "INDEX_ROW_BEHIND=2026-10-05" "$(bash 
 for tw in "$VW" "$VM"; do sed -i.bak '/^| \[/d' "$tw/INDEX.md"; rm -f "$tw/INDEX.md.bak"; done
 check "NO_ROW identical in both forms" "$(bash "$VC" check --vault "$VW" --project clean | grep INDEX_)" "$(bash "$VC" check --vault "$VM" --project clean | grep INDEX_)"
 has "NO_ROW reported" "INDEX_NO_ROW=clean" "$(bash "$VC" check --vault "$VM" --project clean)"
-VN1="$TMPROOT/vn1"; VN2="$TMPROOT/vn2"; mkvault "$VN1"; mkcm "$VN2"
+VN1="$TMPROOT/vn1"; VN2="$TMPROOT/vn2"; mkwl "$VN1"; mkcm "$VN2"
 for tw in "$VN1" "$VN2"; do mkdir -p "$tw/projects/zed"; printf '# s\n' > "$tw/projects/zed/status.md"; done
 check "NO_INDEX identical in both forms" "$(bash "$VC" check --vault "$VN1" --all | grep NO_INDEX)" "$(bash "$VC" check --vault "$VN2" --all | grep NO_INDEX)"
 has "NO_INDEX reported for a project without a row" "VAULT_PROJECT_NO_INDEX=zed" "$(bash "$VC" check --vault "$VN2" --all)"
 lacks "NO_INDEX quiet for a CommonMark row" "VAULT_PROJECT_NO_INDEX=clean" "$(bash "$VC" check --vault "$VN2" --all)"
 
 # fix updates a row in place in either form and appends nothing; label becomes CommonMark
-VI="$TMPROOT/vi"; mkvault "$VI"; sed -i.bak 's/| 2026-10-25 |/| 2026-10-05 |/' "$VI/INDEX.md"; rm -f "$VI/INDEX.md.bak"
+VI="$TMPROOT/vi"; mkwl "$VI"; sed -i.bak 's/| 2026-10-25 |/| 2026-10-05 |/' "$VI/INDEX.md"; rm -f "$VI/INDEX.md.bak"
 bash "$VC" check --fix --vault "$VI" --project clean >/dev/null
 check "wikilink row rewritten in place" "| [clean](/projects/clean/status.md) | active | 2026-10-25 |" "$(grep '^| \[' "$VI/INDEX.md")"
 VI2="$TMPROOT/vi2"; mkcm "$VI2"; sed -i.bak 's/| active | 2026-10-25 |/| paused | 2026-10-05 |/' "$VI2/INDEX.md"; rm -f "$VI2/INDEX.md.bak"
 bash "$VC" check --fix --vault "$VI2" --project clean >/dev/null
 check "CommonMark row keeps paused, date moves, none appended" "| [clean](/projects/clean/status.md) | paused | 2026-10-25 |" "$(grep '^| \[' "$VI2/INDEX.md")"
 check "fix rewrites a wikilink Status: line" "Status: [clean](/projects/clean/status.md)" "$(grep '^Status:' "$VI/INDEX.md")"
-VA="$TMPROOT/va"; mkvault "$VA"; printf 'Status: [[projects/q/status]]\n' > "$TMPROOT/sl"
+VA="$TMPROOT/va"; mkwl "$VA"; printf 'Status: [[projects/q/status]]\n' > "$TMPROOT/sl"
 r="$( . "$VC"; index_set_active "$VA/INDEX.md" q 2026-10-26 )"
 check "index_set_active writes CommonMark" "Status: [q](/projects/q/status.md)" "$(grep '^Status:' "$VA/INDEX.md")"
 r="$( . "$VC"; index_set_row "$VA/INDEX.md" q active 2026-10-26 )"
 check "new project row is CommonMark" "| [q](/projects/q/status.md) | active | 2026-10-26 |" "$(grep '^| \[q' "$VA/INDEX.md")"
 
 # self-heal: a wikilink row and a CommonMark row for one project -> one CommonMark row
-VH="$TMPROOT/vh"; mkvault "$VH"
+VH="$TMPROOT/vh"; mkwl "$VH"
 sed -i.bak 's#^| \[\[projects/clean/status.*#| [[projects/clean/status\\|clean]] | done | 2026-10-25 |\n| [clean](/projects/clean/status.md) | active | 2026-10-01 |#' "$VH/INDEX.md"; rm -f "$VH/INDEX.md.bak"
 out="$(bash "$VC" check --vault "$VH" --project clean)"
 check "check mode leaves a duplicate pair alone" "2" "$(grep -c '^| \[' "$VH/INDEX.md")"
@@ -216,7 +218,7 @@ out="$(bash "$VC" check --fix --vault "$VH" --project clean)"
 has "heal reported" "INDEX_ROW_HEALED=clean" "$out"
 check "one row left, from the newer row, CommonMark" "| [clean](/projects/clean/status.md) | done | 2026-10-25 |" "$(grep '^| \[' "$VH/INDEX.md")"
 lacks "second run does not heal again" "INDEX_ROW_HEALED" "$(bash "$VC" check --fix --vault "$VH" --project clean)"
-VH2="$TMPROOT/vh2"; mkvault "$VH2"
+VH2="$TMPROOT/vh2"; mkwl "$VH2"
 sed -i.bak 's#^| \[\[projects/clean/status.*#| [[projects/clean/status\\|clean]] | paused | 2026-10-25 |\n| [clean](/projects/clean/status.md) | active | 2026-10-25 |#' "$VH2/INDEX.md"; rm -f "$VH2/INDEX.md.bak"
 bash "$VC" check --fix --vault "$VH2" --project clean >/dev/null
 check "tie: the CommonMark row wins" "| [clean](/projects/clean/status.md) | active | 2026-10-25 |" "$(grep '^| \[' "$VH2/INDEX.md")"
@@ -392,18 +394,20 @@ printf '# arch v2\n' > "$ARCH11"   # uncommitted rewrite (fresh /seed): mtime is
 lacks "drift: dirty file uses its newer mtime" "ARCHITECTURE_DRIFT" "$(bash "$VC" check --vault "$V11" --project clean --repo "$R10")"
 
 # #685: WIKILINK_LEFTOVER warns on wikilinks outside code; exit code unchanged.
-V12="$TMPROOT/v12"; mkcm "$V12"
-bash "$VC" check --vault "$V12" --project clean >/dev/null 2>&1; rc0=$?
+V12="$TMPROOT/v12"; mkvault "$V12"
+bash "$VC" check --vault "$V12" --project clean --vault-wide >/dev/null 2>&1; rc0=$?
 mkdir -p "$V12/notes" "$V12/.obsidian" "$V12/.claude/worktrees/w"
 printf 'a\nb\nsee [[p]] here\n' > "$V12/notes/n.md"
 printf 'x\n```\n[[p]]\n```\nand `[[q]]` inline\n' > "$V12/notes/code.md"
+printf 'x\n~~~\n[[p]]\n~~~\nafter\n' > "$V12/notes/tilde.md"
 printf '[[o]]\n' > "$V12/.obsidian/o.md"; printf '[[w]]\n' > "$V12/.claude/worktrees/w/w.md"
 out="$(bash "$VC" check --vault "$V12" --project clean --vault-wide)"; rc1=$?
 has "wikilink: one finding with file:line" "WIKILINK_LEFTOVER=notes/n.md:3" "$out"
 check "wikilink: exactly one finding" "1" "$(printf '%s\n' "$out" | grep -c '^WIKILINK_LEFTOVER=')"
-lacks "wikilink: code fence and inline code give none" "code.md" "$out"
-lacks "wikilink: .obsidian and worktrees not scanned" "o.md" "$out"
-lacks "wikilink: worktrees not scanned" "w.md" "$out"
+lacks "wikilink: code fence and inline code give none" "notes/code.md" "$out"
+lacks "wikilink: ~~~ fence gives none" "notes/tilde.md" "$out"
+lacks "wikilink: .obsidian not scanned" ".obsidian/o.md" "$out"
+lacks "wikilink: worktrees not scanned" ".claude/worktrees/w/w.md" "$out"
 check "wikilink: exit code unchanged" "$rc0" "$rc1"
 has "wikilink: rendered" "notes/n.md:3: wikilink outside code" "$(printf '%s\n' "VAULT_SCOPE=vault" "WIKILINK_LEFTOVER=notes/n.md:3" | bash "$VC" render)"
 
