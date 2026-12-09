@@ -149,9 +149,11 @@ fi
 _paths="projects/$NAME/decisions.md"
 [ -f "$(dirname "$FILE")/decisions-archive.md" ] && _paths="$_paths projects/$NAME/decisions-archive.md"
 # shellcheck disable=SC2086
-bash "$HOOK_DIR/lore" commit --vault "$VAULT_PATH" --project "$NAME" --message "[lore] $(lore_public_name "$VAULT_PATH" "$NAME") decide $(date '+%Y-%m-%d %H:%M')" --paths $_paths >/dev/null || lore_commit_fail $?
+LORE_COMMIT_NONE=0
+_cout="$(bash "$HOOK_DIR/lore" commit --vault "$VAULT_PATH" --project "$NAME" --message "[lore] $(lore_public_name "$VAULT_PATH" "$NAME") decide $(date '+%Y-%m-%d %H:%M')" --paths $_paths)" || lore_commit_fail $? "$_cout"
 
-lore_emit OUTCOME applied; lore_emit CHANGED yes; lore_emit ENTRY "$ENTRY"; lore_emit ARCHIVED "$ARCHIVED"
+if [ "$LORE_COMMIT_NONE" = 1 ]; then lore_emit OUTCOME unchanged; lore_emit CHANGED no; else lore_emit OUTCOME applied; lore_emit CHANGED yes; fi
+lore_emit ENTRY "$ENTRY"; lore_emit ARCHIVED "$ARCHIVED"
 bash "$LINT" check "$FILE" | grep -E '^DECISIONS_(OVER_CAP|OVER_RULE_CAP|BULLETS)=' || true
 if [ "$STAMP_RC" != 0 ]; then
   printf '%s\n' "${STAMP_ERR:-lore stamp failed (exit $STAMP_RC)}" >&2

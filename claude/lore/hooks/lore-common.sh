@@ -441,15 +441,20 @@ CLOSED "*) ;; *) return 1 ;; esac
 # lore_vault_landed <vault> <branch> [gh]: 0 when the branch's work already reached
 # origin's main (merge, squash or rebase): its commits are ahead of main but every
 # file it changed equals main's, or (gh given, connected) a merged PR has this tip
-# as its head. A branch with no commits and a tip equal to main is empty, not landed.
+# as its head. A branch with no commits and a tip equal to main is empty, not landed;
+# so is one with no commits whose tip is the start commit lore_vault_wt recorded
+# (branch.<b>.loreStart, #705), however far main has moved since. Without a recorded
+# start (older branches) a 0-ahead branch whose tip differs from main counts as landed.
 lore_vault_landed() {
-  local v="$1" b="$2" br0 base n tip mb f any=0 oid
+  local v="$1" b="$2" br0 base n tip mb f any=0 oid start
   br0="$(git -C "$v" symbolic-ref -q --short HEAD)" || return 1
   case "$br0" in main|master) ;; *) br0="$(lore_vault_default_branch "$v")" || return 1 ;; esac
   base="$br0"; git -C "$v" rev-parse -q --verify "origin/$br0" >/dev/null 2>&1 && base="origin/$br0"
   tip="$(git -C "$v" rev-parse -q --verify "refs/heads/$b")" || return 1
   n="$(git -C "$v" rev-list --count "$base..$b" 2>/dev/null)"
   if [ "${n:-0}" -eq 0 ]; then
+    start="$(git -C "$v" config --get "branch.$b.loreStart" 2>/dev/null)"
+    [ -z "$start" ] || [ "$tip" != "$start" ] || return 1
     [ "$tip" != "$(git -C "$v" rev-parse "$base")" ]; return
   fi
   if [ "${3:-}" = gh ]; then
@@ -478,7 +483,43 @@ lore_vault_drop() {
     || { echo "squad: $3 already landed but $2 has uncommitted changes; left in place" >&2; return 1; }
   _cd="$(lore_git_common_dir "$1")"
   [ -n "$_cd" ] && echo "$3" >> "$_cd/lore-used-branches" 2>/dev/null
+  git -C "$1" config --unset "branch.$3.loreStart" >/dev/null 2>&1
   git -C "$1" branch -D "$3" >/dev/null 2>&1
+  return 0
+}
+
+# lore_vault_carry <vault> <old-worktree> <new-worktree>: move the uncommitted work of
+# <old-worktree> (tracked changes plus untracked files under projects/) onto
+# <new-worktree> with `git apply --3way` (#705). Nothing to move: 0. Applied: 0, the
+# old worktree's changes are discarded. Conflict: 10, both worktrees untouched, stderr
+# names both. The old worktree's branch is not touched here.
+lore_vault_carry() {
+  local v="$1" old="$2" new="$3" td idx patch f
+  [ -n "$(git -C "$old" status --porcelain 2>/dev/null)" ] || return 0
+  td="$(mktemp -d "${TMPDIR:-/tmp}/lore-carry.XXXXXX")" || return 10
+  idx="$td/index"; patch="$td/carry.patch"
+  # A private index: the old worktree's own index and files stay as they are.
+  if ! GIT_INDEX_FILE="$idx" git -C "$old" read-tree HEAD >/dev/null 2>&1 \
+     || ! GIT_INDEX_FILE="$idx" git -C "$old" add -u >/dev/null 2>&1; then
+    rm -rf "$td"; echo "squad: could not read the uncommitted changes of $old; not carried to $new" >&2; return 10
+  fi
+  while IFS= read -r -d '' f; do
+    GIT_INDEX_FILE="$idx" git -C "$old" add -- "$f" >/dev/null 2>&1
+  done < <(git -C "$old" ls-files -z --others --exclude-standard -- projects/ 2>/dev/null)
+  GIT_INDEX_FILE="$idx" git -C "$old" diff --cached --binary HEAD > "$patch" 2>/dev/null
+  if [ ! -s "$patch" ]; then rm -rf "$td"; return 0; fi
+  if ! git -C "$new" apply --3way --check "$patch" >/dev/null 2>&1 \
+     || ! git -C "$new" apply --3way "$patch" >/dev/null 2>&1; then
+    # A failed 3-way apply can leave conflict markers: put back what --check passed over.
+    if [ -n "$(git -C "$new" ls-files -u 2>/dev/null)" ]; then git -C "$new" reset -q --hard HEAD >/dev/null 2>&1; fi
+    rm -rf "$td"
+    echo "squad: uncommitted changes in $old conflict with $new; neither worktree was changed. Resolve by hand: apply the diff of $old onto $new" >&2
+    return 10
+  fi
+  rm -rf "$td"
+  git -C "$old" reset -q --hard HEAD >/dev/null 2>&1
+  git -C "$old" clean -fdq -- projects/ >/dev/null 2>&1
+  echo "squad: carried uncommitted changes from $old to $new" >&2
   return 0
 }
 
@@ -522,7 +563,7 @@ SQUAD_VAULT_LEVEL="_vault"
 # worktree is created: call it at the first write, never at session start or "just
 # in case" (#444); an empty <project> returns 10 and creates nothing.
 lore_vault_wt() {
-  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt ledger
+  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt ledger skipped=""
   _SQUAD_PR_CLOSED=""
   [ -n "${2:-}" ] || { echo "squad: no project for a vault session worktree; none created" >&2; return 10; }
   pub="$(lore_public_name "$v" "$2" | tr -c 'A-Za-z0-9._-' '-')"
@@ -543,8 +584,9 @@ lore_vault_wt() {
       if git -C "$v" show-ref -q --verify "refs/remotes/origin/$b"; then
         git -C "$v" fetch -q --prune origin >/dev/null 2>&1
       fi
-      if lore_vault_landed "$v" "$b"; then continue; fi
-      if lore_vault_pr_closed "$v" "$b"; then continue; fi
+      # A skipped worktree with uncommitted work is carried to the one used (#705).
+      if lore_vault_landed "$v" "$b"; then skipped="$skipped$ex 1"$'\n'; continue; fi
+      if lore_vault_pr_closed "$v" "$b"; then skipped="$skipped$ex 0"$'\n'; continue; fi
     fi
     open_wt="$ex"; nopen=$((nopen+1))
   done < <(lore_vault_wt_existing "$v" "$2")
@@ -552,6 +594,7 @@ lore_vault_wt() {
   if [ -n "$open_wt" ]; then
     wt="$open_wt"; b="lore/${wt##*/lore-}"
     [ "$cur" = "$br0" ] && lore_vault_level "$v" "$br0" "$b" "$wt"
+    lore_vault_carry_skipped "$v" "$wt" "$skipped" || return $?
     printf '%s' "$wt"; return 0
   fi
   ledger="$(lore_git_common_dir "$v")"; [ -n "$ledger" ] && ledger="$ledger/lore-used-branches"
@@ -581,10 +624,33 @@ lore_vault_wt() {
       git -C "$v" worktree add -q "$wt" "$b" >/dev/null 2>&1 || return 1
     else
       git -C "$v" worktree add -q -b "$b" "$wt" "$base" >/dev/null 2>&1 || return 1
+      # An empty session branch is not landed, whatever main does next (#705).
+      git -C "$v" config "branch.$b.loreStart" "$(git -C "$v" rev-parse "refs/heads/$b")" >/dev/null 2>&1
     fi
   fi
   [ "$cur" = "$br0" ] && lore_vault_level "$v" "$br0" "$b" "$wt"
+  lore_vault_carry_skipped "$v" "$wt" "$skipped" || return $?
   printf '%s' "$wt"
+}
+
+# lore_vault_carry_skipped <vault> <new-worktree> <list>: <list> holds "<worktree> <1|0>"
+# lines (1: its branch landed, 0: its PR closed unmerged). Carries each one's uncommitted
+# work to <new-worktree>; a landed one is then dropped. A closed-unmerged one keeps its
+# branch and worktree (the user's to delete). Returns 10 on the first conflict.
+lore_vault_carry_skipped() {
+  local v="$1" new="$2" sk skb flag
+  while IFS= read -r sk; do
+    [ -n "$sk" ] || continue
+    flag="${sk##* }"; sk="${sk% *}"
+    [ "$sk" != "$new" ] && [ -d "$sk" ] || continue
+    [ -n "$(git -C "$sk" status --porcelain 2>/dev/null)" ] || continue
+    lore_vault_carry "$v" "$sk" "$new" || return 10
+    skb="lore/${sk##*/lore-}"
+    [ "$flag" = 1 ] && { lore_vault_drop "$v" "$sk" "$skb" || true; }
+  done <<EOL
+$3
+EOL
+  return 0
 }
 
 # lore_dir_is_repo <vault> <name> <squad_dir>: 0 when SQUAD_DIR is a `context: repo`
@@ -625,7 +691,7 @@ lore_vault_wt_existing() {
 # restores them in the main checkout and commits there, so main stays level with
 # origin. Never fails the caller; on a worktree failure the change stays uncommitted.
 lore_vault_commit() {
-  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id=""
+  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc
   shift 3
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
@@ -650,7 +716,7 @@ lore_vault_commit() {
         fi
       done
     fi
-    wt="$(lore_vault_wt "$v" "$proj")" || { echo "squad: vault worktree failed; change left uncommitted" >&2; return 1; }
+    wt="$(lore_vault_wt "$v" "$proj")" || { _wrc=$?; [ "$_wrc" = 10 ] && return 10; echo "squad: vault worktree failed; change left uncommitted" >&2; return 1; }
     if [ "$off" = 1 ]; then
       :  # refusal already decided above
     else
@@ -684,6 +750,13 @@ lore_vault_commit() {
     return 10
   fi
   git -C "$root" add -- "$@" >/dev/null 2>&1
+  # Nothing to commit in the resolved root (#705): the write went to another worktree, or
+  # the paths are unchanged. Exit 10 instead of reporting success.
+  if git -C "$root" diff --cached --quiet -- "$@" >/dev/null 2>&1; then
+    echo "squad: no change to commit in $root for: $*; nothing committed" >&2
+    COMMIT_NOTHING=1
+    return 10
+  fi
   # No git identity (fresh CI runner) would fail the commit silently.
   git -C "$root" config user.name >/dev/null 2>&1 || _id="$_id -c user.name=lore"
   git -C "$root" config user.email >/dev/null 2>&1 || _id="$_id -c user.email=lore@localhost"
@@ -692,11 +765,24 @@ lore_vault_commit() {
   return 0
 }
 
-# lore_commit_fail <rc>: a writer's `lore commit` call returned <rc>: exit 10 (refused,
-# off the default branch of a direct-mode vault) or 20 instead of reporting applied.
-# The written file stays in place, uncommitted; lore's stderr already names the reason.
+# lore_commit_fail <rc> [<stdout of lore commit>]: a writer's `lore commit` call returned <rc>:
+# exit 10 (refused, off the default branch of a direct-mode vault) or 20 instead of reporting
+# applied. The written file stays in place, uncommitted; lore's stderr already names the reason.
+# Exception (#705): exit 10 together with the explicit stdout key COMMIT=none (PR-mode vault,
+# nothing to commit in the session worktree) is "unchanged": returns 0 with LORE_COMMIT_NONE=1
+# and the writer reports OUTCOME=unchanged / CHANGED=no. Any other exit 10, and 20, fail.
+# Call as: LORE_COMMIT_NONE=0; out="$(bash lore commit ...)" || lore_commit_fail $? "$out"
 lore_commit_fail() {
   [ "$1" = 0 ] && return 0
+  if [ "$1" = 10 ]; then
+    case "
+${2:-}
+" in
+      *"
+COMMIT=none
+"*) LORE_COMMIT_NONE=1; return 0 ;;
+    esac
+  fi
   lore_fail "$([ "$1" = 10 ] && echo 10 || echo 20)" "vault commit not made (lore commit exit $1); the written file is left uncommitted"
 }
 

@@ -51,10 +51,21 @@ verbs (`summary`, `resolve`) follow the contract above.
 - `commit [--vault <dir>] [--project <name>] [--message <msg>] --paths <p>...`:
   the only code that commits to the vault (lint check 13). Runs under one lock
   shared by every checkout of the vault. Emits `OUTCOME=applied|unchanged` and
-  `CHANGED=yes|no`. Exit 0 done or nothing to commit, 2 usage, 20 not a git
-  repository, lock wait timed out (`LORE_LOCK_WAIT` seconds, default 60) or
-  commit failed. A stale lock (dead pid, or older than 10 minutes) is broken
-  with a stderr notice.
+  `CHANGED=yes|no`. Exit 0 done or nothing to commit, 2 usage, 10 refused
+  (stderr says why: vault checkout off its default branch; uncommitted work of a
+  landed session worktree that conflicts with the current one, both named; in a
+  PR-mode vault with a session worktree of the project, none of `--paths` has a
+  change to commit: this case alone also prints the stdout key `COMMIT=none`, no
+  `OUTCOME`, so a caller tells it from every other exit 10 by that key, never by
+  the message text; the writers that call `lore commit` (`lore decide`,
+  `journal-pointer`, `map`, `check --fix`) treat `COMMIT=none` as unchanged:
+  `OUTCOME=unchanged`, `CHANGED=no` where they emit it, exit 0, and fail on any
+  other exit 10 as before), 20 not a git repository, lock wait timed out
+  (`LORE_LOCK_WAIT` seconds, default 60) or commit failed. A stale lock (dead
+  pid, or older than 10 minutes) is broken with a stderr notice. Uncommitted
+  changes in a landed session worktree are carried to the new session worktree
+  (`git apply --3way`) and the old worktree is dropped (`squad: carried
+  uncommitted changes from <old> to <new>`).
 - `event --project <p> --source <s> --kind log|checkpoint|progress|note --line <text> [--key <k>] [--vault <dir>]`:
   writes one event file `<state>/inbox/<id>.ev` through a dot-prefixed temp file
   and `mv`. Emits `OUTCOME=applied`, `CHANGED=yes`, `ID=<id>`. Exit 0 written, 2

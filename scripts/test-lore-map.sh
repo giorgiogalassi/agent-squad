@@ -199,5 +199,21 @@ check "off main (direct): lore-map exits 10" 10 "$rc"
 check "off main (direct): not reported applied" 0 "$(printf '%s' "$out" | grep -c 'OUTCOME=applied')"
 check "off main (direct): no commit on the feature branch" 1 "$(git -C "$V" rev-list --count feature/x)"
 
+# lore commit answers "nothing to commit" (COMMIT=none, exit 10) in a PR-mode vault with a
+# session worktree (#705): map reports unchanged, exit 0; any other exit 10 still fails.
+. "$REPO_ROOT/scripts/lib/lore-commit-stub.sh"
+make_commit_stub "$TMPROOT/lore/hooks" || exit 1
+V="$TMPROOT/vn1"; mkvault "$V"
+out="$(STUB_COMMIT=none bash "$LM" set --vault "$V" --root /w/shared --name shared 2>/dev/null)"; rc=$?
+check "map nothing to commit: exit 0" 0 "$rc"
+has "map nothing to commit: unchanged" "OUTCOME=unchanged" "$out"
+has "map nothing to commit: CHANGED=no" "CHANGED=no" "$out"
+V="$TMPROOT/vn2"; mkvault "$V"
+out="$(STUB_COMMIT=none bash "$LM" ignore --vault "$V" 2>/dev/null)"; rc=$?
+check "ignore nothing to commit: exit 0" 0 "$rc"
+has "ignore nothing to commit: unchanged" "OUTCOME=unchanged" "$out"
+V="$TMPROOT/vn3"; mkvault "$V"
+STUB_COMMIT=other bash "$LM" ignore --vault "$V" >/dev/null 2>&1; check "map other exit 10 still fails with 10" 10 "$?"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -67,8 +67,9 @@ if [ "$VERB" = ignore ]; then
   rc=0; ensure_ignore || rc=$?
   [ "$rc" = 20 ] && lore_fail 20 "cannot write $VAULT/.gitignore"
   if [ "$rc" = 1 ]; then lore_emit OUTCOME unchanged; lore_emit CHANGED no; exit 0; fi
-  is_git_vault && { bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "[lore] ignore local config" --paths .gitignore >/dev/null || lore_commit_fail $?; }
-  lore_emit OUTCOME applied; lore_emit CHANGED yes
+  LORE_COMMIT_NONE=0
+  is_git_vault && { _cout="$(bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "[lore] ignore local config" --paths .gitignore)" || lore_commit_fail $? "$_cout"; }
+  if [ "$LORE_COMMIT_NONE" = 1 ]; then lore_emit OUTCOME unchanged; lore_emit CHANGED no; else lore_emit OUTCOME applied; lore_emit CHANGED yes; fi
   exit 0
 fi
 
@@ -116,8 +117,10 @@ if [ "$TARGET" = local ]; then
   rc=0; ensure_ignore || rc=$?
   [ "$rc" = 20 ] && lore_fail 20 "cannot write $VAULT/.gitignore"
   if [ "$rc" = 0 ]; then
-    CHANGED=yes
-    is_git_vault && { bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "[lore] ignore local config" --paths .gitignore >/dev/null || lore_commit_fail $?; }
+    _prev="$CHANGED"; CHANGED=yes
+    LORE_COMMIT_NONE=0
+    is_git_vault && { _cout="$(bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "[lore] ignore local config" --paths .gitignore)" || lore_commit_fail $? "$_cout"; }
+    [ "$LORE_COMMIT_NONE" = 1 ] && CHANGED="$_prev"
   fi
 fi
 
@@ -132,9 +135,11 @@ else
     echo '{"projects":{}}' | jq --arg k "$ROOT" --arg n "$NAME" '.projects[$k] = $n' > "$TMP"
   fi || lore_fail 20 "jq failed; $(basename "$FILE") was not touched"
   mv "$TMP" "$FILE" || lore_fail 20 "cannot write $FILE"
-  CHANGED=yes
+  _prev="$CHANGED"; CHANGED=yes
   if [ "$TARGET" = tracked ]; then
-    is_git_vault && { bash "$HOOK_DIR/lore" commit --vault "$VAULT" --project "$NAME" --message "[lore] map project $NAME" --paths lore-config.json >/dev/null || lore_commit_fail $?; }
+    LORE_COMMIT_NONE=0
+    is_git_vault && { _cout="$(bash "$HOOK_DIR/lore" commit --vault "$VAULT" --project "$NAME" --message "[lore] map project $NAME" --paths lore-config.json)" || lore_commit_fail $? "$_cout"; }
+    [ "$LORE_COMMIT_NONE" = 1 ] && CHANGED="$_prev"
   fi
 fi
 
@@ -148,9 +153,10 @@ if [ "$TARGET" = local ]; then
     jq --arg k "$ROOT" 'del(.projects[$k])' "$TRK" > "$TTMP" || lore_fail 20 "jq failed; lore-config.json was not touched"
     mv "$TTMP" "$TRK" || lore_fail 20 "cannot write $TRK"
     # Message and project argument are name-free on purpose: no branch, worktree or PR title.
-    is_git_vault && { bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "[lore] unmap project from shared config" --paths lore-config.json >/dev/null || lore_commit_fail $?; }
+    LORE_COMMIT_NONE=0
+    is_git_vault && { _cout="$(bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "[lore] unmap project from shared config" --paths lore-config.json)" || lore_commit_fail $? "$_cout"; }
     echo "lore-map: the project name is still in the vault git history; history was not rewritten" >&2
-    CHANGED=yes
+    [ "$LORE_COMMIT_NONE" = 1 ] || CHANGED=yes
   fi
 fi
 if [ "$CHANGED" = yes ]; then lore_emit OUTCOME applied; else lore_emit OUTCOME unchanged; fi

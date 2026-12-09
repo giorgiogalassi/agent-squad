@@ -265,5 +265,95 @@ git -C "$V" switch -qc feature/x; echo x > "$V/projects/p/a.md"
 bash "$LORE" commit --vault "$V" --project p --paths projects/p/a.md >/dev/null 2>"$TMP/err.d"
 has "direct mode refusal names direct mode" "direct mode" "$(cat "$TMP/err.d")"
 
+# --- stranded vault writes (#705): empty branches stay open, landed worktrees are carried ---
+. "$REPO_ROOT/claude/lore/hooks/lore-common.sh"
+export LORE_NO_POST_PUSH=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+BR="lore/p-$D"
+mkorigin() {  # mkorigin <name>: PR-mode vault with a bare origin and projects/p/status.md
+  local v="$TMP/$1"
+  mkvault "$v"; git -C "$v" branch -M main
+  printf '{"vault_main": "pr"}\n' > "$v/lore-config.json"; echo v0 > "$v/projects/p/status.md"
+  git -C "$v" add -A; git -C "$v" commit -qm cfg
+  git init -q --bare -b main "$TMP/$1.git"; git -C "$v" remote add origin "$TMP/$1.git"
+  git -C "$v" push -q -u origin main 2>/dev/null; git -C "$v" remote set-head origin main >/dev/null 2>&1
+}
+origin_moves() {  # origin_moves <name> <file> <content>: another commit lands on origin/main
+  rm -rf "$TMP/$1.clone"; git clone -q "$TMP/$1.git" "$TMP/$1.clone" 2>/dev/null
+  git -C "$TMP/$1.clone" config user.name t; git -C "$TMP/$1.clone" config user.email t@t
+  mkdir -p "$(dirname "$TMP/$1.clone/$2")"; echo "$3" > "$TMP/$1.clone/$2"
+  git -C "$TMP/$1.clone" add -A; git -C "$TMP/$1.clone" commit -qm "land $2"
+  git -C "$TMP/$1.clone" push -q origin main 2>/dev/null; git -C "$TMP/$1" fetch -q origin
+}
+
+# 1. an empty session branch is never landed, whatever main does
+mkorigin zs1; V="$TMP/zs1"
+W1="$(lore_vault_wt "$V" p)"
+check "empty branch: start recorded" "$(git -C "$V" rev-parse "$BR")" "$(git -C "$V" config --get "branch.$BR.loreStart")"
+origin_moves zs1 projects/p/other.md x
+lore_vault_landed "$V" "$BR"; check "empty branch: not landed after main moved" 1 "$?"
+check "empty branch: lore_vault_wt reuses it" "$W1" "$(lore_vault_wt "$V" p 2>/dev/null)"
+git -C "$V" config --unset "branch.$BR.loreStart"
+lore_vault_landed "$V" "$BR"; check "no recorded start: old behaviour (landed)" 0 "$?"
+
+# landed (squash-merged) session worktree with an uncommitted edit
+landed_setup() {  # landed_setup <name>: A holds a landed commit (v1) and an uncommitted v2
+  mkorigin "$1"; local v="$TMP/$1" a
+  a="$(lore_vault_wt "$v" p)"; echo v1 > "$a/projects/p/status.md"
+  git -C "$a" add -A; git -C "$a" commit -qm "[lore] v1"
+  origin_moves "$1" projects/p/status.md v1                      # squash merge: same content, other commit
+  echo v2 > "$a/projects/p/status.md"
+  echo new > "$a/projects/p/extra.md"                          # untracked file under projects/
+}
+landed_setup zs2; V="$TMP/zs2"; A="$V/.claude/worktrees/lore-p-$D"
+lore_vault_landed "$V" "$BR"; check "carry: A is landed" 0 "$?"
+out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] carry" --paths projects/p/status.md projects/p/extra.md 2>"$TMP/err")"; rc=$?
+check "carry: exits 0" 0 "$rc"
+has "carry: applied" "OUTCOME=applied" "$out"
+has "carry: stderr line" "squad: carried uncommitted changes from $A to $V/.claude/worktrees/lore-p-$D-2" "$(cat "$TMP/err")"
+check "carry: committed on the new branch" "v2" "$(git -C "$V" show "$BR-2:projects/p/status.md")"
+check "carry: untracked file committed too" "new" "$(git -C "$V" show "$BR-2:projects/p/extra.md")"
+check "carry: old worktree removed" no "$([ -d "$A" ] && echo yes || echo no)"
+check "carry: old branch removed" "" "$(git -C "$V" branch --list "$BR")"
+
+# conflicting carry: exit 10, nothing changes
+landed_setup zs3; V="$TMP/zs3"; A="$V/.claude/worktrees/lore-p-$D"; N="$V/.claude/worktrees/lore-p-$D-2"
+git -C "$V" worktree add -q -b "$BR-2" "$N" origin/main >/dev/null 2>&1
+echo other > "$N/projects/p/status.md"; git -C "$N" add -A; git -C "$N" commit -qm other
+head_n="$(git -C "$N" rev-parse HEAD)"
+out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] carry" --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
+check "conflict: exits 10" 10 "$rc"
+check "conflict: no COMMIT=none marker (not nothing-to-commit)" 0 "$(printf '%s\n' "$out" | grep -c '^COMMIT=none')"
+has "conflict: names old worktree" "$A" "$(cat "$TMP/err")"
+has "conflict: names new worktree" "$N" "$(cat "$TMP/err")"
+check "conflict: old keeps its change" "v2" "$(cat "$A/projects/p/status.md")"
+check "conflict: new untouched" "other" "$(cat "$N/projects/p/status.md")"
+check "conflict: new has no conflict state" "" "$(git -C "$N" status --porcelain)"
+check "conflict: nothing committed" "$head_n" "$(git -C "$N" rev-parse HEAD)"
+
+# unchanged paths in a session worktree: exit 10
+mkorigin zs4; V="$TMP/zs4"; W="$(lore_vault_wt "$V" p)"
+out="$(bash "$LORE" commit --vault "$V" --project p --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
+check "unchanged path in a session worktree: exit 10" 10 "$rc"
+has "unchanged path: stderr names the path" "projects/p/status.md" "$(cat "$TMP/err")"
+has "unchanged path: stdout has the COMMIT=none line" "
+COMMIT=none
+" "
+$out
+"
+check "unchanged path: no OUTCOME= line on stdout" 0 "$(printf '%s\n' "$out" | grep -c '^OUTCOME=')"
+
+# pending in the checkout, but identical to what the session worktree already holds
+mkorigin zs5; V="$TMP/zs5"; W="$(lore_vault_wt "$V" p)"
+echo v1 > "$W/projects/p/status.md"; git -C "$W" add -A; git -C "$W" commit -qm "[lore] v1"
+echo v1 > "$V/projects/p/status.md"
+out="$(bash "$LORE" commit --vault "$V" --project p --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
+check "identical merge: exit 10" 10 "$rc"
+has "identical merge: stdout has the COMMIT=none line" "
+COMMIT=none
+" "
+$out
+"
+check "identical merge: no OUTCOME= line on stdout" 0 "$(printf '%s\n' "$out" | grep -c '^OUTCOME=')"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
