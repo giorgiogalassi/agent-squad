@@ -886,6 +886,30 @@ EOF7
 }
 
 
+# ---------------------------------------------------------------------
+# Check 24: every scripts/test-*.sh runs in a workflow (#647).
+# A test script no workflow names gives no CI protection. Either wire it
+# (hook-tests.yml / squad-lint.yml) or list it in
+# scripts/lint-allowlist-unwired-tests.txt as `<script> <reason>`.
+# Skipped when the tree has no .github/workflows (lint fixtures).
+# ---------------------------------------------------------------------
+check_tests_wired() {
+  local before="$VIOLATIONS" f b allow="scripts/lint-allowlist-unwired-tests.txt"
+  section "24. every scripts/test-*.sh is named in a workflow or allowlisted"
+  if [ ! -d .github/workflows ]; then
+    ok "no .github/workflows in this tree; check skipped"
+    return 0
+  fi
+  while IFS= read -r f; do
+    b="${f##*/}"
+    grep -rqF -- "scripts/$b" .github/workflows 2>/dev/null && continue
+    if [ -f "$allow" ] && grep -qE "^$b[[:space:]]+[^[:space:]#]" "$allow"; then continue; fi
+    fail "$f: named in no workflow and not in $allow (wire it in hook-tests.yml/squad-lint.yml, or allowlist it with a reason)"
+  done < <(find scripts -maxdepth 1 -type f -name 'test-*.sh' 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "every scripts/test-*.sh is wired or allowlisted"
+}
+
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -909,6 +933,7 @@ check_no_moved_path_refs
 check_no_removed_ready_refs
 check_lore_own_library
 check_lore_through_squad_lore
+check_tests_wired
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

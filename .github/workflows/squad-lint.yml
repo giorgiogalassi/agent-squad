@@ -46,6 +46,18 @@ jobs:
       - name: Test the hook-refs check
         run: bash scripts/test-squad-lint-hooks.sh
 
+      - name: Test the unwired-tests check
+        run: bash scripts/test-squad-lint-wired.sh
+
+      - name: Test the chisel-categories check
+        run: bash scripts/test-squad-lint-chisel.sh
+
+      - name: Test the tracker-verbs check
+        run: bash scripts/test-squad-lint-tracker.sh
+
+      - name: Test ste-lint
+        run: bash scripts/test-ste-lint.sh
+
       - name: Check the always-loaded token budget
         run: python3 claude/modules/prompt-audit/hooks/prompt-audit.py budget --plugin-root claude
 
