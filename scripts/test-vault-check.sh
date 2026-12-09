@@ -52,9 +52,10 @@ IDX
   printf '[2026-10-25 10:00] [ralph] start — batch: [#1]\n[2026-10-25 10:30] [ralph] end — resolved: 1\n' > "$v/projects/clean/.squad/session.log"
   printf 'x\n' > "$v/CLAUDE.md"
 }
+mkcm() { mkvault "$1"; sed -i.bak 's#\[\[projects/clean/status\\|clean\]\]#[clean](/projects/clean/status.md)#; s#\[\[projects/clean/status\]\]#[clean](/projects/clean/status.md)#' "$1/INDEX.md"; rm -f "$1/INDEX.md.bak"; }
 
 # ---- clean project: nothing at all
-V1="$TMPROOT/v1"; mkvault "$V1"
+V1="$TMPROOT/v1"; mkcm "$V1"
 out="$(bash "$VC" check --vault "$V1" --project clean)"
 check "clean project: no findings" "" "$out"
 check "clean project: render prints nothing" "" "$(printf '%s' "$out" | bash "$VC" render)"
@@ -176,7 +177,6 @@ check "added row sits at the end of the Projects table" '| [clean](/projects/cle
 has "Content section kept" "## Content" "$(cat "$V6/INDEX.md")"
 
 # ---- INDEX in CommonMark form (#682): same findings as the wikilink form; one wikilink fixture per matcher
-mkcm() { mkvault "$1"; sed -i.bak 's#\[\[projects/clean/status\\|clean\]\]#[clean](/projects/clean/status.md)#; s#\[\[projects/clean/status\]\]#[clean](/projects/clean/status.md)#' "$1/INDEX.md"; rm -f "$1/INDEX.md.bak"; }
 VW="$TMPROOT/vw"; mkvault "$VW"; VM="$TMPROOT/vm"; mkcm "$VM"
 check "CommonMark twin: no INDEX findings" "" "$(bash "$VC" check --vault "$VM" --project clean | grep INDEX_)"
 for tw in "$VW" "$VM"; do
@@ -277,7 +277,7 @@ has "orientation INDEX line" "INDEX.md: row says 2026-10-05, status.md says 2026
 has "orientation session line" "session.log: 1 start(s) without end" "$ctx"
 check "decisions bullets line printed once (saved findings folded in)" "1" "$(printf '%s\n' "$ctx" | grep -c "entries use '- \[YYYY-MM-DD\]' bullets")"
 # clean project: no block
-V8="$TMPROOT/v8"; mkvault "$V8"
+V8="$TMPROOT/v8"; mkcm "$V8"
 printf '{"projects":{"%s":"clean"}}\n' "$PROJ7" > "$V8/lore-config.json"
 o="$(cd "$PROJ7" && SECOND_BRAIN_PATH="$V8" bash "$TMPROOT/lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 lacks "clean project: orientation has no Vault health block" "Vault health" "$o"
@@ -390,6 +390,22 @@ touch "$ARCH11"   # fresh clone: mtime is now, commit date is old
 has "drift: committed file ages by commit date, not mtime" "ARCHITECTURE_DRIFT=" "$(bash "$VC" check --vault "$V11" --project clean --repo "$R10")"
 printf '# arch v2\n' > "$ARCH11"   # uncommitted rewrite (fresh /seed): mtime is newer
 lacks "drift: dirty file uses its newer mtime" "ARCHITECTURE_DRIFT" "$(bash "$VC" check --vault "$V11" --project clean --repo "$R10")"
+
+# #685: WIKILINK_LEFTOVER warns on wikilinks outside code; exit code unchanged.
+V12="$TMPROOT/v12"; mkcm "$V12"
+bash "$VC" check --vault "$V12" --project clean >/dev/null 2>&1; rc0=$?
+mkdir -p "$V12/notes" "$V12/.obsidian" "$V12/.claude/worktrees/w"
+printf 'a\nb\nsee [[p]] here\n' > "$V12/notes/n.md"
+printf 'x\n```\n[[p]]\n```\nand `[[q]]` inline\n' > "$V12/notes/code.md"
+printf '[[o]]\n' > "$V12/.obsidian/o.md"; printf '[[w]]\n' > "$V12/.claude/worktrees/w/w.md"
+out="$(bash "$VC" check --vault "$V12" --project clean --vault-wide)"; rc1=$?
+has "wikilink: one finding with file:line" "WIKILINK_LEFTOVER=notes/n.md:3" "$out"
+check "wikilink: exactly one finding" "1" "$(printf '%s\n' "$out" | grep -c '^WIKILINK_LEFTOVER=')"
+lacks "wikilink: code fence and inline code give none" "code.md" "$out"
+lacks "wikilink: .obsidian and worktrees not scanned" "o.md" "$out"
+lacks "wikilink: worktrees not scanned" "w.md" "$out"
+check "wikilink: exit code unchanged" "$rc0" "$rc1"
+has "wikilink: rendered" "notes/n.md:3: wikilink outside code" "$(printf '%s\n' "VAULT_SCOPE=vault" "WIKILINK_LEFTOVER=notes/n.md:3" | bash "$VC" render)"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

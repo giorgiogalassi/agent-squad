@@ -57,6 +57,10 @@
 #   OKF_TYPE_MISSING=<file>            Lore-owned file (lore_okf_type paths) with frontmatter, no type
 #   OKF_KEY_UNPREFIXED=<file> <key>    Lore-owned file key that is neither an OKF key nor x-*
 #   OKF_MIGRATE=lore migrate okf       once, when any OKF_TYPE_MISSING is present (#656)
+#   WIKILINK_LEFTOVER=<file>:<line>    (#685) a [[wikilink]] outside fenced and inline code, one
+#                                      per link (a warning, exit code unchanged). One lore_link_scan
+#                                      pass over every *.md outside dot-prefixed directories
+#                                      (.obsidian, .git, .claude/worktrees); report only.
 #   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or INDEX.md
 #                                      holding the real name of a local-only project (#401)
 #   VAULT_CONFIG_INVALID=<file>        lore-config(.local).json that fails to parse;
@@ -598,6 +602,8 @@ EOF2
   local fm; fm="$(check_frontmatter "$vault")"
   [ -n "$fm" ] && out="${out}${fm}${NL}"
   case "$fm" in *OKF_TYPE_MISSING=*) out="${out}OKF_MIGRATE=lore migrate okf${NL}" ;; esac
+  local wl; wl="$(check_wikilinks "$vault")"
+  [ -n "$wl" ] && out="${out}${wl}${NL}"
   out="${out}$(check_local_leak "$vault")"
   if [ -n "$out" ]; then emit VAULT_SCOPE vault; printf '%s' "$out"; fi
 }
@@ -728,6 +734,18 @@ check_frontmatter() {
   )
 }
 
+# check_wikilinks <vault> (#685): WIKILINK_LEFTOVER=<file>:<line> per wikilink outside code.
+# One lore_link_scan pass over the vault's *.md files; dot-prefixed directories are pruned.
+check_wikilinks() {
+  local vault="$1" f fl=()
+  while IFS= read -r -d '' f; do fl[${#fl[@]}]="$f"; done < <(
+    cd "$vault" 2>/dev/null && find . -mindepth 1 -name '.*' -prune -o -type f -name '*.md' -print0 2>/dev/null | LC_ALL=C sort -z
+  )
+  [ "${#fl[@]}" -gt 0 ] || return 0
+  ( cd "$vault" || exit 0
+    lore_link_scan "${fl[@]}" | awk -F'\t' '{ f = $1; sub(/^\.\//, "", f); print "WIKILINK_LEFTOVER=" f ":" $2 }' )
+}
+
 # check_local_leak <vault> (#401): LOCAL_LEAK=<file> <public name> for each tracked
 # file under projects/, squad-stats/ or INDEX.md that contains the real name of a
 # local-only project (a substring match, case-insensitive). The finding names the file and
@@ -783,6 +801,7 @@ render() {
       VAULT_STRAY_ROOT) echo "vault root: stray file $v" ;;
       VAULT_PROJECT_UNMAPPED) echo "projects/$v exists but no lore-config.json or lore-config.local.json entry maps a checkout to it (run /seed, or map it in lore-config.local.json for a local-only project)" ;;
       LOCAL_LEAK) echo "tracked file ${v% *} contains the real name of a local-only project (public name ${v##* }): remove it and rewrite stats rows with: squad-stats.py collect --fix" ;;
+      WIKILINK_LEFTOVER) echo "$v: wikilink outside code; use a CommonMark link" ;;
       FRONTMATTER_INVALID) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* })" ;;
       FRONTMATTER_UNCHECKED) echo "${v%% *}: frontmatter construct ${v#* } is not checked (outside the Lore subset)" ;;
       OKF_TYPE_MISSING) echo "$v: Lore-owned file has frontmatter and no type (run lore stamp)" ;;
