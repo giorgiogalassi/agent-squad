@@ -335,6 +335,25 @@ mkorigin zs4; V="$TMP/zs4"; W="$(lore_vault_wt "$V" p)"
 out="$(bash "$LORE" commit --vault "$V" --project p --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
 check "unchanged path in a session worktree: exit 10" 10 "$rc"
 has "unchanged path: stderr names the path" "projects/p/status.md" "$(cat "$TMP/err")"
+has "unchanged path: stdout has the COMMIT=none line" "
+COMMIT=none
+" "
+$out
+"
+check "unchanged path: no OUTCOME= line on stdout" 0 "$(printf '%s\n' "$out" | grep -c '^OUTCOME=')"
+
+# pending in the checkout, but identical to what the session worktree already holds
+mkorigin zs5; V="$TMP/zs5"; W="$(lore_vault_wt "$V" p)"
+echo v1 > "$W/projects/p/status.md"; git -C "$W" add -A; git -C "$W" commit -qm "[lore] v1"
+echo v1 > "$V/projects/p/status.md"
+out="$(bash "$LORE" commit --vault "$V" --project p --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
+check "identical merge: exit 10" 10 "$rc"
+has "identical merge: stdout has the COMMIT=none line" "
+COMMIT=none
+" "
+$out
+"
+check "identical merge: no OUTCOME= line on stdout" 0 "$(printf '%s\n' "$out" | grep -c '^OUTCOME=')"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
