@@ -136,7 +136,7 @@ check "linked worktree leaves no lock in its own git dir" 0 "$(ls "$V/.git/workt
 V="$TMP/v9"; mkvault "$V"
 echo x > "$V/projects/p/a.md"
 LORE_TEST_RELEASE_SWAP=1 bash "$LORE" commit --vault "$V" --project p --message "[lore] rel" --paths projects/p/a.md >/dev/null 2>&1
-check "release keeps a newer holder's lock" "PID=424242" "$(sed -n 1p "$V/.git/lore.lock/owner" 2>/dev/null)"
+check "release keeps a newer holder's lock" "PID=424242" "$(sed -n 1p "$V/.git/lore.lock" 2>/dev/null)"
 
 # lock is a file taken with O_EXCL (#719); legacy directory locks are still honoured
 # lock file: dead pid is broken
