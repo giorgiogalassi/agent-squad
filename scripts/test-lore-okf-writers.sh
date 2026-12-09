@@ -98,5 +98,17 @@ check "rebuild prompt: no bare project" 0 "$(printf '%s' "$PROMPT_LINE" | sed 's
 check "seed template: no bare project:" 0 "$(grep -cE '^project: ' "$REPO_ROOT/claude/skills/seed/SKILL.md")"
 check "lore agent template: no bare project:" 0 "$(grep -cE '^project: ' "$REPO_ROOT/claude/lore/agents/lore.md")"
 
+# 5. lore commit answers "nothing to commit" (COMMIT=none, exit 10) in a PR-mode vault with a
+# session worktree (#705): decide reports unchanged, exit 0; any other exit 10 still fails.
+. "$REPO_ROOT/scripts/lib/lore-commit-stub.sh"
+make_commit_stub "$HK" || exit 1
+newvault v5
+OUT="$(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" STUB_COMMIT=none bash "$HK/lore-decide.sh" "Same: again" --project p 2>/dev/null)"; RC=$?
+check "decide nothing to commit: exit 0" 0 "$RC"
+check "decide nothing to commit: OUTCOME=unchanged" 1 "$(printf '%s\n' "$OUT" | grep -cx 'OUTCOME=unchanged')"
+check "decide nothing to commit: CHANGED=no" 1 "$(printf '%s\n' "$OUT" | grep -cx 'CHANGED=no')"
+newvault v6
+(cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" STUB_COMMIT=other bash "$HK/lore-decide.sh" "Other: x" --project p >/dev/null 2>&1); check "decide other exit 10 still fails with 10" 10 "$?"
+
 echo "passed: $PASS failed: $FAIL"
 [ "$FAIL" = 0 ]

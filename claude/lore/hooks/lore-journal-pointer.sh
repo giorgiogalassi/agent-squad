@@ -129,9 +129,11 @@ if [ -z "$WROTE" ]; then
   exit 0
 fi
 
+LORE_COMMIT_NONE=0
 if [ "$(git -C "$VAULT" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$VAULT" && pwd -P)" ]; then
   # shellcheck disable=SC2086
-  bash "$HOOK_DIR/lore" commit --vault "$VAULT" --project "$NAME" --message "[lore] $(lore_public_name "$VAULT" "$NAME") journal pointer" --paths $WROTE >/dev/null || lore_commit_fail $?
+  _cout="$(bash "$HOOK_DIR/lore" commit --vault "$VAULT" --project "$NAME" --message "[lore] $(lore_public_name "$VAULT" "$NAME") journal pointer" --paths $WROTE)" || lore_commit_fail $? "$_cout"
 fi
-lore_emit OUTCOME applied; lore_emit CHANGED yes; lore_emit JOURNAL "$STATE"
+if [ "${LORE_COMMIT_NONE:-0}" = 1 ]; then lore_emit OUTCOME unchanged; lore_emit CHANGED no; else lore_emit OUTCOME applied; lore_emit CHANGED yes; fi
+lore_emit JOURNAL "$STATE"
 exit 0

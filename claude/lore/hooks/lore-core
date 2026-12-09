@@ -140,8 +140,11 @@ cmd_commit() {
   LOCK="$gitdir/lore.lock"
   lock_acquire "$LOCK" "${LORE_LOCK_WAIT:-60}" || lore_fail 20 "vault lock busy: $LOCK"
   trap lock_release EXIT
+  COMMIT_NOTHING=0
   commit_locked "$vault" "$proj" "$msg" "${paths[@]}" || {
-    [ "$?" = 10 ] && lore_fail 10 "nothing committed (vault checkout off its default branch ($(lore_vault_mode_word "$vault")), a carry-over conflict, or no change in the paths; see stderr above)"
+    _crc=$?
+    [ "$_crc" = 10 ] && [ "$COMMIT_NOTHING" = 1 ] && lore_emit COMMIT none
+    [ "$_crc" = 10 ] && lore_fail 10 "nothing committed (vault checkout off its default branch ($(lore_vault_mode_word "$vault")), a carry-over conflict, or no change in the paths; see stderr above)"
     lore_fail 20 "vault commit failed; change left uncommitted"
   }
   # Release the commit lock first: the push never runs under it (#679).
@@ -149,7 +152,7 @@ cmd_commit() {
   # A PR-mode vault with a session worktree of the project: none of the paths has a change
   # to commit there (#705). Exit 10 rather than success, so a write that went elsewhere or
   # was never made is noticed. Direct and local-only vaults keep OUTCOME=unchanged, exit 0.
-  [ "$COMMIT_NO_CHANGE_WT" = 1 ] && lore_fail 10 "no change to commit in the session worktree of $proj for: ${paths[*]}; nothing committed"
+  [ "$COMMIT_NO_CHANGE_WT" = 1 ] && { lore_emit COMMIT none; lore_fail 10 "no change to commit in the session worktree of $proj for: ${paths[*]}; nothing committed"; }
   [ "$COMMIT_OUTCOME" = applied ] && post_commit_push "$vault" "$proj"
   lore_emit OUTCOME "$COMMIT_OUTCOME"; lore_emit CHANGED "$([ "$COMMIT_OUTCOME" = applied ] && echo yes || echo no)"
 }

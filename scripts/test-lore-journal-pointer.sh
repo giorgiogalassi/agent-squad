@@ -90,5 +90,19 @@ esac
 bash "$JP" --vault "$TMPROOT/v3" --project nope --root "$TMPROOT/root" --context repo >/dev/null 2>&1; check "unknown project: exit 10" "10" "$?"
 bash "$JP" --bogus >/dev/null 2>&1; check "bad option: exit 2" "2" "$?"
 
+# lore commit answers "nothing to commit" (COMMIT=none, exit 10) in a PR-mode vault with a
+# session worktree (#705): unchanged, exit 0. Any other exit 10 still fails.
+. "$REPO_ROOT/scripts/lib/lore-commit-stub.sh"
+make_commit_stub "$TMPROOT/lore/hooks" || exit 1
+V="$TMPROOT/vn"; mkvault "$V"; git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm init
+out="$(STUB_COMMIT=none bash "$JP" --vault "$V" --project p --root "$TMPROOT/root" --context repo 2>/dev/null)"; rc=$?
+check "nothing to commit: exit 0" 0 "$rc"
+has "nothing to commit: unchanged" "OUTCOME=unchanged" "$out"
+has "nothing to commit: CHANGED=no" "CHANGED=no" "$out"
+V="$TMPROOT/vo"; mkvault "$V"; git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm init
+STUB_COMMIT=other bash "$JP" --vault "$V" --project p --root "$TMPROOT/root" --context repo >/dev/null 2>&1; check "other exit 10 still fails with 10" 10 "$?"
+V="$TMPROOT/vf"; mkvault "$V"; git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm init
+STUB_COMMIT=fail bash "$JP" --vault "$V" --project p --root "$TMPROOT/root" --context repo >/dev/null 2>&1; check "commit exit 20 still fails with 20" 20 "$?"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

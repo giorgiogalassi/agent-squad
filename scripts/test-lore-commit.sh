@@ -322,6 +322,7 @@ echo other > "$N/projects/p/status.md"; git -C "$N" add -A; git -C "$N" commit -
 head_n="$(git -C "$N" rev-parse HEAD)"
 out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] carry" --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
 check "conflict: exits 10" 10 "$rc"
+check "conflict: no COMMIT=none marker (not nothing-to-commit)" 0 "$(printf '%s\n' "$out" | grep -c '^COMMIT=none')"
 has "conflict: names old worktree" "$A" "$(cat "$TMP/err")"
 has "conflict: names new worktree" "$N" "$(cat "$TMP/err")"
 check "conflict: old keeps its change" "v2" "$(cat "$A/projects/p/status.md")"
@@ -331,7 +332,7 @@ check "conflict: nothing committed" "$head_n" "$(git -C "$N" rev-parse HEAD)"
 
 # unchanged paths in a session worktree: exit 10
 mkorigin zs4; V="$TMP/zs4"; W="$(lore_vault_wt "$V" p)"
-bash "$LORE" commit --vault "$V" --project p --paths projects/p/status.md >/dev/null 2>"$TMP/err"; rc=$?
+out="$(bash "$LORE" commit --vault "$V" --project p --paths projects/p/status.md 2>"$TMP/err")"; rc=$?
 check "unchanged path in a session worktree: exit 10" 10 "$rc"
 has "unchanged path: stderr names the path" "projects/p/status.md" "$(cat "$TMP/err")"
 

@@ -754,6 +754,7 @@ lore_vault_commit() {
   # the paths are unchanged. Exit 10 instead of reporting success.
   if git -C "$root" diff --cached --quiet -- "$@" >/dev/null 2>&1; then
     echo "squad: no change to commit in $root for: $*; nothing committed" >&2
+    COMMIT_NOTHING=1
     return 10
   fi
   # No git identity (fresh CI runner) would fail the commit silently.
@@ -764,11 +765,24 @@ lore_vault_commit() {
   return 0
 }
 
-# lore_commit_fail <rc>: a writer's `lore commit` call returned <rc>: exit 10 (refused,
-# off the default branch of a direct-mode vault) or 20 instead of reporting applied.
-# The written file stays in place, uncommitted; lore's stderr already names the reason.
+# lore_commit_fail <rc> [<stdout of lore commit>]: a writer's `lore commit` call returned <rc>:
+# exit 10 (refused, off the default branch of a direct-mode vault) or 20 instead of reporting
+# applied. The written file stays in place, uncommitted; lore's stderr already names the reason.
+# Exception (#705): exit 10 together with the explicit stdout key COMMIT=none (PR-mode vault,
+# nothing to commit in the session worktree) is "unchanged": returns 0 with LORE_COMMIT_NONE=1
+# and the writer reports OUTCOME=unchanged / CHANGED=no. Any other exit 10, and 20, fail.
+# Call as: LORE_COMMIT_NONE=0; out="$(bash lore commit ...)" || lore_commit_fail $? "$out"
 lore_commit_fail() {
   [ "$1" = 0 ] && return 0
+  if [ "$1" = 10 ]; then
+    case "
+${2:-}
+" in
+      *"
+COMMIT=none
+"*) LORE_COMMIT_NONE=1; return 0 ;;
+    esac
+  fi
   lore_fail "$([ "$1" = 10 ] && echo 10 || echo 20)" "vault commit not made (lore commit exit $1); the written file is left uncommitted"
 }
 

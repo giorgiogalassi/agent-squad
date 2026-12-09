@@ -877,7 +877,7 @@ main() {
     done <<< "$FIXED_FILES"
     # --all (no project name): the fixes span projects, so they are vault-level (#444).
     local who=(--vault-level); [ -n "$name" ] && who=(--project "$name")
-    [ "${#paths[@]}" -gt 0 ] && { bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $(now_ts)" --paths "${paths[@]}" >/dev/null || lore_commit_fail $?; }
+    [ "${#paths[@]}" -gt 0 ] && { local cout; cout="$(bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $(now_ts)" --paths "${paths[@]}")" || lore_commit_fail $? "$cout"; }
   fi
   return 0
 }
