@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.43.0 — 2026-12-09
+
+### Added
+
+- [#685] Warn on leftover wikilinks in vault-check (#701; closes #685)
+
 ## 1.42.0 — 2026-12-08
 
 ### Added
