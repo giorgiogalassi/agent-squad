@@ -32,9 +32,12 @@ lock_owner_text() {
   tr '\n' ' ' < "$1/owner" 2>/dev/null
 }
 
-# lock_mtime <path>: modification time in epoch seconds (BSD or GNU stat).
+# lock_mtime <path>: modification time in epoch seconds (BSD or GNU stat). GNU
+# first: GNU `stat -f` is filesystem status and exits 0 with non-numeric text, so
+# trying the BSD form first never reaches the fallback on Linux. BSD `stat -c`
+# fails (no such option), which falls through to `-f %m`.
 lock_mtime() {
-  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null
 }
 
 # lock_is_stale <lockdir>: 0 when the owner is gone, malformed or too old. A lock
