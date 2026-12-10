@@ -266,7 +266,10 @@ is missing, with the `squad-lore` fix message on stderr. This is intended, read-
 included: the graph cache and output live in the vault, so there is nothing to read or write
 without it. Only when the session env already names the project (`SQUAD_PROJECT_ROOT`,
 `SQUAD_DIR`, `SQUAD_VAULT_PATH`) and no vault session worktree exists is Lore not called, and the
-verb runs.  Every verb calls the resolution at its start, before it reads its flags' paths.
+verb runs.  `extract`, `diff`, `check` and `event` call the resolution once, after parsing
+and validating their flags and before they read any flag's path. `render` calls it only when it
+needs the vault: with neither `--graph` nor `--diff` it resolves the default graph and page
+locations, and with either flag it does not call the resolution at all.
 
 ## Exception: `squad-stats.py report`
 
