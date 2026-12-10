@@ -20,6 +20,11 @@ cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$REPO_ROOT/claude/hooks/squad-d
 cp "$REPO_ROOT"/claude/core/hooks/squad-common.sh "$REPO_ROOT"/claude/core/hooks/squad-lore "$TMPROOT/core/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"
 SUT="$TMPROOT/hooks/squad-denials.sh"
+# squad-lore needs the Lore shim (#740 moved project resolution there); install one under a
+# temp XDG_DATA_HOME instead of relying on the host having Lore installed (CI does not).
+export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/bin"
+printf '#!/bin/sh\nLORE_PLUGIN_DIR=%s\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$TMPROOT/lore" > "$XDG_DATA_HOME/lore/bin/lore"
+chmod 755 "$XDG_DATA_HOME/lore/bin/lore"
 # Fake claude: any model call would be a test bug.
 printf '#!/bin/sh\necho "fake claude called" >> "%s/claude-called"\nexit 1\n' "$TMPROOT" > "$TMPROOT/fakebin/claude"
 chmod +x "$TMPROOT/fakebin/claude"

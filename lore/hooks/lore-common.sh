@@ -55,9 +55,11 @@ lore_squad_has_skill() {
 # exits 0 with no stdout. key = <action>-<cksum of the full payload>-<transcript byte size at
 # firing>; the action keeps lore-env.sh and lore-orient.sh (same SessionStart payload) apart,
 # and the size makes consecutive Stop turns (a growing transcript) distinct. session_id is not
-# used. An empty payload or LORE_GUARD_OFF=1 never guards. Dirs older than 24 hours are
-# removed here, on every call. Not used by the `lore checkpoint --note` CLI. Never fails
-# the hook: any error to create the guard root lets the action run.
+# a key part of its own (it is only inside the payload checksum), but its presence is checked: a
+# payload with neither transcript_path nor session_id cannot tell one firing from the next, so it
+# bypasses the guard. An empty payload and LORE_GUARD_OFF=1 never guard either. Dirs older than
+# 24 hours are removed here, on every call. Not used by the `lore checkpoint --note` CLI. Never
+# fails the hook: any error to create the guard root lets the action run.
 lore_guard() {
   local action="$1" payload="${2:-}" root tp size sum key
   [ -z "${LORE_GUARD_OFF:-}" ] || return 0
@@ -70,6 +72,11 @@ lore_guard() {
     tp="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null)"
   else
     tp="$(printf '%s' "$payload" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  fi
+  # A payload with neither a transcript path nor a session id cannot tell one firing from the
+  # next (its key would repeat for 24 hours): never guard it, run the action.
+  if [ -z "$tp" ]; then
+    case "$payload" in *'"session_id"'*) ;; *) return 0 ;; esac
   fi
   size=0
   [ -n "$tp" ] && [ -f "$tp" ] && size="$(wc -c < "$tp" 2>/dev/null | tr -d ' ')"

@@ -8,6 +8,7 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-progress
+export LORE_GUARD_OFF=1   # the pr and direct loops replay one identical hook payload; the once-per-firing guard (#598) is tested in test-lore-guard.sh
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
