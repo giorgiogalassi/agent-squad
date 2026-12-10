@@ -5,8 +5,8 @@ name: Plugin version
 # (agent-squad), one that changes lore/ bumps lore/.claude-plugin/plugin.json (lore),
 # both when both changed, each from the labels on the PR and on its closing issues
 # (the same label applies to both). scripts/plugin-version-bump.sh --files-from
-# prints the targets. First release: while lore's manifest is absent on the PR's
-# base the PR does not bump lore (no bump past 1.0.0). Label rule:
+# prints the targets. First release: a plugin with no `<plugin>--v*`
+# tag yet is not bumped (no bump past 1.0.0 before the first tag). Label rule:
 #   breaking-change -> major, enhancement -> minor, bug -> patch,
 #   documentation only or no qualifying label -> no bump (a notice is logged).
 # The computation lives in scripts/plugin-version-bump.sh (tested by
@@ -108,20 +108,13 @@ jobs:
           # reading as "no plugin files" through a pipe.
           files_changed="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')"
 
-          # First release (#600): while lore/.claude-plugin/plugin.json is absent on
-          # the PR's base, the PR that creates lore must not bump it past 1.0.0; the
-          # release job tags the manifest version instead. Only a 404 means absent.
-          skip_args=""
-          if lore_err="$(gh api "repos/$REPO/contents/lore/.claude-plugin/plugin.json?ref=$BASE_SHA" --silent 2>&1)"; then
-            :
-          elif printf '%s' "$lore_err" | grep -q '404'; then
-            skip_args="--skip lore"
-          else
-            echo "::error::cannot read lore manifest at base $BASE_SHA: $lore_err"
-            exit 1
-          fi
-          # shellcheck disable=SC2086
-          targets_out="$(printf '%s\n' "$files_changed" | bash scripts/plugin-version-bump.sh --files-from - $skip_args)"
+          # First release (#600): a plugin with no `<plugin>--v*` tag yet is never bumped
+          # (lore 1.0.0 and agent-squad 1.47.0 already sit on main with no tag); the release
+          # job tags the manifest versions as they are. Tags are read through the API
+          # (the checkout is shallow); this replaces a check for an absent lore manifest.
+          tags="$(gh api --paginate "repos/$REPO/git/matching-refs/tags/" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          skip_args=(--tags "$tags")
+          targets_out="$(printf '%s\n' "$files_changed" | bash scripts/plugin-version-bump.sh --files-from - "${skip_args[@]}")"
           targets="$(printf '%s\n' "$targets_out" | sed -n 's/^TARGETS=//p')"
           if [ -z "$targets" ]; then
             echo "::notice::PR #$PR changes neither claude/ nor lore/ (or only a skipped first-release plugin): no plugin bump"
@@ -245,6 +238,7 @@ jobs:
     needs: bump
     # Runs after a merge (bump done or not needed) or by hand; never after a failed bump,
     # whose PR is still open and whose manifests are not on main yet.
+    # Intentionally runs on every merged PR (idempotent tagging) and runs the tag check.
     if: >-
       always() &&
       (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true) &&

@@ -502,8 +502,8 @@ was deleted in #595; its callers use `squad-lore progress` and `squad-run.sh`.
 - `plugin-version-bump.sh --files-from <file|-> [--skip <plugin>]...` (targets mode) reads changed
   file names and prints `TARGETS=<space-separated names>` (`agent-squad` for `claude/`, `lore` for
   `lore/`, both when both changed, empty when neither), plus `CHANGED` and `OUTCOME=applied|unchanged`
-  (applied when `TARGETS` is not empty). `--skip lore` is used while the lore manifest is absent on the
-  PR's base (first release). The `--version/--labels` mode is unchanged. Exit 0, 2 usage.
+  (applied when `TARGETS` is not empty). `--tags "<tag names>"` skips a plugin with no `<plugin>--v*` tag in
+  the list (first release: never bumped before its first tag); `--skip <plugin>` skips one by name. The `--version/--labels` mode is unchanged. Exit 0, 2 usage.
 - `plugin-version-guard.sh --plugin agent-squad|lore` (default `agent-squad`) selects the manifest in the
   hand-edit mode (exit 10 on a hand edit; a manifest absent at the merge-base is a skip, so creating
   `lore/.claude-plugin/plugin.json` is allowed). `--check-tag --plugin <name> [--tag <tag>]

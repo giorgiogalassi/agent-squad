@@ -71,4 +71,7 @@ tg "README.md"; ok_ "targets: neither" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME
 tg "$(printf 'claude/a\nlore/b')" --skip lore; ok_ "targets: lore skipped on first release" "$rc $out" "0 TARGETS=agent-squad CHANGED=yes OUTCOME=applied"
 tg "lore/b" --skip lore; ok_ "targets: only lore, skipped" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged"
 tg "scripts/loremaster.sh"; ok_ "targets: no prefix match" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged"
+tg "$(printf 'claude/a\nlore/b')" --tags ""; ok_ "targets: no tags yet, nothing bumped" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged"
+tg "$(printf 'claude/a\nlore/b')" --tags "lore--v1.0.0"; ok_ "targets: only lore tagged, agent-squad skipped" "$rc $out" "0 TARGETS=lore CHANGED=yes OUTCOME=applied"
+tg "$(printf 'claude/a\nlore/b')" --tags "$(printf 'lore--v1.0.0\nagent-squad--v1.47.0')"; ok_ "targets: both tagged, both bumped" "$rc $out" "0 TARGETS=agent-squad lore CHANGED=yes OUTCOME=applied"
 exit "$fail"
