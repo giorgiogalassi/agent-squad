@@ -117,6 +117,10 @@ printf '%s' '{"cwd":"/x","n":1}' | bash -c ". '$H/lore-common.sh'; lore_guard t 
 # empty payload never guards
 . "$H/lore-common.sh"
 lore_guard t "" && lore_guard t "" && ok "empty payload not guarded" || bad "empty payload guarded"
+# identity-less payload (no transcript_path, no session_id) is never guarded (#598)
+lore_guard t '{"cwd":"/x"}' && lore_guard t '{"cwd":"/x"}' && ok "identity-less payload runs both times" || bad "identity-less payload guarded"
+# with a session_id the same payload is still deduped
+lore_guard t '{"cwd":"/x","session_id":"sid"}'; lore_guard t '{"cwd":"/x","session_id":"sid"}' && bad "session_id payload not deduped" || ok "session_id payload still deduped"
 
 # --- lore alone: a client event reaches status.md through SessionEnd, no manual fold ---
 ( cd "$P" && LORE_BIN="$H/lore" bash "$REPO_ROOT/examples/lore-client/scripts/lore-event.sh" note guard-k "client event from lore alone" ) >/dev/null 2>&1
