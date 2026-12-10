@@ -64,7 +64,8 @@ lore_guard() {
   local action="$1" payload="${2:-}" root tp size sum key
   [ -z "${LORE_GUARD_OFF:-}" ] || return 0
   [ -n "$payload" ] || return 0
-  root="${TMPDIR:-/tmp}/lore-guard"
+  command -v cksum >/dev/null 2>&1 || return 0
+  root="${LORE_GUARD_DIR:-${TMPDIR:-/tmp}/lore-guard}"   # LORE_GUARD_DIR: test override
   mkdir -p "$root" 2>/dev/null || return 0
   find "$root" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
   if command -v jq >/dev/null 2>&1; then

@@ -8,3 +8,4 @@ The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 ### Added
 
 - [#596] Create the lore plugin (lore split, step 1)
+- [#598] Once-per-firing guard for the Lore session hooks: two registered copies of the SessionStart, Stop or SessionEnd hook with the same input run the action once; the other exits silent. Guard dirs live in `${TMPDIR:-/tmp}/lore-guard` and are removed after 24 hours. The `lore checkpoint --note` command is not guarded. A mixed install (an older agent-squad that still registers its own orient, nudge and checkpoint hooks without the guard) is covered for the Lore copies only: the older copies are not guarded.

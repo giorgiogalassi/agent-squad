@@ -12,6 +12,7 @@ JQ="$(command -v jq)" || { echo "jq required to validate output"; exit 1; }
 . "$(dirname "$0")/../../scripts/lib/test-tmp.sh"
 . "$(dirname "$0")/../../scripts/lib/lore-shim.sh"
 test_tmp_init test-lore-orient
+export LORE_GUARD_DIR="$TMPROOT/guard"   # private guard root: replayed payloads must not meet earlier runs (#598)
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }

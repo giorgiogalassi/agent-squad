@@ -39,6 +39,7 @@ Cody            Implement one issue on a branch cut from origin/<base> (local <b
 Reven           Review each PR against its own base (stacked PRs show only their diff).
 SessionEnd      lore-checkpoint hook (async) rebuilds status.md when stale (worktree sessions append a checkpoint only); /lore recover rebuilds explicitly.
                 The same hook lints decisions.md: it adds the inverse marker for `Supersedes:` lines and leaves findings for the next SessionStart (see docs/lore-decisions.md).
+                Lore's session hooks (env, orient, nudge, checkpoint) take a once-per-firing guard (`lore_guard` in lore-common.sh, a dir under `${TMPDIR:-/tmp}/lore-guard`), so two registered copies run the action once. Mixed install: an older agent-squad that still registers its own orient/nudge/checkpoint hooks has no guard, so the guard covers the new Lore copies only; update agent-squad to drop the old registrations.
 
 Checks (this repo)
 Tier 1 (gate)   bash scripts/squad-lint.sh
