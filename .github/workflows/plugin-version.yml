@@ -205,7 +205,7 @@ jobs:
                 case "$pl" in agent-squad) dir=claude; cl=CHANGELOG.md ;; lore) dir=lore; cl=lore/CHANGELOG.md ;; esac
                 manifest="$dir/.claude-plugin/plugin.json"
                 # Targeted edit keeps the diff to the one version line.
-                sed -i -E "s/(\"version\": *\")[^\"]*(\")/\1$nw\2/" "$manifest"
+                sed -i -E "s/^( *\"version\": *\")[^\"]*(\")/\1$nw\2/" "$manifest"
                 files="${files:+$files }$manifest"
                 if [ -f "$cl" ]; then
                   bash scripts/plugin-changelog.sh --file "$cl" --version "$nw" \

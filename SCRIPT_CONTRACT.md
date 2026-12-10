@@ -493,3 +493,27 @@ replaces `cody-checkpoint.env` atomically (temp file, then `mv`); emits `OUTCOME
 (`REASON=no-project` from `lore root` exit 10, or no `ralph-run.md` / row / column), 20 Lore missing
 (the `squad-lore` fix message), unreadable `env-write` source, or I/O failure. `squad-progress.sh`
 was deleted in #595; its callers use `squad-lore progress` and `squad-run.sh`.
+
+## Plugin release scripts (#600)
+
+`scripts/plugin-version-bump.sh`, `scripts/plugin-version-guard.sh` and
+`scripts/plugin-release-tag.sh` serve `plugin-version.yml` and `plugin-version-guard.yml`.
+
+- `plugin-version-bump.sh --files-from <file|-> [--skip <plugin>]...` (targets mode) reads changed
+  file names and prints `TARGETS=<space-separated names>` (`agent-squad` for `claude/`, `lore` for
+  `lore/`, both when both changed, empty when neither), plus `CHANGED` and `OUTCOME=applied|unchanged`
+  (applied when `TARGETS` is not empty). `--skip lore` is used while the lore manifest is absent on the
+  PR's base (first release). The `--version/--labels` mode is unchanged. Exit 0, 2 usage.
+- `plugin-version-guard.sh --plugin agent-squad|lore` (default `agent-squad`) selects the manifest in the
+  hand-edit mode (exit 10 on a hand edit; a manifest absent at the merge-base is a skip, so creating
+  `lore/.claude-plugin/plugin.json` is allowed). `--check-tag --plugin <name> [--tag <tag>]
+  [--marketplace <file>]` compares the latest `<name>--v*` tag (highest version) with the manifest
+  version and requires a marketplace entry `<name>` with source `./claude` or `./lore` (the entry has
+  no `version`). Emits `OUTCOME=pass|fail`, `REASON`, `TAG`, `TAG_VERSION`, `MANIFEST_VERSION`.
+  **Exception to the exit table:** a tag-check mismatch exits **1** (and names both versions in
+  `REASON`), by the issue's decision; 2 usage, 20 unreadable manifest/marketplace or git failure.
+- `plugin-release-tag.sh --plugin <name> [--sha <ref>] [--push]` creates the annotated tag
+  `<name>--v<manifest version at sha>` when missing (never bumps, never moves a tag); emits `TAG`,
+  `VERSION`, `CHANGED`, `OUTCOME=applied|unchanged`. Exit 0, 2 usage, 10 unreadable or malformed
+  manifest version, 20 git failure. The release job in `plugin-version.yml` runs it for `lore` then
+  `agent-squad`, and then the tag check for both.
