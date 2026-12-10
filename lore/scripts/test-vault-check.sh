@@ -310,11 +310,25 @@ best_ms() {
   done
   echo "$best"
 }
+# In CI (CI=true) the shared runner adds variance (418 ms and 473 ms seen on macOS
+# against a 400 ms budget, #716). There each budget is widened by 3x a baseline timed
+# in the same job: a no-op vault check on an empty fixture, best of 3, no injected
+# delay. Locally the budget stays as is.
+BASELINE_MS=0
+if [ "$HAVE_CLOCK" -eq 1 ] && [ "${CI:-}" = true ]; then
+  VB="$TMPROOT/vbase"; mkvault "$VB"
+  BASELINE_MS=$(TEST_BUDGET_DELAY_S=0 best_ms bash "$VC" check --vault "$VB" --project clean)
+  case "$BASELINE_MS" in ''|fail|*[!0-9]*) BASELINE_MS=0;; esac
+  echo "# CI baseline (no-op vault check, empty fixture): ${BASELINE_MS} ms"
+fi
+effective_budget() { echo $(($1 + 3 * BASELINE_MS)); }
 budget() { # budget <label> <budget_ms> <cmd...>
-  local label="$1" BUDGET_MS="$2"; shift 2
+  local label="$1" base="$2"; shift 2
   if [ "$HAVE_CLOCK" -eq 0 ]; then echo "skip - $label timing (python3 not found)"; return; fi
+  local BUDGET_MS; BUDGET_MS=$(effective_budget "$base")
   local ms; ms=$(best_ms "$@")
   if [ "$ms" = fail ]; then bad "$label command exited non-zero"; return; fi
+  echo "# $label: measured ${ms} ms, budget ${BUDGET_MS} ms (base ${base} ms + 3 x baseline ${BASELINE_MS} ms)"
   if [ "$ms" -lt "$BUDGET_MS" ]; then ok "$label under ${BUDGET_MS} ms (best of 3: ${ms} ms)"; else bad "$label took ${ms} ms (best of 3, budget ${BUDGET_MS} ms)"; fi
 }
 budget "400-file vault check" "$CHECK_BUDGET_MS" bash "$VC" check --vault "$V9" --project clean --vault-wide
@@ -326,6 +340,14 @@ printf '{"projects":{"%s":"clean"}}\n' "$PROJ9" > "$V9/lore-config.json"
 printf '[2026-10-21 11:55] [sidecar] start — A\n' > "$V9/projects/clean/.squad/session.log"
 orient9() { (cd "$PROJ9" && SECOND_BRAIN_PATH="$V9" bash "$TMPROOT/lore/hooks/lore-orient.sh" </dev/null); }
 budget "400-file full orientation" "$ORIENT_BUDGET_MS" orient9
+
+# The assertion must still fail on a real slowdown: a command taking 2x the effective
+# check budget has to exceed it (#716).
+if [ "$HAVE_CLOCK" -eq 1 ]; then
+  EB=$(effective_budget "$CHECK_BUDGET_MS")
+  slow_ms=$(best_ms sleep "$(python3 -c "print($EB * 2 / 1000)")")
+  if [ "$slow_ms" != fail ] && [ "$slow_ms" -ge "$EB" ]; then ok "timing assertion fails on a 2x slowdown (${slow_ms} ms vs budget ${EB} ms)"; else bad "timing assertion did not fail on a 2x slowdown (${slow_ms} ms vs budget ${EB} ms)"; fi
+fi
 
 # ---- unmapped project folders (#355)
 V5="$TMPROOT/v5"; mkvault "$V5"
