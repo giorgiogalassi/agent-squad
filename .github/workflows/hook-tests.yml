@@ -49,7 +49,8 @@ on:
       - "scripts/test-squad-incidents.sh"
       - "claude/hooks/squad-incidents.sh"
       - "claude/core/hooks/squad-common.sh"
-      - "lore/scripts/test-lore-incidents.sh"
+      - "scripts/test-squad-denials.sh"
+      - "claude/hooks/squad-denials.sh"
       - "lore/scripts/test-lore-checkpoint.sh"
       - "lore/scripts/test-decisions-lint.sh"
       - "scripts/test-batch-audit.sh"
@@ -355,9 +356,9 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-journal-pointer.sh; else bash lore/scripts/test-lore-journal-pointer.sh; fi
 
-      - name: Run lore/scripts/test-lore-incidents.sh (bash 3.2 on macOS)
+      - name: Run scripts/test-squad-denials.sh (bash 3.2 on macOS)
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-incidents.sh; else bash lore/scripts/test-lore-incidents.sh; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-denials.sh; else bash scripts/test-squad-denials.sh; fi
 
       - name: Run lore/scripts/test-lore-checkpoint.sh (bash 3.2 on macOS)
         run: |

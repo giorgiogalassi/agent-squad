@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# Tests the transcript-denial pass of lore/hooks/lore-checkpoint.sh
-# (--incidents mode and the SessionEnd spawn). Plain bash 3.2; needs jq.
+# Tests claude/hooks/squad-denials.sh, the SessionEnd transcript-denial pass.
+# Plain bash 3.2; needs jq.
 # SQUAD_INCIDENTS_FILE is a temp file; no model call; the vault is a fixture.
 set -u
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
 FX="$REPO_ROOT/scripts/fixtures/transcripts"
 command -v jq >/dev/null 2>&1 || { echo "jq required"; exit 1; }
-. "$(dirname "$0")/../../scripts/lib/test-tmp.sh"
-test_tmp_init test-lore-incidents
+. "$(dirname "$0")/lib/test-tmp.sh"
+test_tmp_init test-squad-denials
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi; }
 
-mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq" "$TMPROOT/fakebin"
-mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
-cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$TMPROOT/hooks/"
+mkdir -p "$TMPROOT/hooks" "$TMPROOT/nojq" "$TMPROOT/fakebin" "$TMPROOT/core/hooks"
+cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$REPO_ROOT/claude/hooks/squad-denials.sh" "$TMPROOT/hooks/"
+cp "$REPO_ROOT"/claude/core/hooks/squad-common.sh "$REPO_ROOT"/claude/core/hooks/squad-lore "$TMPROOT/core/hooks/"
 mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"
-cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh} "$TMPROOT/hooks/../core/hooks"
-SUT="$TMPROOT/lore/hooks/lore-checkpoint.sh"
+SUT="$TMPROOT/hooks/squad-denials.sh"
 # Fake claude: any model call would be a test bug.
 printf '#!/bin/sh\necho "fake claude called" >> "%s/claude-called"\nexit 1\n' "$TMPROOT" > "$TMPROOT/fakebin/claude"
 chmod +x "$TMPROOT/fakebin/claude"
@@ -42,7 +41,7 @@ N=0
 newstore() { N=$((N+1)); export SQUAD_INCIDENTS_FILE="$TMPROOT/store$N.tsv"; : > "$SQUAD_INCIDENTS_FILE"; }
 rows() { wc -l < "$SQUAD_INCIDENTS_FILE" | tr -d ' '; }
 col() { awk -F'\t' -v c="$1" '{print $c}' "$SQUAD_INCIDENTS_FILE" | tr '\n' ' ' | sed 's/ $//'; }
-pass() { bash "$SUT" --incidents "$1" "$2" fixture >/dev/null 2>&1 </dev/null; }
+pass() { bash "$SUT" scan "$1" "$2" fixture >/dev/null 2>&1 </dev/null; }
 # session dir layout: $TMPROOT/s<N>/<sid>.jsonl
 mksession() { # mksession <name> <main-fixture>
   mkdir -p "$TMPROOT/$1"; cp "$FX/$2" "$TMPROOT/$1/$1.jsonl"
@@ -94,22 +93,14 @@ RC=0
 printf '{"cwd":"%s","transcript_path":"%s","session_id":"se"}' "$F_PROJECT" "$TMPROOT/se/se.jsonl" \
   | env PATH="$TMPROOT/nojq" bash "$SUT" >/dev/null 2>&1 || RC=$?
 check "no jq: hook exits 0" 0 "$RC"
-sleep 1
 check "no jq: store unchanged" 0 "$(rows)"
-RC=0; env PATH="$TMPROOT/nojq" bash "$SUT" --incidents "$TMPROOT/se/se.jsonl" se fixture >/dev/null 2>&1 </dev/null || RC=$?
-check "no jq: --incidents exits 0" 0 "$RC"
-check "no jq: --incidents store unchanged" 0 "$(rows)"
 
-# 7. SessionEnd hook spawns the pass detached; foreground is fast; vault not committed
+# 7. SessionEnd hook input: the pass records the denial; vault not committed; no model call
 newstore; mksession sf main-squad.jsonl
 VAULT_COMMITS_BEFORE="$(git -C "$F_VAULT" rev-list --count HEAD 2>/dev/null || echo 0)"
-START="$(date +%s%N 2>/dev/null)"; case "$START" in *N) START="$(perl -MTime::HiRes=time -e 'printf "%d", time*1000000000')" ;; esac
 printf '{"cwd":"%s","transcript_path":"%s","session_id":"sf"}' "$F_PROJECT" "$TMPROOT/sf/sf.jsonl" | bash "$SUT" >/dev/null 2>&1
-END="$(date +%s%N 2>/dev/null)"; case "$END" in *N) END="$(perl -MTime::HiRes=time -e 'printf "%d", time*1000000000')" ;; esac
-echo "info - hook foreground: $(( (END - START) / 1000000 )) ms"
-i=0; while [ "$(rows)" -lt 1 ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
-check "hook spawned the pass (row appears)" 1 "$(rows)"
-[ $(( (END - START) / 1000000 )) -lt 1000 ] && ok "foreground < 1 s" || bad "foreground < 1 s"
+check "hook input: row recorded" 1 "$(rows)"
+check "hook input: project resolved" fixture "$(col 3)"
 [ -f "$TMPROOT/claude-called" ] && bad "no model call" || ok "no model call"
 check "vault not committed by the pass" "$VAULT_COMMITS_BEFORE" "$(git -C "$F_VAULT" rev-list --count HEAD 2>/dev/null || echo 0)"
 

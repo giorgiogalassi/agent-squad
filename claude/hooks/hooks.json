@@ -29,6 +29,13 @@
         ]
       }
     ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/squad-denials.sh\"", "async": true }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": "cody|agent-squad:cody",
