@@ -249,12 +249,27 @@ LORE="${LORE_BIN:-$HOME/.local/share/lore/bin/lore}"
 `squad-common.sh`, which calls it) is the one way squad code calls Lore. It runs the shim at
 `${XDG_DATA_HOME:-$HOME/.local/share}/lore/bin/lore` with the arguments; stdout, stderr and the
 exit code pass through unchanged. Before running it, it reads the shim's `LORE_PLUGIN_DIR` line
-(quoted or bare). When the shim file is missing, or that directory has no executable
+(quoted or bare). One rule (#622): the shim file is the only source. `squad-lore` does not read
+`LORE_BIN` (that variable is for third-party clients, which call the shim directly) and no
+`LORE_PLUGIN_DIR` environment variable overrides the line in the file; a shim that keeps a
+`LORE_PLUGIN_DIR=` line, as the step-2 shim does, keeps this behaviour. When the shim file is missing, or that directory has no executable
 `hooks/lore`, it exits 20 with one stderr line: `lore plugin not installed or not enabled:
 install or enable the lore plugin, then run /lore start`. This holds for every verb, `event`
 included, so a squad write is never dropped silently; third-party clients that call the shim
 directly keep the `event` no-op. `install_lore_shim` leaves a shim that has a line
 `LORE_OWNER=lore` untouched.
+
+## `squad-graph.py` without Lore (#622)
+
+Every verb that resolves paths (`extract`, `diff`, `check`, `event`, `render`) exits 20 when Lore
+is missing, with the `squad-lore` fix message on stderr. This is intended, read-only verbs
+included: the graph cache and output live in the vault, so there is nothing to read or write
+without it. Only when the session env already names the project (`SQUAD_PROJECT_ROOT`,
+`SQUAD_DIR`, `SQUAD_VAULT_PATH`) and no vault session worktree exists is Lore not called, and the
+verb runs.  `extract`, `diff`, `check` and `event` call the resolution once, after parsing
+and validating their flags and before they read any flag's path. `render` calls it only when it
+needs the vault: with neither `--graph` nor `--diff` it resolves the default graph and page
+locations, and with either flag it does not call the resolution at all.
 
 ## Exception: `squad-stats.py report`
 
@@ -462,7 +477,13 @@ must guard it, because a return of 1 aborts them:
 `STATE_DIR` of `lore root` (session worktree in a PR-mode vault), first copying the file from
 `lore root --read` when missing; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
 `CHANGED` keys and exit codes of the `run-*` verbs are those of the former `squad-progress.sh`.
-`where --file run|env` emits `FILE=<path>` (exit 2 without `--file`). `env-write --from <file>`
+`where --file run|env` emits `FILE=<path>` (exit 2 without `--file`): the write root's copy first
+(as `squad-progress where` did), the read root's copy only when the write root has none, so a
+vault checkout off its default branch (no write root, exit 10 from `lore root`) still answers from
+the read root. `run-rename` is all-or-nothing: it edits the rows, then appends the progress line
+last, and on any failure puts `ralph-run.md` back as it was. Every invocation resolves once
+(`lore root --read` and `lore root`, one call each; `lore resolve` only when `run-rename` needs the
+project root for the Head sha); `run-rename` edits its rows in the same process. `env-write --from <file>`
 replaces `cody-checkpoint.env` atomically (temp file, then `mv`); emits `OUTCOME=applied|unchanged`,
 `CHANGED`, `FILE=<target>`. Exit 0 ok, 2 usage (including an extra argument), 10 precondition
 (`REASON=no-project` from `lore root` exit 10, or no `ralph-run.md` / row / column), 20 Lore missing
