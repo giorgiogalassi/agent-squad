@@ -248,6 +248,7 @@ FOLD_STAMP_ERR=""
 
 # --- redaction and caps (#425): the committer is the one choke point ----------
 LINE_MAX=300          # characters of one event line kept
+EVENTS_LOG_CAP=200    # lines kept in <state>/events.log
 SOURCE_CAP=20         # events per SOURCE kept (the newest) in one fold
 REDACT_MARK="[REDACTED]"
 TRUNC_MARK="[truncated]"
@@ -408,6 +409,8 @@ EOF2
       *) quarantine "$f" "$inbox" "unknown kind: $kind"; continue ;;
     esac
     [ -n "$eid" ] && printf '%s\n' "$eid" >> "$claimed/applied"
+    # Persisted event log (#599): the status rebuild reads it for its Events section.
+    append_line "$state/events.log" "[$ts] [$source] [$kind] ${key:--} $line"
     rm -f "$f"
     FOLD_APPLIED=$((FOLD_APPLIED + 1)); applied_n=$((applied_n + 1))
     [ -n "${LORE_TEST_DIE_AFTER:-}" ] && [ "$applied_n" -ge "$LORE_TEST_DIE_AFTER" ] && kill -9 $$
@@ -425,10 +428,15 @@ EOF2
     fi
     rm -f "$serr"
   fi
+  # events.log keeps the newest EVENTS_LOG_CAP lines.
+  if [ -f "$state/events.log" ] && [ "$(wc -l < "$state/events.log")" -gt "$EVENTS_LOG_CAP" ]; then
+    tail -n "$EVENTS_LOG_CAP" "$state/events.log" > "$state/events.log.tmp.$$" \
+      && mv "$state/events.log.tmp.$$" "$state/events.log"
+  fi
   # Working-state files are snapshotted with the events, in the same commit.
   paths=""
   for rel in "projects/$proj/status.md" "projects/$proj/$sn/session.log" "projects/$proj/$sn/progress.txt" \
-             "projects/$proj/$sn/ralph-run.md" "projects/$proj/$sn/cody-checkpoint.env"; do
+             "projects/$proj/$sn/events.log" "projects/$proj/$sn/ralph-run.md" "projects/$proj/$sn/cody-checkpoint.env"; do
     # An ignored path (status.md of a local-only project) would fail the whole `git add`.
     git -C "$root" check-ignore -q "$rel" 2>/dev/null && continue
     [ -f "$root/$rel" ] && paths="$paths
