@@ -326,8 +326,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run lore/scripts/test-path-resolve.sh
-        run: bash lore/scripts/test-path-resolve.sh
+      - name: Run lore/scripts/test-path-resolve.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-path-resolve.sh; else bash lore/scripts/test-path-resolve.sh; fi
 
       - name: Run lore/scripts/test-lore-links.sh (bash 3.2 on macOS)
         run: |
