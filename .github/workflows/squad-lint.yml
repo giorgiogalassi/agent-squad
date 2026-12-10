@@ -1,6 +1,7 @@
 name: Squad lint
 
-# Runs scripts/squad-lint.sh (issue #118) on every pull request: parity
+# Runs scripts/squad-lint.sh (issue #118) on every pull request, over both plugins
+# (claude/ = agent-squad, lore/ = lore; #596), on ubuntu and macOS: parity
 # and contract checks between claude/ and codex/, the path-resolution
 # protocol, chisel-config.json field cross-references, and dangling
 # documentation pointers.
@@ -79,6 +80,7 @@ jobs:
             exit 0
           fi
           claude plugin validate claude/ --strict
+          claude plugin validate lore/ --strict
           claude plugin validate . --strict
 
   # The lint test scripts also run on macOS (bash 3.2, BSD tools), as hook-tests.yml
@@ -88,6 +90,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Run squad-lint.sh (covers both plugins, claude/ and lore/)
+        run: bash scripts/squad-lint.sh
 
       - name: Test the unwired-tests check (bash 3.2)
         run: /bin/bash scripts/test-squad-lint-wired.sh

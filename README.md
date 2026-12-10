@@ -227,6 +227,11 @@ agent-squad/
                     its state labels (in-progress/in-review/needs-review).
                     Label names are hardcoded here — not read from
                     chisel-config.json, which lives outside this repo.
+  lore/             The `lore` plugin (version in lore/.claude-plugin/plugin.json): the
+                    second-brain memory. agents/lore.md, skills/lore/, hooks/ (vault
+                    resolution, orientation, checkpoint, decisions, vault PRs, vault
+                    checks) and scripts/ (its tests). The squad never names a path
+                    under it (squad-lint check 23).
   CLAUDE.md         Project instructions read by Claude Code sessions
   JOURNAL.md        Design journal: iterations, decisions, open points
   LICENSE
@@ -252,10 +257,6 @@ agent-squad/
     core/hooks/
       squad-lore    The squad's only way into Lore (resolve, commit, event, ...)
       squad-run.sh  Vault run files (ralph-run.md, progress.txt) through squad-lore
-    lore/           Lore, the second-brain memory (own agent, skill and hooks;
-                    the squad never names a path under it, squad-lint check 23)
-      agents/lore.md, skills/lore/, hooks/ (vault resolution, orientation,
-                    checkpoint, decisions, vault PRs, vault checks)
     modules/readiness/
       agents/       challenge.md (stateless stress-test of a proposal or draft) and
                     reader.md (stateless read-only judge of an issue as Cody receives it)
@@ -296,10 +297,13 @@ Skills and agents are available as `/agent-squad:forge`, `agent-squad:cody`
 and so on; the bare names (`/forge`, `cody`) work as long as no other plugin
 defines the same name, and `/stats` attributes both spellings to the same row.
 
-Hooks are registered by `claude/hooks/hooks.json`, so there is nothing to
-wire by hand: `lore-orient.sh` on SessionStart (matcher
-`startup|clear|compact`) and `lore-checkpoint.sh` on SessionEnd. Skills and
-agents call the other scripts as `${CLAUDE_PLUGIN_ROOT}/hooks/<script>`.
+Hooks are registered by `claude/hooks/hooks.json` (agent-squad) and
+`lore/hooks/hooks.json` (the `lore` plugin: `lore-orient.sh` on SessionStart,
+matcher `startup|clear|compact`, `lore-nudge.sh` on Stop and
+`lore-checkpoint.sh` on SessionEnd), so there is nothing to wire by hand.
+agent-squad declares `lore ^1` as a plugin dependency, so installing it from
+the marketplace installs Lore too. Skills and agents call the other scripts as
+`${CLAUDE_PLUGIN_ROOT}/hooks/<script>`.
 
 Migrating from the old copy install: delete the squad's files from
 `~/.claude/{agents,skills,hooks}`, the two squad hook entries in

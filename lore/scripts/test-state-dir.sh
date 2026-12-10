@@ -61,6 +61,7 @@ case "$(val "$(resolve "$V5")" STATE_DIR)" in */projects/demo/.lore) ok "multi-s
 
 # 7. squad-env exports both names
 EF="$TMP/envfile"; : > "$EF"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMP/xdg"
 (cd "$TMP/p/demo" && SECOND_BRAIN_PATH="$V2" CLAUDE_ENV_FILE="$EF" bash "$REPO_ROOT/claude/core/hooks/squad-env.sh" </dev/null)
 grep -q "^export SQUAD_STATE_DIR='$V2/projects/demo/.lore'" "$EF" && grep -q "^export LORE_STATE_DIR='$V2/projects/demo/.lore'" "$EF" \
   && ok "squad-env exports SQUAD_STATE_DIR and LORE_STATE_DIR" || bad "env export: $(cat "$EF")"

@@ -48,10 +48,11 @@ payload lore-client-worker | bash "$HOOK" >/dev/null 2>&1; check "no shim: hook 
 check "no shim: nothing written" "" "$(find "$V/projects" -type f 2>/dev/null)"
 LORE_CLIENT_CWD="$P" bash "$CLIENT/scripts/lore-event.sh" note k "x" >/dev/null 2>&1; check "no shim: skill step exits 0" 0 "$?"
 
-# --- install the shim the way a session would (SessionStart of the plugin) ---
+# --- install the shim (#596: agent-squad's SessionStart no longer installs it; Lore's own
+# installer arrives with #597, which restores the SessionStart install check here) ---
 ENVF="$TMP/envfile"; : > "$ENVF"
-printf '{"cwd":"%s","source":"startup"}' "$P" | CLAUDE_ENV_FILE="$ENVF" bash "$REPO_ROOT/claude/core/hooks/squad-env.sh" >/dev/null 2>&1
-[ -x "$SHIM" ] && ok "shim installed by SessionStart" || bad "shim installed by SessionStart"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$HOME/.local/share"; unset XDG_DATA_HOME
+[ -x "$SHIM" ] && ok "shim installed" || bad "shim installed"
 
 # --- unmapped project: hook and skill step leave the vault untouched (no first contact) ---
 snap() { printf '%s|%s|%s|%s' "$(git -C "$V" rev-parse HEAD)" "$(cat "$V/lore-config.json")" "$(ls "$V/projects")" "$(git -C "$V" worktree list | wc -l | tr -d ' ')"; }
