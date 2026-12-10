@@ -21,7 +21,8 @@ mkdir -p "$TMPROOT/core/hooks"
 # hooks/lore are forwarding stubs into lore/hooks/, so the shim runs Lore through the stub.
 cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/core/hooks/squad-lore" "$TMPROOT/core/hooks/"
 . "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_stub "$TMPROOT/hooks"
-mkdir -p "$TMPROOT/lore/hooks"; cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" "$TMPROOT/lore/.claude-plugin"; cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"; cp "$REPO_ROOT/lore/.claude-plugin/plugin.json" "$TMPROOT/lore/.claude-plugin/"
+LORE_PV="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/lore/.claude-plugin/plugin.json" | head -n 1)"
 mkdir -p "$TMPROOT/.claude-plugin"
 cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
 PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/.claude-plugin/plugin.json" | head -n 1)"
@@ -76,8 +77,8 @@ R="$TMPROOT/envr"; : > "$R"
 n="$(grep -c '^export LORE_BIN=' "$E")"
 [ "$n" = 1 ] && ok "clear/compact: exactly one LORE_BIN line" || bad "clear/compact: $n LORE_BIN lines"
 [ -x "$SHIM" ] && ok "shim: installed and executable" || bad "shim: missing or not executable"
-[ "$("$SHIM" version 2>/dev/null | sed -n 's/^VERSION=//p')" = "$PLUGIN_VERSION" ] \
-  && ok "shim: 'version' prints the plugin version" || bad "shim: version '$("$SHIM" version 2>&1)'"
+[ "$("$SHIM" version 2>/dev/null | sed -n 's/^VERSION=//p')" = "$LORE_PV" ] \
+  && ok "shim: 'version' prints the lore plugin version" || bad "shim: version '$("$SHIM" version 2>&1)'"
 grep -q "^LORE_VERSION='$PLUGIN_VERSION'$" "$SHIM" && grep -q '^LORE_PLUGIN_DIR=' "$SHIM" \
   && ok "shim: carries LORE_PLUGIN_DIR and LORE_VERSION" || bad "shim: header lines"
 

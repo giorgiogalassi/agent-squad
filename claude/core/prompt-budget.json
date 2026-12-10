@@ -12,6 +12,6 @@
   },
   "chars_per_token": 3.5,
   "calibrated": false,
-  "always_loaded_budget_tokens": 2500,
+  "always_loaded_budget_tokens": 2000,
   "ralph_weighted_warn": null
 }

@@ -17,10 +17,9 @@ for _v in $(env | sed -n -E 's/^((SQUAD|LORE|GH_SHIM)_[A-Z_]*)=.*/\1/p'); do uns
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export SECOND_BRAIN_PATH="$TMP/novault"
-# Lore is a separate plugin: a working shim over a copy of its tree (hooks/lore + lore/hooks/).
+# Lore is a separate plugin: a working shim over the lore/ tree.
 . "$REPO_ROOT/scripts/lib/lore-shim.sh"
-mkdir -p "$TMP/lorep"; cp -R "$REPO_ROOT/claude/hooks" "$TMP/lorep/hooks"; cp -R "$REPO_ROOT/lore" "$TMP/lorep/lore"; cp -R "$REPO_ROOT/claude/core" "$TMP/lorep/core"
-test_lore_shim "$TMP/lorep" "$TMP/xdg"
+test_lore_shim "$REPO_ROOT/lore" "$TMP/xdg"
 
 # The tree: core + readiness only. No hooks/ sibling.
 T="$TMP/plugin/claude"; mkdir -p "$T/modules"
