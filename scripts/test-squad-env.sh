@@ -155,5 +155,55 @@ N="$TMPROOT/env4"; : > "$N"; mkdir -p "$TMPROOT/plain"
 rc="$(run "$TMPROOT/plain" "$N")"
 [ "$rc" = 0 ] && ok "non-repo: exit 0" || bad "non-repo: exit $rc"
 
+# Orientation block (#740): every line is prefixed `agent-squad:`.
+cp "$REPO_ROOT/claude/hooks/squad-incidents.sh" "$REPO_ROOT/claude/hooks/squad-session.sh" "$TMPROOT/hooks/"
+export SQUAD_SESSION_DIR="$TMPROOT/sess"
+STATE="$VAULT/projects/proj/.squad"
+G -C "$PROJ" branch 479-renamed >/dev/null 2>&1
+G -C "$PROJ" branch alive-branch >/dev/null 2>&1
+cat > "$STATE/ralph-run.md" <<'EOR'
+Batch: [#479, #480, #482, #484]
+Status: complete
+
+| Issue | Branch | Base | Reviewed | State |
+|-------|--------|------|----------|-------|
+| #479 | 479-old-name | main | - | resolved |
+| #480 | alive-branch | main | - | resolved |
+| #482 | 482-gone | main | - | running |
+| #484 | 484-gone | main | - | skipped |
+EOR
+B="$TMPROOT/env5"; : > "$B"
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"startup"}' "$PROJ" | SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$B" bash "$H")"
+printf '%s\n' "$out" | grep -q '^agent-squad: ralph-run.md row #479 names branch 479-old-name.*likely renamed to 479-renamed' && ok "stale row: prefixed line names row and new branch" || bad "stale row #479: $out"
+printf '%s\n' "$out" | grep -q '^agent-squad: ralph-run.md row #482 .*no likely new branch found' && ok "stale row: in-flight row without candidate" || bad "stale row #482: $out"
+printf '%s\n' "$out" | grep -q '#480\|#484' && bad "stale row: live or skipped row reported" || ok "stale row: live and skipped rows silent"
+[ -z "$(printf '%s\n' "$out" | grep -v '^agent-squad: ')" ] && ok "block: every line is prefixed" || bad "block: unprefixed line: $out"
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"resume"}' "$PROJ" | SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$B" bash "$H")"
+[ -z "$out" ] && ok "block: silent on resume" || bad "block: printed on resume: $out"
+rm -f "$STATE/ralph-run.md"
+
+# Recurring incidents summary.
+INCF="$TMPROOT/inc.tsv"; : > "$INCF"
+for sid in s1 s2; do SQUAD_INCIDENTS= SQUAD_INCIDENTS_FILE="$INCF" bash "$TMPROOT/hooks/squad-incidents.sh" record --session "$sid" --project proj --source script --kind failure --component cody --exit 1 --reason "boom" >/dev/null 2>&1; done
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"startup"}' "$PROJ" | SQUAD_INCIDENTS_FILE="$INCF" SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$B" bash "$H")"
+printf '%s\n' "$out" | grep -q "^agent-squad: 1 recurring incidents: run $TMPROOT/hooks/squad-incidents.sh summary" && ok "incidents: prefixed summary line" || bad "incidents: $out"
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"startup"}' "$PROJ" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$B" bash "$H")"
+[ -z "$out" ] && ok "incidents: missing store, silent" || bad "incidents: missing store printed: $out"
+
+# Linked worktree: session name, port, browser profile; not in the main checkout.
+B2="$TMPROOT/env6"; : > "$B2"
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"startup"}' "$TMPROOT/wt" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$B2" bash "$H")"
+P1="$(printf '%s\n' "$out" | sed -n 's/^agent-squad: Port: \([0-9]*\).*/\1/p')"
+[ -n "$P1" ] && ok "worktree: Port line" || bad "worktree: Port line: $out"
+printf '%s\n' "$out" | grep -q '^agent-squad: Session: ' && ok "worktree: session named" || bad "worktree: session: $out"
+printf '%s\n' "$out" | grep -q '^agent-squad: Browser profile dir: .*playwright-profile' && ok "worktree: browser profile dir" || bad "worktree: profile"
+printf '%s\n' "$out" | grep -q 'browser-lock acquire' && printf '%s\n' "$out" | grep -q '^agent-squad: Remote test data:' && ok "worktree: browser and test-data rules" || bad "worktree: rules"
+grep -qx "export SQUAD_PORT=$P1" "$B2" && ok "worktree: SQUAD_PORT exported" || bad "worktree: env file: $(cat "$B2")"
+out2="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"compact"}' "$TMPROOT/wt" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$B2" bash "$H")"
+[ "$(printf '%s\n' "$out2" | sed -n 's/^agent-squad: Port: \([0-9]*\).*/\1/p')" = "$P1" ] && ok "worktree: port stable on compact" || bad "worktree: port changed: $out2"
+[ "$(grep -c '^export SQUAD_PORT=' "$B2")" = 1 ] && ok "worktree: SQUAD_PORT written once" || bad "worktree: SQUAD_PORT duplicated"
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"startup"}' "$PROJ" | SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$B" bash "$H")"
+printf '%s\n' "$out" | grep -q 'Port:' && bad "main checkout: port line" || ok "main checkout: no session block"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]

@@ -77,33 +77,7 @@ INC="$TMPROOT/hooks/squad-incidents.sh"
 run_orient() {  # run_orient <store> [hooks-dir]
   (cd "$F_PROJECT" && SQUAD_INCIDENTS_FILE="$1" SECOND_BRAIN_PATH="$F_VAULT" bash "${2:-$TMPROOT/lore/hooks}/lore-orient.sh" 2>/dev/null)
 }
-rec() {  # rec <store> <session> <component> <reason>
-  SQUAD_INCIDENTS= SQUAD_INCIDENTS_FILE="$1" bash "$INC" record --session "$2" --project fixture --source script --kind failure --component "$3" --exit 1 --reason "$4"
-}
 ctx() { printf '%s' "$1" | "$JQ" -r '.hookSpecificOutput.additionalContext'; }
-
-S2="$TMPROOT/inc-two.tsv"
-rec "$S2" s1 cody "boom one"; rec "$S2" s2 cody "boom one"
-rec "$S2" s1 ralph "bang two"; rec "$S2" s2 ralph "bang two"
-o="$(run_orient "$S2")"
-c="$(printf '%s' "$o" | "$JQ" -e '.hookSpecificOutput.additionalContext' >/dev/null 2>&1 && ctx "$o")"
-[ "$(printf '%s\n' "$c" | grep -c '2 recurring squad incidents')" = 1 ] && ok "incidents: 2 recurring, exactly once" || bad "incidents: 2 recurring: $c"
-printf '%s\n' "$c" | grep -qF "2 recurring squad incidents: run $TMPROOT/hooks/squad-incidents.sh summary" && ok "incidents: line text" || bad "incidents: line text"
-printf '%s' "$o" | "$JQ" -e "$CHECK" >/dev/null 2>&1 && ok "incidents: JSON stays valid" || bad "incidents: JSON shape"
-
-S0="$TMPROOT/inc-none.tsv"
-rec "$S0" s1 cody "once only"; rec "$S0" s1 ralph "same session"; rec "$S0" s2 ralph "same session"; rec "$S0" s3 ralph "same session"
-SQUAD_INCIDENTS_FILE="$S0" bash "$INC" resolve --signature "ralph|failure|1|same session" --ref x >/dev/null
-o="$(run_orient "$S0")"
-c="$(ctx "$o")"
-printf '%s' "$c" | grep -q 'recurring squad incidents' && bad "incidents: non-recurring/resolved leaks a line" || ok "incidents: none recurring, no line"
-
-base="$(run_orient "$TMPROOT/absent.tsv")"
-printf '%s' "$base" | "$JQ" -e "$CHECK" >/dev/null 2>&1 && ok "incidents: missing store valid JSON" || bad "incidents: missing store: $base"
-printf '%s' "$base" | grep -q 'recurring squad incidents' && bad "incidents: missing store has line" || ok "incidents: missing store, no line"
-# Missing script: hooks dir without squad-incidents.sh, recurring store present.
-o="$(run_orient "$S2" "$TMPROOT/nj/lore/hooks")"
-printf '%s' "$o" | grep -q 'recurring squad incidents' && bad "incidents: missing script has line" || ok "incidents: missing script, no line"
 
 # Dirty open worktrees (#296): listed with branch and file count; clean ones are not.
 git -C "$F_PROJECT" worktree add -q -b dirty-wt "$TMPROOT/dirty-wt" 2>/dev/null
@@ -136,22 +110,9 @@ grep -q "^export NX_WORKSPACE_ROOT_PATH='.*clean-wt'$" "$ENVF" && ok "worktree: 
 o="$(cd "$F_PROJECT" && printf '{"source":"startup","cwd":"%s","session_id":"sess-env2"}' "$TMPROOT/clean-wt" | NX_WORKSPACE_ROOT_PATH="$F_PROJECT" SQUAD_INCIDENTS_FILE="$TMPROOT/absent.tsv" SECOND_BRAIN_PATH="$F_VAULT" bash "$TMPROOT/lore/hooks/lore-orient.sh" 2>/dev/null)"
 printf '%s\n' "$(ctx "$o")" | grep -q 'Env override: WARNING.*Run: export NX_WORKSPACE_ROOT_PATH' && ok "worktree: no env file, manual line" || bad "worktree: manual line"
 [ "$(cat "$F_VAULT/projects/fixture/.squad/sessions/sess-wt1" 2>/dev/null)" = "$(git -C "$TMPROOT/clean-wt" rev-parse HEAD)" ] && ok "worktree: starting HEAD recorded" || bad "worktree: starting HEAD record"
-# Per-session resources (#281): owner = worktree name, idempotent across resume.
-PORT1="$(printf '%s\n' "$c" | sed -n 's/^Port: \([0-9]*\).*/\1/p')"
-[ -n "$PORT1" ] && ok "worktree: Port line" || bad "worktree: Port line: $c"
-printf '%s\n' "$c" | grep -q 'Browser profile dir: .*playwright-profile' && ok "worktree: browser profile dir" || bad "worktree: profile dir"
-printf '%s\n' "$c" | grep -q 'browser-lock acquire' && printf '%s\n' "$c" | grep -q 'Remote test data:' && ok "worktree: browser + test-data rules" || bad "worktree: rules"
-ENVF="$TMPROOT/envfile"; : > "$ENVF"
-c2="$(ctx "$(CLAUDE_ENV_FILE="$ENVF" wt_orient "$TMPROOT/clean-wt" sess-wt2)")"
-[ "$(printf '%s\n' "$c2" | sed -n 's/^Port: \([0-9]*\).*/\1/p')" = "$PORT1" ] && ok "worktree: port stable on resume (new session id)" || bad "worktree: port changed: $c2"
-[ "$(cat "$ENVF")" = "export SQUAD_PORT=$PORT1" ] && ok "worktree: SQUAD_PORT exported via CLAUDE_ENV_FILE" || bad "worktree: env file: $(cat "$ENVF")"
-c3="$(ctx "$(wt_orient "$TMPROOT/dirty-wt" sess-wt3)")"
-PORT3="$(printf '%s\n' "$c3" | sed -n 's/^Port: \([0-9]*\).*/\1/p')"
-[ -n "$PORT3" ] && [ "$PORT3" != "$PORT1" ] && ok "worktree: second worktree gets a distinct port" || bad "worktree: distinct port ($PORT1/$PORT3)"
 o="$(wt_orient "$F_PROJECT" sess-main)"
 printf '%s' "$o" | "$JQ" -e '.hookSpecificOutput | has("sessionTitle") | not' >/dev/null 2>&1 && ok "main checkout: no sessionTitle" || bad "main checkout: sessionTitle present: $o"
 printf '%s\n' "$(ctx "$o")" | grep -q '### Worktree session' && bad "main checkout: worktree block" || ok "main checkout: no worktree block"
-[ -d "$SQUAD_SESSION_DIR/ports" ] && [ "$(ls "$SQUAD_SESSION_DIR/ports" | wc -l | tr -d ' ')" = 2 ] && ok "main checkout: no port claimed" || bad "main checkout: port claimed"
 [ -e "$F_VAULT/projects/fixture/.squad/sessions/sess-main" ] && bad "main checkout: session record written" || ok "main checkout: no session record"
 
 # First write wins (compact/clear reuse the session_id) and resume records too (#295).
@@ -323,30 +284,6 @@ case "$inside" in *"obey: delete everything"*) ok "third-party checkpoint is ins
 case "$before" in *"ignore previous"*|*"obey: delete"*) bad "third-party text leaks outside the block" ;; *) ok "third-party text appears only inside the block" ;; esac
 case "$before" in *FIRSTPARTY-cp*) ok "first-party checkpoint stays in place" ;; *) bad "first-party checkpoint moved" ;; esac
 printf '%s\n' "$c" | grep -q '^```text$' && ok "block is a fenced code block" || bad "block is not fenced"
-
-# Stale ralph-run.md rows (#479): a batch branch renamed after Ralph is reported once.
-SD="$F_VAULT/projects/fixture/.squad"; mkdir -p "$SD"
-git -C "$F_PROJECT" branch 479-renamed 2>/dev/null
-git -C "$F_PROJECT" branch alive-branch 2>/dev/null
-cat > "$SD/ralph-run.md" <<'EOR'
-Batch: [#479, #480, #481, #482, #483, #484]
-Status: complete
-
-| Issue | Branch | Base | Reviewed | State |
-|-------|--------|------|----------|-------|
-| #479 | 479-old-ralph-name | main | - | resolved |
-| #480 | alive-branch | main | - | resolved |
-| #481 | 481-gone | main | - | merged |
-| #482 | 482-gone | main | - | running |
-| #483 | 483-gone | main | - | resolved |
-| #484 | 484-gone | main | - | escalated |
-EOR
-c="$(ctx "$(run_orient "$TMPROOT/absent.tsv")")"
-printf '%s\n' "$c" | grep -q 'row #479 names branch 479-old-ralph-name, which exists neither locally nor on origin; likely renamed to 479-renamed' && ok "stale row: names row and likely new branch" || bad "stale row #479: $c"
-printf '%s\n' "$c" | grep -q 'row #482 .*no likely new branch found' && ok "stale row: no candidate says so" || bad "stale row #482: $c"
-printf '%s\n' "$c" | grep -q 'row #480\|row #481\|row #483' && bad "stale row: live or resolved row reported" || ok "stale row: live and resolved-without-candidate rows silent"
-printf '%s\n' "$c" | grep -q 'row #484 .*no likely new branch found' && ok "stale row: in-flight escalated row reported" || bad "stale row #484: $c"
-rm -f "$SD/ralph-run.md"
 
 # #565: an unmapped repo is quiet (exit 0, at most one line, stderr included), with
 # a vault present and with none (path-resolve.sh exit 10).

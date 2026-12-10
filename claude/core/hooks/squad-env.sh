@@ -99,4 +99,81 @@ fi
 } >> "$TMP"
 cat "$TMP" > "$CLAUDE_ENV_FILE" 2>/dev/null
 rm -f "$TMP"
+
+# Orientation block: every line starts with `agent-squad:`, so it does not depend on the
+# order of the lore hook output (the two SessionStart hooks run in parallel). Not on resume.
+HOOKS_DIR="$(cd "$HOOK_DIR/../../hooks" 2>/dev/null && pwd)" # claude/hooks beside core/
+case "$HOOK_INPUT" in *'"source"'*'"resume"'*) exit 0 ;; esac
+say() { printf 'agent-squad: %s\n' "$1"; }
+
+# Recurring incidents (one awk pass inside the store script); silent when script or store is missing.
+if [ -f "$HOOKS_DIR/squad-incidents.sh" ]; then
+  _rec="$(bash "$HOOKS_DIR/squad-incidents.sh" summary 2>/dev/null | sed -n 's/^RECURRING=//p')"
+  case "$_rec" in ''|*[!0-9]*|0) ;; *) say "$_rec recurring incidents: run $HOOKS_DIR/squad-incidents.sh summary" ;; esac
+fi
+
+# Stale run-state rows: a batch branch renamed or squashed leaves a row naming a branch that
+# exists nowhere. At most 5 rows; skipped rows are ignored; resolved rows only with a likely new
+# branch (name starts with the issue key, else same tree as the Reviewed commit).
+if [ -n "$V_STATE" ] && [ -f "$V_STATE/ralph-run.md" ] && git -C "$V_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  _stale=""; _sn=0
+  _refs="$(git -C "$V_ROOT" for-each-ref --format='%(refname:short) %(tree)' refs/heads refs/remotes/origin 2>/dev/null)"
+  while IFS='|' read -r _iss _br _rev _st; do
+    [ "$_sn" -ge 5 ] && break
+    [ "$_st" = skipped ] && continue
+    [ -n "$_br" ] && [ "$_br" != "-" ] || continue
+    git -C "$V_ROOT" rev-parse --verify -q "refs/heads/$_br" >/dev/null 2>&1 && continue
+    git -C "$V_ROOT" rev-parse --verify -q "refs/remotes/origin/$_br" >/dev/null 2>&1 && continue
+    _key="${_iss#\#}"; _cand=""; _why=""
+    while read -r _r _t; do
+      _r="${_r#origin/}"; [ "$_r" = "$_br" ] && continue
+      case "$_r" in "$_key"|"$_key"-*|"$_key"_*|"$_key"/*) _cand="$_r"; _why="name starts with $_key"; break ;; esac
+    done <<< "$_refs"
+    if [ -z "$_cand" ] && [ -n "$_rev" ] && [ "$_rev" != "-" ]; then
+      _tree="$(git -C "$V_ROOT" rev-parse --verify -q "$_rev^{tree}" 2>/dev/null)"
+      if [ -n "$_tree" ]; then
+        while read -r _r _t; do
+          [ "$_t" = "$_tree" ] && { _cand="${_r#origin/}"; _why="same tree as reviewed $_rev"; break; }
+        done <<< "$_refs"
+      fi
+    fi
+    [ -z "$_cand" ] && case "$_st" in pending|running|escalated|needs-review) ;; *) continue ;; esac
+    if [ -n "$_cand" ]; then
+      say "ralph-run.md row $_iss names branch $_br, which exists neither locally nor on origin; likely renamed to $_cand ($_why). Record it: squad-run.sh run-rename --issue $_iss --branch $_cand"
+    else
+      say "ralph-run.md row $_iss names branch $_br, which exists neither locally nor on origin; no likely new branch found. Record it: squad-run.sh run-rename --issue $_iss --branch <new>"
+    fi
+    _sn=$((_sn + 1))
+  done < <(awk -F'|' '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    /^\|/ { if (!idx) { for (i = 2; i < NF; i++) { h = trim($i); if (h == "Branch") b = i; if (h == "Reviewed") r = i; if (h == "State") t = i; if (h == "Issue") idx = i }
+             next }
+             if ($0 ~ /^\|[-| ]+\|[ \t]*$/) next
+             print trim($2) "|" trim($b) "|" trim($r) "|" trim($t) }' "$V_STATE/ralph-run.md")
+fi
+
+# Per-session resources in a linked worktree: owner = worktree name (stable across resume and
+# compaction), released by worktree.sh hook-remove, never at SessionEnd.
+_wt="$(git rev-parse --show-toplevel 2>/dev/null)"
+_cd="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)"
+_wgd="$(git rev-parse --absolute-git-dir 2>/dev/null)"
+if [ -n "$_wt" ] && [ -n "$_wgd" ] && [ -n "$_cd" ] && [ "$(cd "$_wgd" && pwd -P)" != "$_cd" ] && [ -f "$HOOKS_DIR/squad-session.sh" ]; then
+  _ss="$HOOKS_DIR/squad-session.sh"
+  _wtn="$(bash "$_ss" owner --worktree "$_wt" 2>/dev/null | sed -n 's/^OWNER=//p')"
+  [ -n "$_wtn" ] || _wtn="$(basename "$_wt")"
+  _port="$(bash "$_ss" port --owner "$_wtn" --worktrees "$(dirname "$_wt")" 2>/dev/null | sed -n 's/^PORT=//p')"
+  _prof="$(bash "$_ss" profile --owner "$_wtn" --scratch "$_wgd" 2>/dev/null | sed -n 's/^PROFILE_DIR=//p')"
+  say "Session: $_wtn"
+  if [ -n "$_port" ]; then
+    say "Port: $_port (serve your dev server on it; also exported as SQUAD_PORT)"
+    grep -qx "export SQUAD_PORT=$_port" "$CLAUDE_ENV_FILE" 2>/dev/null || printf 'export SQUAD_PORT=%s\n' "$_port" >> "$CLAUDE_ENV_FILE" 2>/dev/null
+  else
+    say "Port: none free in 3100..3149; pick a free port yourself and say which."
+  fi
+  if [ -n "$_prof" ]; then
+    say "Browser profile dir: $_prof"
+    say "Browser rule: use a headless Playwright context with that profile by default. Use the shared MCP browser only after \`bash $_ss browser-lock acquire --owner $_wtn\` succeeds (re-acquire before each browser pass, release when done); exit 10 means held, fall back to your own context, never wait."
+  fi
+  say "Remote test data: name every remote entity you create or mutate in your report and restore it afterwards; do not touch entities another session may be using."
+fi
 exit 0

@@ -433,10 +433,11 @@ EOF2
     tail -n "$EVENTS_LOG_CAP" "$state/events.log" > "$state/events.log.tmp.$$" \
       && mv "$state/events.log.tmp.$$" "$state/events.log"
   fi
-  # Working-state files are snapshotted with the events, in the same commit.
+  # The state dir is snapshotted by glob (regular files, no dotfiles or temp files), with status.md.
   paths=""
-  for rel in "projects/$proj/status.md" "projects/$proj/$sn/session.log" "projects/$proj/$sn/progress.txt" \
-             "projects/$proj/$sn/events.log" "projects/$proj/$sn/ralph-run.md" "projects/$proj/$sn/cody-checkpoint.env"; do
+  for rel in "projects/$proj/status.md" "$root/projects/$proj/$sn"/*; do
+    rel="${rel#"$root"/}"
+    case "$rel" in *.tmp.*|*.err.*|*.stamp-err.*) continue ;; esac
     # An ignored path (status.md of a local-only project) would fail the whole `git add`.
     git -C "$root" check-ignore -q "$rel" 2>/dev/null && continue
     [ -f "$root/$rel" ] && paths="$paths
