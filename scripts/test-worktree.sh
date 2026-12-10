@@ -47,7 +47,7 @@ fi
 
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-worktree
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMPROOT/xdg"
 # Canonicalize: on macOS /tmp is a symlink into /private/var, and git
 # resolves worktree paths through it, so raw mktemp output and git's
 # reported paths would otherwise disagree on every comparison.

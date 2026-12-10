@@ -20,16 +20,15 @@ mkdir -p "$TMPROOT/core/hooks"
 # The installed layout of step 1 (#590): core/hooks/{path-resolve.sh,lore-core} and
 # hooks/lore are forwarding stubs into lore/hooks/, so the shim runs Lore through the stub.
 cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/core/hooks/squad-lore" "$TMPROOT/core/hooks/"
-cp "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"
-mkdir -p "$TMPROOT/lore/hooks"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
-mkdir -p "$TMPROOT/.claude-plugin"
-cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
-PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/.claude-plugin/plugin.json" | head -n 1)"
+mkdir -p "$TMPROOT/lore/hooks" "$TMPROOT/lore/.claude-plugin"; cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"; cp "$REPO_ROOT/lore/.claude-plugin/plugin.json" "$TMPROOT/lore/.claude-plugin/"
+LORE_PV="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/lore/.claude-plugin/plugin.json" | head -n 1)"
 # Never touch the real ~/.local/share/lore: every run gets its own data home.
 export HOME="$TMPROOT/home"; mkdir -p "$HOME"
 export XDG_DATA_HOME="$TMPROOT/xdg"
 SHIM="$XDG_DATA_HOME/lore/bin/lore"
 H="$TMPROOT/core/hooks/squad-env.sh"
+# The shim is Lore's (#597): its own SessionStart hook installs it; squad-env.sh only reads it.
+bash "$TMPROOT/lore/hooks/lore-env.sh" </dev/null >/dev/null 2>&1
 
 VAULT="$TMPROOT/vault"
 PROJ="$TMPROOT/my proj"          # space on purpose
@@ -75,62 +74,53 @@ R="$TMPROOT/envr"; : > "$R"
 [ -n "$(val "$E" LORE_STATE_DIR)" ] && [ "$(val "$E" LORE_STATE_DIR)" != UNSET ] && ok "env: LORE_STATE_DIR exported" || bad "env: LORE_STATE_DIR"
 n="$(grep -c '^export LORE_BIN=' "$E")"
 [ "$n" = 1 ] && ok "clear/compact: exactly one LORE_BIN line" || bad "clear/compact: $n LORE_BIN lines"
-[ -x "$SHIM" ] && ok "shim: installed and executable" || bad "shim: missing or not executable"
-[ "$("$SHIM" version 2>/dev/null | sed -n 's/^VERSION=//p')" = "$PLUGIN_VERSION" ] \
-  && ok "shim: 'version' prints the plugin version" || bad "shim: version '$("$SHIM" version 2>&1)'"
-grep -q "^LORE_VERSION='$PLUGIN_VERSION'$" "$SHIM" && grep -q '^LORE_PLUGIN_DIR=' "$SHIM" \
-  && ok "shim: carries LORE_PLUGIN_DIR and LORE_VERSION" || bad "shim: header lines"
+[ -x "$SHIM" ] && ok "shim: installed (by lore-env.sh) and executable" || bad "shim: missing or not executable"
+[ "$("$SHIM" version 2>/dev/null | sed -n 's/^VERSION=//p')" = "$LORE_PV" ] \
+  && ok "shim: 'version' prints the lore plugin version" || bad "shim: version '$("$SHIM" version 2>&1)'"
 
-# A newer installed shim is never downgraded.
-printf '#!/bin/sh\nLORE_PLUGIN_DIR=/nonexistent\nLORE_VERSION=9.0.0\nexit 0\n' > "$SHIM"
+# squad-env.sh never writes the shim (#597): a foreign shim stays byte-identical, no PATH line.
+printf '#!/bin/sh\nLORE_PLUGIN_DIR=%s\nLORE_VERSION=0.1.0\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$TMPROOT/lore" > "$SHIM"
 before="$(cat "$SHIM")"
 run "$PROJ" "$E" >/dev/null
-[ "$(cat "$SHIM")" = "$before" ] && ok "shim: newer shim (9.0.0) left unchanged" || bad "shim: newer shim was replaced"
-
-# An older shim is replaced; a same-version shim is refreshed too.
-printf '#!/bin/sh\nLORE_PLUGIN_DIR=/nonexistent\nLORE_VERSION=0.9.0\nexit 0\n' > "$SHIM"
-run "$PROJ" "$E" >/dev/null
-grep -q "^LORE_VERSION='$PLUGIN_VERSION'$" "$SHIM" && ok "shim: older shim replaced" || bad "shim: older shim kept"
-printf '#!/bin/sh\nLORE_PLUGIN_DIR=/nonexistent\nLORE_VERSION=%s\nexit 0\n' "$PLUGIN_VERSION" > "$SHIM"
-run "$PROJ" "$E" >/dev/null
-grep -q '^LORE_PLUGIN_DIR=./nonexistent' "$SHIM" && bad "shim: same-version shim not refreshed" || ok "shim: same-version shim refreshed"
-# Numeric, not lexical: 1.9.0 is older than 1.20.0.
-printf '#!/bin/sh\nLORE_PLUGIN_DIR=/nonexistent\nLORE_VERSION=1.9.0\nexit 0\n' > "$SHIM"
-run "$PROJ" "$E" >/dev/null
-grep -q "^LORE_VERSION='$PLUGIN_VERSION'$" "$SHIM" && ok "shim: 1.9.0 compares older than $PLUGIN_VERSION" || bad "shim: lexical compare"
-
-# Replacement while another process executes the shim in a loop: no failure.
-printf '#!/bin/sh\nLORE_PLUGIN_DIR=/nonexistent\nLORE_VERSION=0.1.0\nexit 0\n' > "$SHIM"
-( i=0; fails=0
-  while [ $i -lt 150 ]; do "$SHIM" version >/dev/null 2>&1 || fails=$((fails+1)); i=$((i+1)); done
-  echo "$fails" > "$TMPROOT/loop-fails" ) &
-LP=$!
-run "$PROJ" "$E" >/dev/null
-wait "$LP"
-[ "$(cat "$TMPROOT/loop-fails")" = 0 ] && ok "shim: replacement during concurrent execution, no failed run" || bad "shim: $(cat "$TMPROOT/loop-fails") failed runs during replace"
-grep -q "^LORE_VERSION='$PLUGIN_VERSION'$" "$SHIM" && ok "shim: replacement completed" || bad "shim: replacement incomplete"
+[ "$(cat "$SHIM")" = "$before" ] && ok "shim: squad-env.sh leaves the shim untouched" || bad "shim: squad-env.sh rewrote the shim"
+grep -q '^export PATH=' "$E" && bad "env: CLAUDE_ENV_FILE has a PATH= line" || ok "env: no PATH= line"
+bash "$TMPROOT/lore/hooks/lore-env.sh" </dev/null >/dev/null 2>&1
 ls "$XDG_DATA_HOME/lore/bin" | grep -qv '^lore$' && bad "shim: temp file left behind" || ok "shim: no temp file left behind"
 
-# The shim reaches Lore through the hooks/lore stub (#590): `event` lands in the inbox.
+# The shim reaches Lore (#590): `event` lands in the inbox.
 out="$("$SHIM" event --project proj --source test --kind note --line "via the stub" --vault "$VAULT" 2>&1; echo "rc=$?")"
-case "$out" in *"rc=0") ok "shim: event through the stub exits 0" ;; *) bad "shim: event through the stub '$out'" ;; esac
+case "$out" in *"rc=0") ok "shim: event exits 0" ;; *) bad "shim: event '$out'" ;; esac
 grep -lq 'via the stub' "$VAULT"/projects/proj/.squad/inbox/*.ev 2>/dev/null \
-  && ok "shim: event through the stub written to the inbox" || bad "shim: event through the stub not in the inbox"
+  && ok "shim: event written to the inbox" || bad "shim: event not in the inbox"
 
 # Shim whose plugin dir is gone: `event` exits 0 silently, other verbs exit 20.
-mv "$TMPROOT/hooks/lore" "$TMPROOT/hooks/lore.off"
+mv "$TMPROOT/lore/hooks/lore" "$TMPROOT/lore/hooks/lore.off"
 out="$("$SHIM" event x 2>&1; echo "rc=$?")"
 [ "$out" = "rc=0" ] && ok "shim: plugin gone, event exits 0 silently" || bad "shim: event '$out'"
 out="$("$SHIM" commit 2>&1; echo "rc=$?")"
 case "$out" in "lore: plugin not found at "*"rc=20") ok "shim: plugin gone, other verb exits 20 with a stderr line" ;; *) bad "shim: commit '$out'" ;; esac
-mv "$TMPROOT/hooks/lore.off" "$TMPROOT/hooks/lore"
+mv "$TMPROOT/lore/hooks/lore.off" "$TMPROOT/lore/hooks/lore"
 
 # No HOME and no XDG_DATA_HOME: no shim, no LORE_BIN.
 NE="$TMPROOT/envnone"; : > "$NE"
-(cd "$TMPROOT" && printf '{"cwd":"%s"}' "$PROJ" | env -u HOME -u XDG_DATA_HOME SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$NE" bash "$H")
+(cd "$TMPROOT" && printf '{"cwd":"%s"}' "$PROJ" | env -u HOME -u XDG_DATA_HOME SQUAD_ENV_SHIM_WAIT=0 SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$NE" bash "$H" >/dev/null)
 grep -q '^export LORE_BIN=' "$NE" && bad "env: LORE_BIN exported without HOME/XDG" || ok "env: no LORE_BIN without HOME/XDG"
 # No shim can be found without HOME/XDG: squad-lore exits 20 (Lore missing) and nothing is exported (#594).
 [ ! -s "$NE" ] && ok "env: nothing exported without HOME (Lore missing)" || bad "env: exported something without HOME"
+
+# Shim missing (first session, Lore not yet started): squad-env.sh waits, then exports nothing
+# and prints the fix message on stdout (SessionStart context), exit 0.
+MS="$TMPROOT/envmissing"; : > "$MS"
+mv "$SHIM" "$SHIM.off"
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s"}' "$PROJ" | SQUAD_ENV_SHIM_WAIT=1 SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$MS" bash "$H" 2>/dev/null; echo "rc=$?")"
+case "$out" in *"install or enable the lore plugin"*"rc=0") ok "shim missing: fix message on stdout, exit 0" ;; *) bad "shim missing: '$out'" ;; esac
+[ ! -s "$MS" ] && ok "shim missing: nothing exported" || bad "shim missing: exported something"
+# The retry picks up a shim that appears within the wait window.
+( sleep 0.5; mv "$SHIM.off" "$SHIM" ) &
+RW=$!
+out="$(cd "$TMPROOT" && printf '{"cwd":"%s"}' "$PROJ" | SQUAD_ENV_SHIM_WAIT=4 SECOND_BRAIN_PATH="$VAULT" CLAUDE_ENV_FILE="$MS" bash "$H" 2>/dev/null; echo "rc=$?")"
+wait "$RW"
+[ "$(val "$MS" SQUAD_DISPLAY_NAME)" = proj ] && ok "shim appears during the wait: exported" || bad "shim appears late: '$out'"
 
 # Documented client snippet: no shim and no LORE_BIN is a silent no-op.
 snip='"${LORE_BIN:-$HOME/.local/share/lore/bin/lore}" "$@"'

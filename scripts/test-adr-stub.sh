@@ -114,7 +114,7 @@ run --bogus; check "6 unknown flag exits 2" 2 "$RC"
 # 7 the lint command line Archy's SKILL.md documents works on a real stub
 for _v in $(env | sed -n -E 's/^((SQUAD|LORE)_[A-Z_]*)=.*/\1/p'); do unset "$_v"; done
 export SQUAD_INCIDENTS=off HOME="$TMP/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null SECOND_BRAIN_PATH="$TMP/vault"
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMP/xdg"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMP/xdg"
 mkdir -p "$HOME" "$TMP/proj"; git -C "$TMP/proj" init -q -b main
 R="$REPO_ROOT/claude/modules/readiness/hooks/ste.sh"
 # A vault-mapped project (repo mode was removed, #590).

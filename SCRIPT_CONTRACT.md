@@ -46,7 +46,7 @@ verbs (`summary`, `resolve`) follow the contract above.
 
 ## The `lore` dispatcher
 
-`claude/hooks/lore <verb>` follows the contract above. Verbs so far:
+`lore/hooks/lore <verb>` follows the contract above. Verbs so far:
 
 - `commit [--vault <dir>] [--project <name>] [--message <msg>] --paths <p>...`:
   the only code that commits to the vault (lint check 13). Runs under one lock
@@ -174,7 +174,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   `DISPLAY_NAME`, `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`). Takes no flags (exit 2 on any argument).
 - `progress append --issue <ID> --line <text>`, `progress log --source <name> --line <text>`,
   `progress where --file progress|log`: the progress.txt and session.log writes
-  (`claude/lore/hooks/lore-progress.sh`). Emits `OUTCOME=applied|unchanged` and `CHANGED=yes|no`
+  (`lore/hooks/lore-progress.sh`). Emits `OUTCOME=applied|unchanged` and `CHANGED=yes|no`
   (`where`: `FILE=<path>`). Exit 0 ok, 2 usage (no sub-verb, unknown sub-verb, `where --file` other
   than `progress|log`), 10 no project mapped or the vault is off its default branch in direct mode,
   20 resolution or I/O failure.
@@ -214,24 +214,29 @@ verbs (`summary`, `resolve`) follow the contract above.
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
 
 These verbs are the only squad-to-Lore interface: squad code calls `lore <verb>` (through the
-shim), never a file under `claude/lore/hooks/` by path. `lore --help` and an unknown verb (exit 2)
+shim), never a file under `lore/hooks/` by path. `lore --help` and an unknown verb (exit 2)
 print the usage line listing them.
 
 ### The shim and the client calling convention
 
-`claude/core/hooks/squad-env.sh` (SessionStart) installs a shim at
-`${XDG_DATA_HOME:-$HOME/.local/share}/lore/bin/lore`: a few lines carrying
-`LORE_PLUGIN_DIR=` and `LORE_VERSION=` before an `exec` of the plugin's
-`claude/hooks/lore`. It is replaced with a temp file and `mv`, only when the
-running plugin's version (from `plugin.json`) is the same or newer than the
-installed one, so an older plugin never downgrades it. It is not added to
-PATH; the session env exports `LORE_BIN` (the shim path) and `LORE_STATE_DIR`.
+The lore plugin owns the shim: its SessionStart hook (`lore/hooks/lore-env.sh`, #597) writes
+`${XDG_DATA_HOME:-$HOME/.local/share}/lore/bin/lore`, a few lines carrying `LORE_OWNER=lore`,
+`LORE_VERSION=99.0.0` (a sentinel above every agent-squad version, so the 1.26.x installer never
+replaces it), `LORE_REAL_VERSION=<lore version>` and `LORE_PLUGIN_DIR=` before an `exec` of the
+plugin's `hooks/lore`. Replacement rule: a shim without `LORE_OWNER=lore` is replaced whatever
+its version; between Lore-owned shims the higher `LORE_REAL_VERSION` wins (equal refreshes; a
+missing one counts as 0). It is written to a temp file and `mv`d. Nothing is added to PATH;
+`lore-env.sh` exports `LORE_BIN` (the shim path) through `CLAUDE_ENV_FILE`, and
+`claude/core/hooks/squad-env.sh` exports `LORE_BIN` and `LORE_STATE_DIR` from the same fixed path
+but never writes the shim. On a first session the two plugins' SessionStart hooks run in
+parallel: `squad-env.sh` retries `squad-lore resolve` for up to 5 seconds while the shim is
+missing; still missing, it exports nothing and prints the fix message as SessionStart context
+(no late export; the skills' fallback line runs `squad-lore resolve` on the next Bash call).
+`SQUAD_ENV_SHIM_WAIT` (integer seconds, default 5; anything else falls back to 5) is a test-only override of that wait.
 
 If the plugin directory the shim points at is gone, `lore event` still exits 0
 silently (the client contract); every other verb prints `lore: plugin not found
-at <dir>` to stderr and exits 20. The newest SessionStart wins between a dev
-checkout and the released plugin at the same version (same version replaces);
-an older dev checkout never replaces a newer shim. `LORE_BIN` is not exported
+at <dir>` to stderr and exits 20. Between two Lore checkouts, the higher `LORE_REAL_VERSION` wins and the same version replaces. `LORE_BIN` is not exported
 when neither `XDG_DATA_HOME` nor `HOME` is set.
 
 Clients (other plugins' hooks, headless runs) call it as below. A missing shim
@@ -256,8 +261,7 @@ exit code pass through unchanged. Before running it, it reads the shim's `LORE_P
 `hooks/lore`, it exits 20 with one stderr line: `lore plugin not installed or not enabled:
 install or enable the lore plugin, then run /lore start`. This holds for every verb, `event`
 included, so a squad write is never dropped silently; third-party clients that call the shim
-directly keep the `event` no-op. `install_lore_shim` leaves a shim that has a line
-`LORE_OWNER=lore` untouched.
+directly keep the `event` no-op.
 
 ## `squad-graph.py` without Lore (#622)
 
@@ -473,7 +477,7 @@ must guard it, because a return of 1 aborts them:
 
 `claude/core/hooks/squad-run.sh run-write|run-row|run-rename|run-status|env-write|where`: the
 `ralph-run.md` and `cody-checkpoint.env` state. Reaches the vault only through `squad_lore`
-(`lore root`, `lore progress append`) and sources nothing under `claude/lore/`. Writes go under the
+(`lore root`, `lore progress append`) and sources nothing under `lore/`. Writes go under the
 `STATE_DIR` of `lore root` (session worktree in a PR-mode vault), first copying the file from
 `lore root --read` when missing; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
 `CHANGED` keys and exit codes of the `run-*` verbs are those of the former `squad-progress.sh`.

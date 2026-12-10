@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # squad-run.sh -- the squad's ralph-run.md and cody-checkpoint.env state (#593). Contract:
 # SCRIPT_CONTRACT.md. Bash 3.2 compatible; no jq. Reaches the vault only through `squad_lore`
-# (`lore root`, `lore progress append`); it sources and runs nothing under claude/lore/.
+# (`lore root`, `lore progress append`); it sources and runs nothing under lore/.
 #
 # Usage:
 #   squad-run.sh run-write --from <file>             replace ralph-run.md

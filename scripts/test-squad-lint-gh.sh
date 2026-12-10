@@ -14,6 +14,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 fixture() {  # fixture <dir>
   mkdir -p "$1/scripts"
   cp -R "$REPO_ROOT/claude" "$1/claude"
+  cp -R "$REPO_ROOT/lore" "$1/lore"; mkdir -p "$1/.claude-plugin"; cp "$REPO_ROOT/.claude-plugin/marketplace.json" "$1/.claude-plugin/"
   cp "$REPO_ROOT/scripts/lint-allowlist-1b.txt" "$REPO_ROOT/scripts/test-squad-labels.sh" "$REPO_ROOT/scripts/test-squad-readiness.sh" "$1/scripts/"
   cp -R "$REPO_ROOT/scripts/lib" "$1/scripts/lib"
   cp "$REPO_ROOT"/*.md "$1/" 2>/dev/null

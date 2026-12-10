@@ -8,7 +8,7 @@ MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
 COMMON="$REPO_ROOT/claude/core/hooks/squad-common.sh"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-common
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMPROOT/xdg"
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
@@ -17,7 +17,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 # Hooks dir copy: library and path-resolve.sh side by side, as installed.
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/realbin" "$TMPROOT/shimbin"
 mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/hooks"
-cp "$REPO_ROOT"/claude/lore/hooks/path-resolve.sh "$COMMON" "$REPO_ROOT/claude/core/hooks/squad-lore" "$TMPROOT/core/hooks/"
+cp "$REPO_ROOT"/lore/hooks/path-resolve.sh "$COMMON" "$REPO_ROOT/claude/core/hooks/squad-lore" "$TMPROOT/core/hooks/"
 # Recording gh stub: one argv element per line, so exact argv is checkable.
 cat > "$TMPROOT/realbin/gh" <<'EOP'
 #!/usr/bin/env bash

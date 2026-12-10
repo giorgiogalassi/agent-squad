@@ -43,7 +43,7 @@
 #      state paths come from STATE_DIR / path-resolve.sh --state-name. Exempt:
 #      path-resolve.sh (owns the fallback). Escape for in-repo paths that are
 #      not the vault: `lint:state-dir-ok` on the same line.
-#  13. single vault committer (#422): only claude/hooks/lore may call
+#  13. single vault committer (#422): only lore/hooks/lore may call
 #      squad_vault_commit or run `git commit`/`git push`; squad-common.sh (the
 #      library that owns squad_vault_commit) is exempt. Transitional exceptions
 #      are listed in COMMITTER_ALLOWLIST below (basenames), which the
@@ -87,15 +87,14 @@
 #  21. no reference to the removed /ready skill (#587): no file spells skills/ready,
 #      ready-build.py or measure-build.py. Same scan and exclusions as check 20.
 #      Escape: `lint:removed-ready-ok` on the same line (tests that seed a stale ref).
-#  22. Lore is its own library (#590): no file under claude/lore/ sources or runs a file
-#      outside claude/lore/ (a `source`/`.` or `bash` whose target names core/hooks, ../../ or a
+#  22. Lore is its own library (#590): no file under lore/ sources or runs a file
+#      outside lore/ (a `source`/`.` or `bash` whose target names core/hooks, ../../ or a
 #      squad-*.sh / worktree.sh script). Allowed: the `lore_squad_optional` calls (they do
 #      nothing when the squad script is absent). Escape: `lint:lore-own-ok` on the same line.
 #  23. squad prose and scripts call Lore through squad-lore (#595): no file under claude/
-#      outside claude/lore/ names a file under claude/lore/ (`lore/hooks/`), `path-resolve.sh`,
+#      outside lore/ names a file under lore/ (`lore/hooks/`), `path-resolve.sh`,
 #      `lore-core` or `squad-progress.sh`. Allowed: claude/hooks/hooks.json (the hook
-#      registrations), claude/hooks/lore (the shim stub), claude/core/hooks/squad-env.sh
-#      (install_lore_shim) and the worktree-orient eval, which runs the registered
+#      registrations) and the worktree-orient eval, which runs the registered
 #      SessionStart hook. Escape: `lint:lore-call-ok` on the same line.
 #
 # Exit code is non-zero if any check reports a violation. No external
@@ -569,10 +568,35 @@ check_plugin_layout() {
     for script in $(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/(core/)?hooks/[A-Za-z0-9_.-]+' claude/hooks/hooks.json | sort -u); do
       [ -f "claude/${script#\$\{CLAUDE_PLUGIN_ROOT\}/}" ] || fail "claude/hooks/hooks.json registers $script but claude/${script#\$\{CLAUDE_PLUGIN_ROOT\}/} does not exist"
     done
-    grep -q 'lore-orient.sh' claude/hooks/hooks.json || fail "claude/hooks/hooks.json does not register lore-orient.sh"
-    grep -q 'lore-checkpoint.sh' claude/hooks/hooks.json || fail "claude/hooks/hooks.json does not register lore-checkpoint.sh"
+    # Lore is its own plugin (#596): agent-squad registers no Lore hook; lore/hooks/hooks.json does.
+    grep -q 'lore-' claude/hooks/hooks.json && fail "claude/hooks/hooks.json registers a Lore hook; lore/hooks/hooks.json owns them (#596)"
     grep -q 'cody-checkpoint.sh' claude/hooks/hooks.json || fail "claude/hooks/hooks.json does not register cody-checkpoint.sh"
   fi
+  # The lore plugin (#596): manifest, marketplace entries, dependency and hook registrations.
+  if [ ! -f lore/.claude-plugin/plugin.json ]; then
+    fail "lore/.claude-plugin/plugin.json is missing"
+  else
+    for key in name version description; do
+      grep -qE "\"$key\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" lore/.claude-plugin/plugin.json \
+        || fail "lore/.claude-plugin/plugin.json has no \"$key\" string"
+    done
+  fi
+  if [ ! -f lore/hooks/hooks.json ]; then
+    fail "lore/hooks/hooks.json is missing"
+  else
+    for script in $(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/hooks/[A-Za-z0-9_.-]+' lore/hooks/hooks.json | sort -u); do
+      [ -f "lore/${script#\$\{CLAUDE_PLUGIN_ROOT\}/}" ] || fail "lore/hooks/hooks.json registers $script but lore/${script#\$\{CLAUDE_PLUGIN_ROOT\}/} does not exist"
+    done
+    for script in lore-orient.sh lore-nudge.sh lore-checkpoint.sh; do
+      grep -q "$script" lore/hooks/hooks.json || fail "lore/hooks/hooks.json does not register $script"
+    done
+  fi
+  if [ -f .claude-plugin/marketplace.json ]; then
+    grep -q '"source"[[:space:]]*:[[:space:]]*"./claude"' .claude-plugin/marketplace.json || fail ".claude-plugin/marketplace.json does not list agent-squad (source ./claude)"
+    grep -q '"source"[[:space:]]*:[[:space:]]*"./lore"' .claude-plugin/marketplace.json || fail ".claude-plugin/marketplace.json does not list lore (source ./lore)"
+  fi
+  grep -qE '"name"[[:space:]]*:[[:space:]]*"lore"[^}]*"version"[[:space:]]*:[[:space:]]*"\^1"' claude/.claude-plugin/plugin.json \
+    || fail "claude/.claude-plugin/plugin.json does not declare the dependency {\"name\": \"lore\", \"version\": \"^1\"}"
   while IFS= read -r f; do
     # Frontmatter only: lines between the first two '---'.
     for key in hooks mcpServers permissionMode initialPrompt; do
@@ -616,7 +640,7 @@ check_safe_test_tmproot() {
   if [ ! -f scripts/lib/test-tmp.sh ]; then
     fail "scripts/lib/test-tmp.sh is missing"
   fi
-  for f in scripts/test-*.sh; do
+  for f in scripts/test-*.sh lore/scripts/test-*.sh; do
     [ -f "$f" ] || continue
     while IFS= read -r n; do
       line="$(sed -n "${n}p" "$f")"
@@ -647,7 +671,7 @@ EOF2
   [ "$VIOLATIONS" -eq "$before" ] && ok "no vault-side script spells the state directory"
 }
 
-# Empty since #424: every writer commits through claude/hooks/lore.
+# Empty since #424: every writer commits through lore/hooks/lore.
 COMMITTER_ALLOWLIST=""
 
 check_single_committer() {
@@ -660,12 +684,12 @@ check_single_committer() {
     printf '%s\n' "$allow" | grep -qxF "$base" && continue
     hit="$(grep -nE 'squad_vault_commit|(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]-][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -vF 'lint:committer-ok')"
     [ -n "$hit" ] && while IFS= read -r line; do
-      fail "$f:${line%%:*}: commits to the vault outside claude/hooks/lore (use lore commit) (${line#*:})"
+      fail "$f:${line%%:*}: commits to the vault outside lore/hooks/lore (use lore commit) (${line#*:})"
     done <<EOF2
 $hit
 EOF2
   done < <(find claude/hooks claude/core/hooks claude/modules -type f 2>/dev/null | sort)
-  [ "$VIOLATIONS" -eq "$before" ] && ok "only claude/hooks/lore and claude/core/hooks/lore-core commit to the vault"
+  [ "$VIOLATIONS" -eq "$before" ] && ok "only lore/hooks/lore and lore/hooks/lore-core commit to the vault"
 }
 
 check_seed_uses_lore_map() {
@@ -807,9 +831,9 @@ check_no_moved_path_refs() {
   local before="$VIOLATIONS" f hit line moved lmoved re
   section "20. no live reference to a moved path"
   moved="$(for f in claude/core/hooks/*; do b="${f##*/}"; [ -e "claude/hooks/$b" ] || printf '%s|' "$b"; done)"
-  # #590: names Lore took into claude/lore/hooks that claude/hooks no longer has (the `lore` stub stays).
+  # #590: names Lore took into lore/hooks that claude/hooks no longer has (the `lore` dispatcher name stays: it is also the shim name).
   moved="${moved%|}"
-  lmoved="$(for f in claude/lore/hooks/*; do b="${f##*/}"; [ -f "$f" ] && [ ! -e "claude/hooks/$b" ] && printf '%s|' "$b"; done)"
+  lmoved="$(for f in lore/hooks/*; do b="${f##*/}"; [ -f "$f" ] && [ "$b" != lore ] && [ ! -e "claude/hooks/$b" ] && printf '%s|' "$b"; done)"
   lmoved="${lmoved%|}"
   re='(^|[^[:alnum:]_.-])claude/(skills/(forge|archy|challenge|chisel)|agents/(reader|challenge)\.md)'
   [ -n "$moved" ] && re="$re|(^|[^[:alnum:]_.-])claude/hooks/($moved)([^[:alnum:]_.-]|\$)"
@@ -846,7 +870,7 @@ EOF5
 }
 
 # ---------------------------------------------------------------------
-# Check 22: claude/lore/ sources or runs nothing outside claude/lore/ (#590).
+# Check 22: lore/ sources or runs nothing outside lore/ (#590).
 # ---------------------------------------------------------------------
 check_lore_own_library() {
   local before="$VIOLATIONS" f hit re line
@@ -856,12 +880,12 @@ check_lore_own_library() {
     [ -f "$f" ] || continue
     hit="$(grep -nE "$re" "$f" 2>/dev/null | grep -v 'lore_squad_optional' | grep -vF 'lint:lore-own-ok' | grep -vE '^[0-9]+:[[:space:]]*#')"
     [ -n "$hit" ] && while IFS= read -r line; do
-      fail "$f:${line%%:*}: Lore file sources or runs a file outside claude/lore/ (#590)"
+      fail "$f:${line%%:*}: Lore file sources or runs a file outside lore/ (#590)"
     done <<EOF6
 $hit
 EOF6
-  done < <(find claude/lore -type f 2>/dev/null | sort)
-  [ "$VIOLATIONS" -eq "$before" ] && ok "no claude/lore file depends on a file outside claude/lore"
+  done < <(find lore -type f -not -path "lore/scripts/*" 2>/dev/null | sort) # tests under lore/scripts/ are repo tooling, not shipped Lore code
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no lore file depends on a file outside lore"
 }
 
 # ---------------------------------------------------------------------
@@ -872,7 +896,7 @@ check_lore_through_squad_lore() {
   section "23. squad files call Lore through squad-lore"
   while IFS= read -r f; do
     case "$f" in
-      claude/lore/*|claude/hooks/hooks.json|claude/hooks/lore|claude/core/hooks/squad-env.sh|claude/evals/worktree-orient/*) continue ;;
+      lore/*|claude/hooks/hooks.json|claude/evals/worktree-orient/*) continue ;;
     esac
     [ -f "$f" ] || continue
     hit="$(grep -nE 'lore/hooks/|path-resolve\.sh|lore-core|squad-progress\.sh' "$f" 2>/dev/null | grep -vF 'lint:lore-call-ok')"
@@ -882,7 +906,7 @@ check_lore_through_squad_lore() {
 $hit
 EOF7
   done < <(find claude -type f 2>/dev/null | sort)
-  [ "$VIOLATIONS" -eq "$before" ] && ok "no claude file outside claude/lore names a Lore file"
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no claude file outside lore names a Lore file"
 }
 
 
@@ -909,7 +933,7 @@ check_tests_wired() {
       | grep -q . && continue
     if [ -f "$allow" ] && grep -qE "^$esc[[:space:]]+[^[:space:]#]" "$allow"; then continue; fi
     fail "$f: named in no workflow and not in $allow (wire it in hook-tests.yml/squad-lint.yml, or allowlist it with a reason)"
-  done < <(find scripts -maxdepth 1 -type f -name 'test-*.sh' 2>/dev/null | sort)
+  done < <(find scripts lore/scripts -maxdepth 1 -type f -name 'test-*.sh' 2>/dev/null | sort)
   [ "$VIOLATIONS" -eq "$before" ] && ok "every scripts/test-*.sh is wired or allowlisted"
 }
 

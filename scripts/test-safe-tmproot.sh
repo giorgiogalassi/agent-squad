@@ -79,6 +79,7 @@ done
 LF="$SANDBOX/lintfix"
 mkdir -p "$LF"
 cp -R "$REPO_ROOT/claude" "$LF/claude"
+cp -R "$REPO_ROOT/lore" "$LF/lore"; mkdir -p "$LF/.claude-plugin"; cp "$REPO_ROOT/.claude-plugin/marketplace.json" "$LF/.claude-plugin/"
 cp -R "$REPO_ROOT/scripts" "$LF/scripts"
 cp "$REPO_ROOT"/*.md "$LF/" 2>/dev/null
 [ -d "$REPO_ROOT/codex" ] && cp -R "$REPO_ROOT/codex" "$LF/codex"

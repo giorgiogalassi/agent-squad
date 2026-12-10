@@ -7,6 +7,11 @@
       "name": "agent-squad",
       "source": "./claude",
       "description": "Agent Squad skills, agents and session hooks for Claude Code."
+    },
+    {
+      "name": "lore",
+      "source": "./lore",
+      "description": "Lore: the second brain for Claude Code (project vault, decisions, status, preferences)."
     }
   ]
 }

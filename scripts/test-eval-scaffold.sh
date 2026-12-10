@@ -52,6 +52,13 @@ check "eval layout builds fixture" 0 "$RC"
 grep -q '"fixture"' "$H/second-brain/lore-config.json" && ok "lore-config maps fixture" || bad "lore-config content"
 [ -L "$H/cwd/project" ] && [ -L "$H/cwd/worktree" ] && ok "project/worktree symlinks" || bad "symlinks"
 
+# 3b. Lore reaches the eval session: shim under the sandbox HOME, lore-plugin link, squad-lore works.
+[ -x "$H/.local/share/lore/bin/lore" ] && ok "lore shim installed under sandbox HOME" || bad "no lore shim"
+[ -x "$H/cwd/lore-plugin/hooks/lore-orient.sh" ] && ok "lore-plugin link resolves" || bad "lore-plugin link"
+out="$(env -u XDG_DATA_HOME HOME="$H" bash "$REPO_ROOT/claude/core/hooks/squad-lore" resolve 2>&1)"; rc=$?
+[ "$rc" != 20 ] && ok "squad-lore reaches Lore (rc=$rc)" || bad "squad-lore exit 20: $out"
+[ ! -e "$TMPROOT/h1/.local/share/lore" ] && ok "refused run wrote no shim" || bad "shim written by refused run"
+
 # 4. Re-run over its own fixture config (explicit opt-in, fixture-only config) works.
 run_case "$H" "$H/cwd" SQUAD_EVAL_SANDBOX=1
 check "rerun over fixture-only config" 0 "$RC"
@@ -60,6 +67,25 @@ check "rerun over fixture-only config" 0 "$RC"
 H="$TMPROOT/h5"; mkdir -p "$H"
 run_case "$H" "$TMPROOT/w5" SQUAD_EVAL_SANDBOX=1
 check "opt-in builds fixture" 0 "$RC"
+
+# 6. scripts/eval-plugin-dir.sh: dependency-free copy, repo untouched, scaffold resolves the checkout.
+if command -v jq >/dev/null 2>&1; then
+  before="$(cat "$REPO_ROOT/claude/.claude-plugin/plugin.json")"
+  CP="$(TMPDIR="$TMPROOT" bash "$REPO_ROOT/scripts/eval-plugin-dir.sh")"
+  case "$CP" in "$TMPROOT"/*) ok "copy lives under TMPDIR, outside the repo" ;; *) bad "copy path: $CP" ;; esac
+  [ "$(jq 'has("dependencies")' "$CP/.claude-plugin/plugin.json")" = false ] && ok "copy has no dependencies" || bad "dependencies kept"
+  [ "$(jq -r .name "$CP/.claude-plugin/plugin.json")" = agent-squad ] && ok "copy keeps the rest of plugin.json" || bad "plugin.json content"
+  [ "$(cat "$REPO_ROOT/claude/.claude-plugin/plugin.json")" = "$before" ] && ok "original plugin.json unchanged" || bad "original changed"
+  [ -f "$CP/evals/lib/scaffold-common.sh" ] && ok "evals is a real copy" || bad "evals missing"
+  [ -f "$CP/agents/cody.md" ] && [ -x "$CP/hooks/squad-branch.sh" ] && ok "copy exposes agents and hooks" || bad "copy content"
+  H="$TMPROOT/h6"; mkdir -p "$H"
+  ERR="$(cd "$H" && mkdir -p cwd && cd cwd && env HOME="$H" SECOND_BRAIN_PATH="$H/second-brain" TMPDIR="$H/cwd" \
+    bash "$CP/evals/worktree-orient/scaffold.sh" 2>&1 >/dev/null)"; RC=$?
+  check "scaffold run from the copy builds fixture" 0 "$RC"
+  [ "$(cd "$H/.local/share/lore/bin" && sed -n 's/^LORE_PLUGIN_DIR=//p' lore)" = "'$REPO_ROOT/lore'" ] && ok "scaffold resolves the real checkout's lore/ from the copy" || bad "lore path: $(cat "$H/.local/share/lore/bin/lore")"
+else
+  ok "jq missing: eval-plugin-dir tests skipped"
+fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -5,10 +5,10 @@
   "author": { "name": "giorgiogalassi" },
   "repository": "https://github.com/giorgiogalassi/agent-squad",
   "license": "MIT",
-  "skills": ["./modules/readiness/skills", "./modules/prompt-audit/skills", "./lore/skills"],
+  "skills": ["./modules/readiness/skills", "./modules/prompt-audit/skills"],
+  "dependencies": [{ "name": "lore", "version": "^1" }],
   "agents": [
     "./agents/cody.md",
-    "./lore/agents/lore.md",
     "./agents/reven.md",
     "./modules/readiness/agents/challenge.md",
     "./modules/readiness/agents/reader.md",

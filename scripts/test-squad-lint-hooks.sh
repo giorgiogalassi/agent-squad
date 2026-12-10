@@ -13,6 +13,7 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
 fixture() {  # fixture <dir>
   mkdir -p "$1/scripts"
   cp -R "$REPO_ROOT/claude" "$1/claude"
+  cp -R "$REPO_ROOT/lore" "$1/lore"; mkdir -p "$1/.claude-plugin"; cp "$REPO_ROOT/.claude-plugin/marketplace.json" "$1/.claude-plugin/"
   cp "$REPO_ROOT/scripts/lint-allowlist-1b.txt" "$REPO_ROOT/scripts/test-squad-labels.sh" "$REPO_ROOT/scripts/test-squad-readiness.sh" "$1/scripts/"
   cp -R "$REPO_ROOT/scripts/lib" "$1/scripts/lib"
   cp "$REPO_ROOT"/*.md "$1/" 2>/dev/null
@@ -41,7 +42,7 @@ printf '\nRun `bash ~/.claude/hooks/path-resolve.sh`.\n' >> "$TMP/d/claude/skill
 c8 "$TMP/d" | grep -q 'plugin root' && ok "copy-install path is reported" || bad "copy-install path is reported"
 
 fixture "$TMP/e"
-sed -i.bak 's#lore-orient.sh#lore-gone.sh#' "$TMP/e/claude/hooks/hooks.json"
+sed -i.bak 's#lore-orient.sh#lore-gone.sh#' "$TMP/e/lore/hooks/hooks.json"
 c9 "$TMP/e" | grep -q 'lore-orient.sh' && ok "hooks.json missing registration is reported" || bad "hooks.json missing registration is reported"
 
 fixture "$TMP/f"
@@ -122,8 +123,8 @@ c21 "$TMP/s" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded from ch
 c22() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 22/,/== summary/p'; }
 c22 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 22" || ok "pristine copy passes check 22"
 c22 "$TMP/a" | grep -q '\[ok\]' && ok "check 22 ran" || bad "check 22 ran"
-fixture "$TMP/l"; printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/../../core/hooks/squad-common.sh"\n' > "$TMP/l/claude/lore/hooks/seeded.sh"
-c22 "$TMP/l" | grep -q 'claude/lore/hooks/seeded.sh:2' && ok "lore file sourcing squad-common.sh is reported with file and line" || bad "lore file sourcing squad-common.sh is reported with file and line"
+fixture "$TMP/l"; printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/../../core/hooks/squad-common.sh"\n' > "$TMP/l/lore/hooks/seeded.sh"
+c22 "$TMP/l" | grep -q 'lore/hooks/seeded.sh:2' && ok "lore file sourcing squad-common.sh is reported with file and line" || bad "lore file sourcing squad-common.sh is reported with file and line"
 bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/l" >/dev/null 2>&1 && bad "lore dependency exits non-zero" || ok "lore dependency exits non-zero"
 
 # Check 23: squad files call Lore through squad-lore (#595).

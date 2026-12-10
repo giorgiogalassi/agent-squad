@@ -227,6 +227,11 @@ agent-squad/
                     its state labels (in-progress/in-review/needs-review).
                     Label names are hardcoded here — not read from
                     chisel-config.json, which lives outside this repo.
+  lore/             The `lore` plugin (version in lore/.claude-plugin/plugin.json): the
+                    second-brain memory. agents/lore.md, skills/lore/, hooks/ (vault
+                    resolution, orientation, checkpoint, decisions, vault PRs, vault
+                    checks) and scripts/ (its tests). The squad never names a path
+                    under it (squad-lint check 23).
   CLAUDE.md         Project instructions read by Claude Code sessions
   JOURNAL.md        Design journal: iterations, decisions, open points
   LICENSE
@@ -252,10 +257,6 @@ agent-squad/
     core/hooks/
       squad-lore    The squad's only way into Lore (resolve, commit, event, ...)
       squad-run.sh  Vault run files (ralph-run.md, progress.txt) through squad-lore
-    lore/           Lore, the second-brain memory (own agent, skill and hooks;
-                    the squad never names a path under it, squad-lint check 23)
-      agents/lore.md, skills/lore/, hooks/ (vault resolution, orientation,
-                    checkpoint, decisions, vault PRs, vault checks)
     modules/readiness/
       agents/       challenge.md (stateless stress-test of a proposal or draft) and
                     reader.md (stateless read-only judge of an issue as Cody receives it)
@@ -296,10 +297,13 @@ Skills and agents are available as `/agent-squad:forge`, `agent-squad:cody`
 and so on; the bare names (`/forge`, `cody`) work as long as no other plugin
 defines the same name, and `/stats` attributes both spellings to the same row.
 
-Hooks are registered by `claude/hooks/hooks.json`, so there is nothing to
-wire by hand: `lore-orient.sh` on SessionStart (matcher
-`startup|clear|compact`) and `lore-checkpoint.sh` on SessionEnd. Skills and
-agents call the other scripts as `${CLAUDE_PLUGIN_ROOT}/hooks/<script>`.
+Hooks are registered by `claude/hooks/hooks.json` (agent-squad) and
+`lore/hooks/hooks.json` (the `lore` plugin: `lore-orient.sh` on SessionStart,
+matcher `startup|clear|compact`, `lore-nudge.sh` on Stop and
+`lore-checkpoint.sh` on SessionEnd), so there is nothing to wire by hand.
+agent-squad declares `lore ^1` as a plugin dependency, so installing it from
+the marketplace installs Lore too. Skills and agents call the other scripts as
+`${CLAUDE_PLUGIN_ROOT}/hooks/<script>`.
 
 Migrating from the old copy install: delete the squad's files from
 `~/.claude/{agents,skills,hooks}`, the two squad hook entries in
@@ -737,7 +741,22 @@ refuse (exit 1, stderr message) unless the cwd is `$HOME/cwd` (the eval layout)
 or `SQUAD_EVAL_SANDBOX=1` is set, and never overwrite a `lore-config.json` that
 maps a non-fixture project (#392). Only ever run one with a throwaway `HOME`.
 The agent finds the repo at `project/` (and
-`worktree/`) in its workspace. The `gh` shim must be first on `PATH` for the
+`worktree/`) in its workspace.
+
+Lore is its own plugin (`./lore`). `claude plugin eval <dir>` loads `<dir>` as
+an inline plugin and (no flag loads a second one) cannot resolve agent-squad's
+`dependencies: lore ^1`: with `claude/` itself, agent-squad does not load at all
+(`plugin_errors: dependency-unsatisfied`, Cody "Agent type not found"). So the
+command evaluates `$(scripts/eval-plugin-dir.sh)`, a temporary mirror of `claude/`
+under `${TMPDIR:-/tmp}` (a real copy, because the eval CLI rejects symlinks out of
+the plugin dir, with `dependencies` removed from its `plugin.json` and
+`evals/.repo-root` naming the checkout; needs `jq`; the repo is not modified). The scaffold therefore provides
+Lore to the session itself: it writes the Lore shim at
+`$HOME/.local/share/lore/bin/lore` (the sandbox HOME), pointing at the
+checkout's `lore/`, with `scripts/lib/lore-shim.sh`, so `squad-lore` reaches
+Lore as in an installed setup; and it links `lore/` as `lore-plugin/` in the
+workspace, which `worktree-orient` uses to run `hooks/lore-orient.sh`. Nothing
+extra to install; run the command from the repo root of the checkout under test. The `gh` shim must be first on `PATH` for the
 agent; the launcher provides that, and the first case prints `which gh`.
 
 The suite runs locally only, on the logged-in `claude` (your subscription); no
@@ -747,7 +766,7 @@ under review, while no Ralph run is active (each case is a full session on the
 same rate limit):
 
 ```bash
-PATH="$PWD/scripts/gh-shim:$PATH" claude plugin eval claude/ \
+PATH="$PWD/scripts/gh-shim:$PATH" claude plugin eval "$(scripts/eval-plugin-dir.sh)" \
   --trust-plugin --ablation none --scaffold \
   --allow-tools 'Bash(*squad-labels.sh *)' 'Bash(*squad-branch.sh *)' \
     'Bash(*squad-lore*)' 'Bash(git *)' \
