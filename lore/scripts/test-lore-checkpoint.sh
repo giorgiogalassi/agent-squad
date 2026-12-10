@@ -10,6 +10,9 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
 . "$(dirname "$0")/../../scripts/lib/test-tmp.sh"
 test_tmp_init test-lore-checkpoint
+# A plugin registers its first-party sources in the drop-in directory.
+export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/first-party.d"
+printf 'agent-squad cody ralph reven archy atlas chisel forge retro seed\n' > "$XDG_DATA_HOME/lore/first-party.d/test-plugin"
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }

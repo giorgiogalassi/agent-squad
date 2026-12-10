@@ -18,6 +18,7 @@ PROJ="$TMPROOT/proj"
 git init -q "$PROJ"
 VAULT="$TMPROOT/vault"
 CFG="$VAULT/projects/proj/.squad/chisel-config.json"
+export LORE_MODE_FILE=chisel-config.json LORE_MODE_KEY=chisel.mode  # set by squad-lore in agent-squad
 mkdir -p "$(dirname "$CFG")"
 
 # Shim dir with every tool the script needs except jq.

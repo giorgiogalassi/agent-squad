@@ -50,6 +50,9 @@ jobs:
       - name: Test the unwired-tests check
         run: bash scripts/test-squad-lint-wired.sh
 
+      - name: Test the lore hooks ban list check
+        run: bash scripts/test-squad-lint-ban.sh
+
       - name: Test the chisel-categories check
         run: bash scripts/test-squad-lint-chisel.sh
 

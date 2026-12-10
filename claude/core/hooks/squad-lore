@@ -23,4 +23,6 @@ esac
 if [ -n "$plugin_dir" ] && [ ! -x "$plugin_dir/hooks/lore" ]; then
   printf '%s\n' "$MSG" >&2; exit 20
 fi
+# Tells Lore which file in the state dir holds the tracker mode, and the key inside it (#740).
+export LORE_MODE_FILE=chisel-config.json LORE_MODE_KEY=chisel.mode
 exec "$SHIM" "$@"

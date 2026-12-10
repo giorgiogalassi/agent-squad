@@ -73,9 +73,14 @@ check "no second commit" $((b+1)) "$(count)"
 
 # working-state snapshot
 echo run > "$V/projects/p/.lore/ralph-run.md"
+echo cp > "$V/projects/p/.lore/cody-checkpoint.env"
+echo other > "$V/projects/p/.lore/any-new-file.txt"
 out="$(fold 2>&1)"
 has "working state is committed by fold" "OUTCOME=applied" "$out"
 check "ralph-run.md tracked" "projects/p/.lore/ralph-run.md" "$(git -C "$V" ls-files projects/p/.lore/ralph-run.md)"
+check "cody-checkpoint.env tracked" "projects/p/.lore/cody-checkpoint.env" "$(git -C "$V" ls-files projects/p/.lore/cody-checkpoint.env)"
+check "any state-dir file tracked (glob)" "projects/p/.lore/any-new-file.txt" "$(git -C "$V" ls-files projects/p/.lore/any-new-file.txt)"
+check "fold commit contains ralph-run.md" 1 "$(git -C "$V" show --name-only --format= HEAD | grep -c 'ralph-run.md')"
 
 # checkpoint keeps 3, newest first
 V="$TMP/v3"; mkvault "$V"
