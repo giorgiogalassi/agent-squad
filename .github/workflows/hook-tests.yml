@@ -87,6 +87,7 @@ on:
       - "scripts/squad-lint.sh"
       - "lore/scripts/test-lore-map.sh"
       - "scripts/test-eval-scaffold.sh"
+      - "scripts/eval-plugin-dir.sh"
       - "claude/evals/lib/**"
       - "scripts/test-squad-env.sh"
       - "claude/core/hooks/squad-env.sh"
