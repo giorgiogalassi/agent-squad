@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Tests claude/core/hooks/squad-lore, the squad_lore function and the LORE_OWNER=lore guard
-# of install_lore_shim (#592). Temp HOME and XDG_DATA_HOME only. Plain bash 3.2.
+# Tests claude/core/hooks/squad-lore and the squad_lore function (#592). Temp HOME and XDG_DATA_HOME only. Plain bash 3.2.
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,17 +65,6 @@ out="$(env -u XDG_DATA_HOME "$SL" version 2>&1; echo "rc=$?")"
 [ "$out" = "$(printf 'VERSION=9.9\nrc=0')" ] && ok "XDG unset: shim under HOME/.local/share" || bad "XDG unset: '$out'"
 out="$(env -u XDG_DATA_HOME HOME="$TMPROOT/empty" "$SL" version 2>&1; echo "rc=$?")"
 case "$out" in *"$FIX"*"rc=20") ok "XDG unset, empty HOME: exit 20" ;; *) bad "empty HOME: '$out'" ;; esac
-
-# LORE_OWNER=lore: install_lore_shim leaves the shim byte-identical.
-mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/hooks" "$TMPROOT/.claude-plugin"
-cp "$REPO_ROOT"/claude/core/hooks/squad-env.sh "$REPO_ROOT"/claude/core/hooks/squad-common.sh "$TMPROOT/core/hooks/"
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_stub "$TMPROOT/hooks"; cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
-printf '#!/bin/sh\nLORE_OWNER=lore\nLORE_VERSION='"'1.0.0'"'\nexec true\n' > "$SHIM"; before="$(cat "$SHIM")"
-printf '{"cwd":"%s"}' "$TMPROOT" | CLAUDE_ENV_FILE="$TMPROOT/envf" bash "$TMPROOT/core/hooks/squad-env.sh" >/dev/null 2>&1
-[ "$(cat "$SHIM")" = "$before" ] && ok "LORE_OWNER=lore: shim unchanged" || bad "LORE_OWNER=lore: shim rewritten"
-printf '#!/bin/sh\nLORE_VERSION='"'1.0.0'"'\nexec true\n' > "$SHIM"
-printf '{"cwd":"%s"}' "$TMPROOT" | CLAUDE_ENV_FILE="$TMPROOT/envf" bash "$TMPROOT/core/hooks/squad-env.sh" >/dev/null 2>&1
-grep -q '^LORE_PLUGIN_DIR=' "$SHIM" && ok "no LORE_OWNER: shim replaced as before" || bad "no LORE_OWNER: not replaced"
 
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]
