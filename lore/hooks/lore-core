@@ -323,7 +323,7 @@ $old
 "*) ;; *) continue ;; esac
       [ -d "$old" ] || continue
       grep -qxF "$old" "$kf" 2>/dev/null || printf '%s\n' "$old" >> "$kf"
-      lore_vault_carry_forget "$vault" "$old"
+      lore_vault_carry_drop "$vault" "$old"
       kept="$old"
       nb="lore/${new##*/lore-}"
       if [ -d "$new" ] && [ -z "$(git -C "$new" status --porcelain 2>/dev/null)" ] \

@@ -455,7 +455,7 @@ has "untracked: other file named with the move command" "mv '$A/notes/x.md'" "$(
 check "shq: embedded quote and dollar" "'a'\\''b\$c'" "$(lore_shq "a'b\$c")"
 F="$TMP/pend"; printf '%s\t%s\n%s\t%s\n' "/x/[a]" "/n" "/x/b" "/n" > "$F"
 git init -q "$TMP/fg" >/dev/null 2>&1; printf '%s\t%s\n' "/x/[a]" "/n" > "$TMP/fg/.git/lore-carry-pending"
-lore_vault_carry_forget "$TMP/fg" "/x/[a]"
+lore_vault_carry_drop "$TMP/fg" "/x/[a]"
 check "forget: regex-special path removed exactly" "" "$(cat "$TMP/fg/.git/lore-carry-pending")"
 check "untracked: old worktree stays for the move" yes "$([ -d "$A" ] && echo yes || echo no)"
 check "untracked: the other file is still there" nt "$(cat "$A/notes/x.md")"
