@@ -52,6 +52,13 @@ check "eval layout builds fixture" 0 "$RC"
 grep -q '"fixture"' "$H/second-brain/lore-config.json" && ok "lore-config maps fixture" || bad "lore-config content"
 [ -L "$H/cwd/project" ] && [ -L "$H/cwd/worktree" ] && ok "project/worktree symlinks" || bad "symlinks"
 
+# 3b. Lore reaches the eval session: shim under the sandbox HOME, lore-plugin link, squad-lore works.
+[ -x "$H/.local/share/lore/bin/lore" ] && ok "lore shim installed under sandbox HOME" || bad "no lore shim"
+[ -x "$H/cwd/lore-plugin/hooks/lore-orient.sh" ] && ok "lore-plugin link resolves" || bad "lore-plugin link"
+out="$(env -u XDG_DATA_HOME HOME="$H" bash "$REPO_ROOT/claude/core/hooks/squad-lore" resolve 2>&1)"; rc=$?
+[ "$rc" != 20 ] && ok "squad-lore reaches Lore (rc=$rc)" || bad "squad-lore exit 20: $out"
+[ ! -e "$TMPROOT/h1/.local/share/lore" ] && ok "refused run wrote no shim" || bad "shim written by refused run"
+
 # 4. Re-run over its own fixture config (explicit opt-in, fixture-only config) works.
 run_case "$H" "$H/cwd" SQUAD_EVAL_SANDBOX=1
 check "rerun over fixture-only config" 0 "$RC"

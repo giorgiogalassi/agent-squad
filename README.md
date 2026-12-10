@@ -741,7 +741,16 @@ refuse (exit 1, stderr message) unless the cwd is `$HOME/cwd` (the eval layout)
 or `SQUAD_EVAL_SANDBOX=1` is set, and never overwrite a `lore-config.json` that
 maps a non-fixture project (#392). Only ever run one with a throwaway `HOME`.
 The agent finds the repo at `project/` (and
-`worktree/`) in its workspace. The `gh` shim must be first on `PATH` for the
+`worktree/`) in its workspace.
+
+Lore is its own plugin (`./lore`) and `claude plugin eval claude/` (no flag
+loads a second plugin) loads only agent-squad. The scaffold therefore provides
+Lore to the session itself: it writes the Lore shim at
+`$HOME/.local/share/lore/bin/lore` (the sandbox HOME), pointing at the
+checkout's `lore/`, with `scripts/lib/lore-shim.sh`, so `squad-lore` reaches
+Lore as in an installed setup; and it links `lore/` as `lore-plugin/` in the
+workspace, which `worktree-orient` uses to run `hooks/lore-orient.sh`. Nothing
+extra to install; run the command from the repo root of the checkout under test. The `gh` shim must be first on `PATH` for the
 agent; the launcher provides that, and the first case prints `which gh`.
 
 The suite runs locally only, on the logged-in `claude` (your subscription); no
