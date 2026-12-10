@@ -61,13 +61,16 @@ lore_squad_has_skill() {
 # 24 hours are removed here, on every call. Not used by the `lore checkpoint --note` CLI. Never
 # fails the hook: any error to create the guard root lets the action run.
 lore_guard() {
-  local action="$1" payload="${2:-}" root tp size sum key
+  local action="$1" payload="${2:-}" root tp size sum key rc
   [ -z "${LORE_GUARD_OFF:-}" ] || return 0
   [ -n "$payload" ] || return 0
   command -v cksum >/dev/null 2>&1 || return 0
   root="${LORE_GUARD_DIR:-${TMPDIR:-/tmp}/lore-guard}"   # LORE_GUARD_DIR: test override
   mkdir -p "$root" 2>/dev/null || return 0
-  find "$root" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  # Stale dirs (older than 24 hours) go on every call. The purge never runs before the claim
+  # below and never touches this firing's key, so it cannot delete the winner's dir out from
+  # under a concurrent copy (#598).
+  _lore_guard_purge() { find "$root" -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -name "${1:-}" -exec rm -rf {} + 2>/dev/null; }
   if command -v jq >/dev/null 2>&1; then
     tp="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null)"
   else
@@ -76,13 +79,15 @@ lore_guard() {
   # A payload with neither a transcript path nor a session id cannot tell one firing from the
   # next (its key would repeat for 24 hours): never guard it, run the action.
   if [ -z "$tp" ]; then
-    case "$payload" in *'"session_id"'*) ;; *) return 0 ;; esac
+    case "$payload" in *'"session_id"'*) ;; *) _lore_guard_purge ""; return 0 ;; esac
   fi
   size=0
   [ -n "$tp" ] && [ -f "$tp" ] && size="$(wc -c < "$tp" 2>/dev/null | tr -d ' ')"
   sum="$(printf '%s' "$payload" | cksum | tr -s ' ' '-')"
   key="$action-$sum-${size:-0}"
-  mkdir "$root/$key" 2>/dev/null
+  mkdir "$root/$key" 2>/dev/null; rc=$?
+  _lore_guard_purge "$key"
+  return "$rc"
 }
 
 # lore_fail <code> <reason>: one stderr line, then exit <code>.
