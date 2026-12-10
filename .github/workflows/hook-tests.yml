@@ -59,6 +59,7 @@ on:
       - "lore/scripts/test-lore-index.sh"
       - "lore/scripts/test-lore-session.sh"
       - "lore/scripts/test-lore-nudge.sh"
+      - "lore/scripts/test-lore-guard.sh"
       - "lore/hooks/decisions-lint.sh"
       - "lore/hooks/lore-nudge.sh"
       - "lore/hooks/lore-decide.sh"
@@ -381,6 +382,10 @@ jobs:
       - name: Run lore/scripts/test-lore-nudge.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-nudge.sh; else bash lore/scripts/test-lore-nudge.sh; fi
+
+      - name: Run lore/scripts/test-lore-guard.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-guard.sh; else bash lore/scripts/test-lore-guard.sh; fi
 
       - name: Run lore/scripts/test-vault-pr.sh (bash 3.2 on macOS)
         run: |

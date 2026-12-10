@@ -20,6 +20,11 @@ HOOK_INPUT=""
 if [ ! -t 0 ]; then
   IFS= read -r -t 2 -d '' HOOK_INPUT || true
 fi
+# Once per firing (#598): a second registered copy with the same stdin exits silent.
+if [ -n "$HOOK_INPUT" ] && [ -f "$(dirname "${BASH_SOURCE[0]:-$0}")/lore-common.sh" ]; then
+  . "$(dirname "${BASH_SOURCE[0]:-$0}")/lore-common.sh" >/dev/null 2>&1
+  lore_guard orient "$HOOK_INPUT" || exit 0
+fi
 HOOK_SOURCE=""; HOOK_CWD=""; HOOK_SESSION=""
 if [ -n "$HOOK_INPUT" ]; then
   _hk() {

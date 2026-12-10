@@ -143,6 +143,8 @@ fi
 # Hook input: JSON on stdin; `cwd` is the session's working directory.
 INPUT=""
 [ "$MODE" = hook ] && INPUT="$(cat 2>/dev/null)"
+# Once per firing (#598), hook entry only (not the --note/--result/--incidents CLI verbs).
+if [ "$MODE" = hook ]; then lore_guard checkpoint "$INPUT" || exit 0; fi
 CWD=""; TRANSCRIPT=""; SESSION_ID=""
 if [ -n "$INPUT" ] && command -v jq >/dev/null 2>&1; then
   { IFS= read -r CWD; IFS= read -r TRANSCRIPT; IFS= read -r SESSION_ID; } < <(printf '%s' "$INPUT" \

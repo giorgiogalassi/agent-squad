@@ -30,6 +30,9 @@ CONFIG="$VAULT/lore-config.json"
 
 INPUT="$(cat)"
 [ -n "$INPUT" ] || exit 0
+# Once per firing (#598): a second registered copy with the same stdin exits silent.
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lore-common.sh" >/dev/null 2>&1 || exit 0
+lore_guard nudge "$INPUT" || exit 0
 [ "$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)" != true ] || exit 0
 
 CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)"
