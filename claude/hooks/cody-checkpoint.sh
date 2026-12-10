@@ -4,8 +4,10 @@
 # maxTurns), so they no longer depend on Cody's prose remembering to write them.
 #
 # Registered by hooks/hooks.json as an async SubagentStop hook with matcher
-# "cody|agent-squad:cody". It only records: it always exits 0 and never blocks the subagent
-# from stopping. Hook input (JSON on stdin) is read for `cwd` and `agent_type`.
+# "cody|agent-squad:cody". It only records and never blocks the subagent from
+# stopping: it exits 0, except 20 when Lore is missing (the squad-lore fix
+# message is on stderr). Hook input (JSON on stdin) is read for `cwd` and
+# `agent_type`.
 #
 # Evidence, in the working directory (same checks as Ralph 2b):
 #   branch, HEAD sha + subject, `status --porcelain`, and in connected mode an
@@ -127,8 +129,15 @@ STATUS="$PROJ/status.md"
 _evline="${LINE#\[$NOW\] \[claude-code\] }"
 if ! grep -qF "$BRANCH @ $SHA" "$STATUS" 2>/dev/null \
    && ! grep -qF "$BRANCH @ $SHA" "$PROJ/$STATE_NAME/inbox"/*.ev 2>/dev/null; then
-  SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 squad_lore event --vault "$VAULT" --project "$DISPLAY" \
-    --source claude-code --kind checkpoint --line "$_evline" >/dev/null 2>&1
+  if SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 squad_lore event --vault "$VAULT" --project "$DISPLAY" \
+    --source claude-code --kind checkpoint --line "$_evline" >/dev/null; then :
+  else
+    _rc=$?
+    # Lore missing (exit 20): its fix message is already on stderr; never a silent drop, so stop with 20
+    # like the resolve step above. Any other failure: name the exit and carry on (the hook never blocks).
+    [ "$_rc" != 20 ] || exit 20
+    echo "cody-checkpoint: checkpoint event not written (squad-lore event exit $_rc)" >&2
+  fi
 fi
 
 # Working state: the progress.txt line is written through `squad_lore progress append`

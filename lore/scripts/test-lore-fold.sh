@@ -254,5 +254,20 @@ has "stamp failure: CHANGED=yes" "CHANGED=yes" "$out"
 check "stamp failure: note committed" 1 "$(git -C "$V" show HEAD:projects/p/status.md | grep -c 'stub note')"
 check "stamp failure: stderr line printed" 1 "$(grep -c 'stamp stub failure' "$TMP/err54")"
 
+# --- events.log (#599): fold persists each applied event, capped at 200 lines ---
+V="$TMP/v599"; mkvault "$V"
+ev --project p --source ralph --kind progress --key '#5' --line "row done" >/dev/null
+ev --project p --source forge --kind note --key fk --line "wrote plan.md" >/dev/null
+fold >/dev/null 2>&1
+EL="$V/projects/p/.lore/events.log"
+check "events.log: ralph progress line" 1 "$(grep -cE '^\[[0-9: -]+\] \[ralph\] \[progress\] #5 row done$' "$EL")"
+check "events.log: forge note line" 1 "$(grep -cE '\[forge\] \[note\] fk wrote plan.md$' "$EL")"
+check "events.log: in the fold commit" "projects/p/.lore/events.log" "$(git -C "$V" show --name-only --format= HEAD | grep events.log)"
+i=0; while [ "$i" -lt 210 ]; do printf '[2026-01-01 00:00:00] [x] [log] - old %s\n' "$i" >> "$EL"; i=$((i+1)); done
+ev --project p --source ralph --kind progress --key '#6' --line "newest" >/dev/null
+fold >/dev/null 2>&1
+check "events.log: capped at 200 lines" 200 "$(wc -l < "$EL" | tr -d ' ')"
+check "events.log: newest kept" 1 "$(tail -n 1 "$EL" | grep -c '#6 newest')"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

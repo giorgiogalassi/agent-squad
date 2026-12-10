@@ -318,6 +318,9 @@ file is written until this section has run, in both modes.
 ## Drafts
 
 Chisel never talks to a tracker. It writes drafts; the create verb turns them into issues.
+After the drafts or the batch file are written, record them as a `note` event naming the written path:
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore event --vault "$SQUAD_VAULT_PATH" --project "$SQUAD_DISPLAY_NAME" --source chisel --kind note --key drafts --line "wrote <path>"`
+(Lore missing: exit 20 with its fix message; report it, never skip it).
 `<batch-id>` is `batch-YYYYMMDD-HHMMSS` (one per run, also the name of the batch file below).
 Under `<STATE_DIR>/drafts/<batch-id>/` (`mkdir -p`; local state, never committed to the vault):
 

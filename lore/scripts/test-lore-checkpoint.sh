@@ -370,5 +370,27 @@ seed14 b
 printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
 grep -q rebuilt14b "$STATUS" && bad "14: a rebuild that drops the RESULT line bails" || ok "14: a rebuild that drops the RESULT line bails"
 
+# 15 (#599): events from Ralph (progress), Cody (checkpoint) and Forge (note) reach the model as
+#    `Events` evidence lines, through the fold the hook runs first and the persisted events.log.
+EV15="$TMPROOT/claude-stdin15"; rm -f "$EV15"
+cat > "$TMPROOT/fakebin/claude" <<'EOS'
+#!/bin/sh
+cat > "$CLAUDE_STDIN15"
+printf -- '---\ntitle: x\n---\n# Status\n\n## Goal\nrebuilt15\n\n## Done\n\n## Next\n\n## Blocked\n\n## Last checkpoint\n\n## Context refs\n'
+EOS
+export CLAUDE_STDIN15="$EV15"
+seed14 c
+LORE15="$TMPROOT/lore/hooks/lore"
+SECOND_BRAIN_PATH="$F_VAULT" bash "$LORE15" event --vault "$F_VAULT" --project fixture --source ralph --kind progress --key '#5' --line "row #5 Status=done" >/dev/null
+SECOND_BRAIN_PATH="$F_VAULT" bash "$LORE15" event --vault "$F_VAULT" --project fixture --source claude-code --kind checkpoint --line "PR #5 opened" >/dev/null
+SECOND_BRAIN_PATH="$F_VAULT" bash "$LORE15" event --vault "$F_VAULT" --project fixture --source forge --kind note --key '#5' --line "wrote forge/output.yaml" >/dev/null
+printf '{"cwd":"%s"}' "$F_PROJECT" | bash "$SUT" >/dev/null 2>&1
+grep -q rebuilt15 "$STATUS" && ok "15: rebuild ran" || bad "15: rebuild did not run: $(cat "$F_VAULT/projects/fixture/.lore-checkpoint.log" 2>/dev/null)"
+ev15="$(cat "$EV15" 2>/dev/null)"
+check "15: Events section in the evidence" 1 "$(printf '%s\n' "$ev15" | grep -c '^Events:$')"
+check "15: ralph progress line" 1 "$(printf '%s\n' "$ev15" | grep -cE '^\[[0-9: -]+\] \[ralph\] \[progress\] #5 row #5 Status=done$')"
+check "15: cody checkpoint line" 1 "$(printf '%s\n' "$ev15" | grep -cE '\[claude-code\] \[checkpoint\] - PR #5 opened$')"
+check "15: forge note line" 1 "$(printf '%s\n' "$ev15" | grep -cE '\[forge\] \[note\] #5 wrote forge/output.yaml$')"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
