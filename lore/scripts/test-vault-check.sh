@@ -128,7 +128,9 @@ check "repo context with JOURNAL pointer" "" "$(bash "$VC" check --vault "$V1" -
 # ---- --all: projects with no INDEX row and stray root files
 V4="$TMPROOT/v4"; mkvault "$V4"
 for n in orphan-a orphan-b orphan-c; do mkdir -p "$V4/projects/$n"; printf '# Status\nLast updated: 2026-10-25 10:00 by claude-code\n' > "$V4/projects/$n/status.md"; done
-printf 'loose\n' > "$V4/insights-fix-plan.md"; printf 'x\n' > "$V4/squad-incidents.tsv"
+printf 'loose\n' > "$V4/insights-fix-plan.md"; printf 'x\n' > "$V4/squad-incidents.tsv"; printf 'x\n' > "$V4/unknown-state.tsv"
+export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/root-files.d"
+printf 'squad-incidents.tsv\n' > "$XDG_DATA_HOME/lore/root-files.d/test-plugin"
 out="$(bash "$VC" check --vault "$V4" --all)"
 for n in orphan-a orphan-b orphan-c; do has "--all lists $n" "VAULT_PROJECT_NO_INDEX=$n" "$out"; done
 git -C "$V4" init -q >/dev/null 2>&1; printf 'projects/orphan-b/\n' >> "$V4/.git/info/exclude"
@@ -137,7 +139,8 @@ lacks "--all skips a local-only project (#351)" "VAULT_PROJECT_NO_INDEX=orphan-b
 for n in orphan-a orphan-c; do has "--all still lists shared $n" "VAULT_PROJECT_NO_INDEX=$n" "$outx"; done
 rm -rf "$V4/.git"
 has "--all lists stray root file" "VAULT_STRAY_ROOT=insights-fix-plan.md" "$out"
-lacks "--all ignores known root files" "VAULT_STRAY_ROOT=squad-incidents.tsv" "$out"
+lacks "--all ignores a root file registered in root-files.d" "VAULT_STRAY_ROOT=squad-incidents.tsv" "$out"
+has "--all still flags an unregistered stray .tsv" "VAULT_STRAY_ROOT=unknown-state.tsv" "$out"
 lacks "--all ignores CLAUDE.md" "VAULT_STRAY_ROOT=CLAUDE.md" "$out"
 out1="$(bash "$VC" check --vault "$V4" --project clean)"
 lacks "no --all: no vault-wide pass" "VAULT_STRAY_ROOT" "$out1"

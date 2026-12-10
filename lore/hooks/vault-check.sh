@@ -477,12 +477,13 @@ check_project() {
 # check_vault <vault>: stray root files and projects with no INDEX row.
 check_vault() {
   local vault="$1" out="" f b idx="" have=0 p n
+  local known="$KNOWN_ROOT_FILES$(lore_root_files)"
   local ivf; ivf="$(vc_vault_file "$vault" "" INDEX.md)"
   [ -s "$ivf" ] && { have=1; idx="$(index_status_projects "$ivf")"; }
   for f in "$vault"/*; do
     [ -f "$f" ] || continue
     b="${f##*/}"
-    case "$KNOWN_ROOT_FILES$b" in *" $b "*|*.tsv) ;; *) out="${out}VAULT_STRAY_ROOT=$b${NL}" ;; esac
+    case "$known$b" in *" $b "*) ;; *) out="${out}VAULT_STRAY_ROOT=$b${NL}" ;; esac
   done
   if [ "$have" = 1 ]; then
     local miss=""

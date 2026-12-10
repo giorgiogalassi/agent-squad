@@ -103,6 +103,9 @@ rm -f "$TMP"
 # Register agent-squad's event sources as first-party with Lore (drop-in file, one per plugin).
 _fp="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/first-party.d"
 mkdir -p "$_fp" 2>/dev/null && printf 'agent-squad cody ralph reven archy atlas chisel forge retro seed\n' > "$_fp/agent-squad" 2>/dev/null
+# Vault root files the squad owns, so Lore's stray-root-file check does not flag them.
+_rf="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/root-files.d"
+mkdir -p "$_rf" 2>/dev/null && printf 'squad-incidents.tsv\n' > "$_rf/agent-squad" 2>/dev/null
 
 # Orientation block: every line starts with `agent-squad:`, so it does not depend on the
 # order of the lore hook output (the two SessionStart hooks run in parallel). Not on resume.

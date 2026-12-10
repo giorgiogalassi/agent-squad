@@ -230,6 +230,7 @@ unset SQUAD_DRIFT_NOW
 
 # First-party registration for Lore's event fence (#740).
 grep -qw agent-squad "$XDG_DATA_HOME/lore/first-party.d/agent-squad" 2>/dev/null && ok "registers first-party sources with Lore" || bad "first-party registration missing"
+grep -qx 'squad-incidents.tsv' "$XDG_DATA_HOME/lore/root-files.d/agent-squad" 2>/dev/null && ok "registers root files with Lore" || bad "root-files registration missing"
 
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]

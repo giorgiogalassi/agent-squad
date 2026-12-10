@@ -262,7 +262,7 @@ lore_vault_auto_merge_pats() {
 # ref as is), never from the working copy or a branch, so a branch cannot widen its own
 # list. Absent, empty, malformed or not a list: no list. Non-string entries are ignored.
 # Default value to document, never written into a vault by Lore:
-#   ["projects/*/status.md", "projects/*/decisions.md", "digests/**", "incidents.tsv"]
+#   ["projects/*/status.md", "projects/*/decisions.md", "digests/**", "*.tsv"]
 # Matching: a pattern is anchored to the whole vault-relative path (no basename match).
 # "*" matches within one path segment and never crosses "/"; "**" as a whole segment
 # matches one or more whole segments ("digests/**" matches digests/x.md and
@@ -1256,6 +1256,14 @@ lore_emit() {
 # fencing them would hide the squad's state.
 # Default: lore and claude-code, plus every name listed in a file of the drop-in directory
 # ${XDG_DATA_HOME:-$HOME/.local/share}/lore/first-party.d/ (one registration file per plugin).
+# lore_root_files: vault root files other plugins own (not stray), from the drop-in directory
+# ${XDG_DATA_HOME:-$HOME/.local/share}/lore/root-files.d/ (names, whitespace-separated). Output is space-padded.
+lore_root_files() {
+  local d="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/root-files.d" f
+  printf ' '
+  for f in "$d"/*; do [ -f "$f" ] && printf '%s ' "$(tr '\n' ' ' < "$f" 2>/dev/null)"; done
+  return 0
+}
 lore_first_party() {
   local d="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/first-party.d" f
   printf 'lore claude-code'
