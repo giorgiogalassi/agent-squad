@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.47.0 — 2026-12-10
+
+### Added
+
+- [#596] Create the lore plugin and agent-squad dependency (#744; closes #596)
+
 ## 1.46.4 — 2026-12-10
 
 ### Fixed
