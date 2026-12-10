@@ -4,8 +4,10 @@
 # maxTurns), so they no longer depend on Cody's prose remembering to write them.
 #
 # Registered by hooks/hooks.json as an async SubagentStop hook with matcher
-# "cody|agent-squad:cody". It only records and never blocks the subagent from stopping: it exits 0,
-# except 20 when Lore is missing (the squad-lore fix message is on stderr). Hook input (JSON on stdin) is read for `cwd` and `agent_type`.
+# "cody|agent-squad:cody". It only records and never blocks the subagent from
+# stopping: it exits 0, except 20 when Lore is missing (the squad-lore fix
+# message is on stderr). Hook input (JSON on stdin) is read for `cwd` and
+# `agent_type`.
 #
 # Evidence, in the working directory (same checks as Ralph 2b):
 #   branch, HEAD sha + subject, `status --porcelain`, and in connected mode an
