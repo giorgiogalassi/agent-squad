@@ -8,7 +8,6 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SHIM_DIR="$REPO_ROOT/scripts/gh-shim"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
 PR="$REPO_ROOT/lore/hooks/path-resolve.sh"
-export LORE_MODE_FILE=chisel-config.json LORE_MODE_KEY=chisel.mode  # squad-lore sets these in agent-squad (#740); this test calls path-resolve.sh directly
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-gh-shim
 FIXROOTS=""

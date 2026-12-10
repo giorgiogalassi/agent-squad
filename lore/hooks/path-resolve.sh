@@ -48,12 +48,7 @@
 # DISPLAY_NAME and no PROJECT_ROOT) SQUAD_DIR and STATE_DIR are emitted empty,
 # never with an empty `projects//` segment (#441).
 #
-# TRACKER_MODE is `connected` or `detached`. A client plugin names the config file
-# (in the state dir, never SQUAD_DIR) with LORE_MODE_FILE and the jq path of the mode
-# key with LORE_MODE_KEY. It is `connected` only when both are set, the file exists, jq
-# can read it and the value is exactly "connected"; any doubt (variables unset, file
-# missing, key missing, unknown value, jq missing) yields `detached`, plus one stderr
-# line when the file is named but unusable. No mode is detached on purpose (write safety).
+# TRACKER_MODE is `connected` or `detached`. By convention a `<name>-config.json` in the state dir (never SQUAD_DIR) with `<name>.mode` = "connected" makes it connected; no env or registration needed (#740). LORE_MODE_FILE and LORE_MODE_KEY (jq path) override the convention with one named file and key. Connected only when jq can read the value and it is exactly "connected"; any doubt (missing file or key, unknown value, no jq) yields `detached`, plus one stderr line when a named file is unusable. No mode is detached on purpose (write safety).
 #
 # TRACKER_MODE gates where tickets are written. It is NOT where reviewers read the
 # project's issues and PRs.
@@ -271,21 +266,36 @@ if [ -n "$NAME" ]; then
 fi
 
 TRACKER_MODE="detached"
-MODE_CONFIG="$STATE_DIR/${LORE_MODE_FILE:-}"
-if [ -z "$STATE_DIR" ] || [ -z "${LORE_MODE_FILE:-}" ] || [ -z "${LORE_MODE_KEY:-}" ]; then
-  : # no project or no client naming a mode file: detached, nothing to report
-elif [ ! -f "$MODE_CONFIG" ]; then
-  echo "path-resolve: $MODE_CONFIG not found; TRACKER_MODE=detached" >&2
-elif ! command -v jq >/dev/null 2>&1; then
-  echo "path-resolve: jq not found; cannot read $LORE_MODE_KEY, TRACKER_MODE=detached" >&2
-else
-  MODE="$(jq -r ".${LORE_MODE_KEY} // empty" "$MODE_CONFIG" 2>/dev/null)"
-  case "$MODE" in
-    connected) TRACKER_MODE="connected" ;;
-    detached) ;;
-    "") echo "path-resolve: $LORE_MODE_KEY missing or unreadable in $MODE_CONFIG; TRACKER_MODE=detached" >&2 ;;
-    *) echo "path-resolve: unrecognized $LORE_MODE_KEY '$MODE' in $MODE_CONFIG; TRACKER_MODE=detached" >&2 ;;
+# mode_of <file> <jq-path>: prints the mode value; one stderr line when it is unusable.
+mode_of() {
+  local v
+  v="$(jq -r ".$2 // empty" "$1" 2>/dev/null)"
+  case "$v" in
+    connected|detached) printf '%s' "$v" ;;
+    "") echo "path-resolve: $2 missing or unreadable in $1; TRACKER_MODE=detached" >&2 ;;
+    *) echo "path-resolve: unrecognized $2 '$v' in $1; TRACKER_MODE=detached" >&2 ;;
   esac
+}
+if [ -z "$STATE_DIR" ]; then
+  : # no project: detached, nothing to report
+elif [ -n "${LORE_MODE_FILE:-}" ] && [ -n "${LORE_MODE_KEY:-}" ]; then
+  # Explicit override (env wins): the named file and key.
+  if [ ! -f "$STATE_DIR/$LORE_MODE_FILE" ]; then
+    echo "path-resolve: $STATE_DIR/$LORE_MODE_FILE not found; TRACKER_MODE=detached" >&2
+  elif ! command -v jq >/dev/null 2>&1; then
+    echo "path-resolve: jq not found; cannot read $LORE_MODE_KEY, TRACKER_MODE=detached" >&2
+  elif [ "$(mode_of "$STATE_DIR/$LORE_MODE_FILE" "$LORE_MODE_KEY")" = connected ]; then
+    TRACKER_MODE="connected"
+  fi
+elif command -v jq >/dev/null 2>&1; then
+  # Convention, no client wiring needed: any <name>-config.json in the state dir whose
+  # `<name>.mode` is exactly "connected" makes the project connected. A plugin that keeps
+  # its tracker mode that way is read without registering or exporting anything.
+  for _cf in "$STATE_DIR"/*-config.json; do
+    [ -f "$_cf" ] || continue
+    _stem="${_cf##*/}"; _stem="${_stem%-config.json}"
+    [ "$(jq -r ".\"$_stem\".mode // empty" "$_cf" 2>/dev/null)" = connected ] && { TRACKER_MODE="connected"; break; }
+  done
 fi
 
 echo "VAULT_PATH=$VAULT"
