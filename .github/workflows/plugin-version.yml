@@ -1,14 +1,28 @@
 name: Plugin version
 
-# Semver bump of the plugin after a merge (#293). Owner rule: a merged PR that
-# changes files under claude/ bumps claude/.claude-plugin/plugin.json from the
-# labels on the PR and on its closing issues:
+# Semver bump of the plugins after a merge (#293, two plugins #600). Owner rule: a
+# merged PR that changes files under claude/ bumps claude/.claude-plugin/plugin.json
+# (agent-squad), one that changes lore/ bumps lore/.claude-plugin/plugin.json (lore),
+# both when both changed, each from the labels on the PR and on its closing issues
+# (the same label applies to both). scripts/plugin-version-bump.sh --files-from
+# prints the targets. First release: while lore's manifest is absent on the PR's
+# base the PR does not bump lore (no bump past 1.0.0). Label rule:
 #   breaking-change -> major, enhancement -> minor, bug -> patch,
 #   documentation only or no qualifying label -> no bump (a notice is logged).
 # The computation lives in scripts/plugin-version-bump.sh (tested by
 # scripts/test-plugin-version-bump.sh).
 #
-# Changelog (#579): the same bump PR also adds an entry to CHANGELOG.md, computed by
+# Release (#600): the `release` job below runs after the bump job (also when no bump
+# was needed) and on workflow_dispatch. It checks out the latest main, creates the
+# annotated tag `<plugin>--v<manifest version>` for agent-squad and lore when missing
+# (scripts/plugin-release-tag.sh; existing tags are left alone, so it is idempotent)
+# and pushes them, then runs the tag guard (plugin-version-guard.sh --check-tag) for
+# both plugins. The bump PR is merged with GITHUB_TOKEN and starts no workflows, so
+# the release step has to live in this workflow. A run on a main that already holds
+# lore 1.0.0 and agent-squad 1.47.0 (the first release) tags both versions as they are.
+#
+# Changelog (#579): the same bump PR also adds an entry to the plugin's changelog
+# (CHANGELOG.md for agent-squad, lore/CHANGELOG.md for lore), computed by
 # scripts/plugin-changelog.sh: a `## X.Y.Z - <date>` heading (left alone when one
 # already exists) with one line holding the source PR title, its number and the
 # closing issue numbers, under Changed (breaking-change), Added (enhancement) or
@@ -55,6 +69,7 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -225,3 +240,46 @@ jobs:
             echo "::error::could not merge the bump PR #$open_pr ($branch); it is left open. Recovery: merging that PR by hand completes the recovery (GitHub may require an extra approval for the bot's commit) - do NOT re-run this workflow. Re-run only after closing the bump PR and deleting its branch (git push origin --delete $branch)"
             exit 1
           fi
+
+  release:
+    needs: bump
+    # Runs after a merge (bump done or not needed) or by hand; never after a failed bump,
+    # whose PR is still open and whose manifests are not on main yet.
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true) &&
+      needs.bump.result != 'failure' && needs.bump.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out latest main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Tag the plugin versions on main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for plugin in lore agent-squad; do
+            out="$(bash scripts/plugin-release-tag.sh --plugin "$plugin" --push)"
+            printf '%s\n' "$out"
+            if [ "$(printf '%s\n' "$out" | sed -n 's/^OUTCOME=//p')" = applied ]; then
+              echo "::notice::created $(printf '%s\n' "$out" | sed -n 's/^TAG=//p')"
+            fi
+          done
+
+      - name: Check tags, manifests and marketplace agree
+        run: |
+          set -euo pipefail
+          for plugin in lore agent-squad; do
+            rc=0
+            out="$(bash scripts/plugin-version-guard.sh --check-tag --plugin "$plugin")" || rc=$?
+            printf '%s\n' "$out"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::tag check failed for $plugin: $(printf '%s' "$out" | tr '\n' ' ')"
+              exit 1
+            fi
+          done

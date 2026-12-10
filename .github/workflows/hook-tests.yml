@@ -82,6 +82,8 @@ on:
       - "scripts/test-plugin-version-bump.sh"
       - "scripts/plugin-version-guard.sh"
       - "scripts/test-plugin-version-guard.sh"
+      - "scripts/plugin-release-tag.sh"
+      - "scripts/test-plugin-release-tag.sh"
       - "scripts/test-safe-tmproot.sh"
       - "scripts/lib/**"
       - "scripts/squad-lint.sh"
@@ -224,6 +226,10 @@ jobs:
       - name: Run scripts/test-plugin-version-guard.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-plugin-version-guard.sh; else bash scripts/test-plugin-version-guard.sh; fi
+
+      - name: Run scripts/test-plugin-release-tag.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-plugin-release-tag.sh; else bash scripts/test-plugin-release-tag.sh; fi
 
       - name: Run scripts/test-chisel-config-validate.sh (bash 3.2 on macOS)
         run: |
