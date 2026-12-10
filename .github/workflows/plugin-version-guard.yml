@@ -1,12 +1,15 @@
 name: Plugin version guard
 
-# Reports PRs that edit the plugin version by hand (#293); plugin-version.yml
+# Reports PRs that edit a plugin version by hand (#293; claude/ and lore/ #600); plugin-version.yml
 # bumps it after merge, from a chore/plugin-v<X.Y.Z> branch, which is exempt.
 # This is a reporting check, not a required one: the bump PR itself runs no
 # workflows (GITHUB_TOKEN), so making this check required would block it.
 # The "before" version is read at the merge-base with the base branch, so only
 # the PR's own change to `version` is judged (logic and tests in
 # scripts/plugin-version-guard.sh, scripts/test-plugin-version-guard.sh).
+# The tag check (latest lore--v* tag = lore/.claude-plugin/plugin.json, marketplace
+# entry present) is not run on PRs: it runs on main after the tag job, in the
+# `release` job of plugin-version.yml.
 
 on:
   pull_request:
@@ -32,14 +35,19 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           set -euo pipefail
-          rc=0
-          out="$(bash scripts/plugin-version-guard.sh \
-            --base "origin/$BASE_REF" --head HEAD --head-branch "$HEAD_REF")" || rc=$?
-          printf '%s\n' "$out"
-          reason="$(printf '%s\n' "$out" | sed -n 's/^REASON=//p')"
-          case "$rc" in
-            0) echo "::notice::plugin version guard: $reason" ;;
-            10) echo "::error file=claude/.claude-plugin/plugin.json::version edited by hand ($(printf '%s' "$out" | tr '\n' ' ')); plugin-version.yml bumps it after merge"
-                exit 1 ;;
-            *) echo "::error::plugin-version-guard.sh exited $rc"; exit 1 ;;
-          esac
+          status=0
+          for plugin in agent-squad lore; do
+            case "$plugin" in agent-squad) dir=claude ;; lore) dir=lore ;; esac
+            rc=0
+            out="$(bash scripts/plugin-version-guard.sh --plugin "$plugin" \
+              --base "origin/$BASE_REF" --head HEAD --head-branch "$HEAD_REF")" || rc=$?
+            printf '%s\n' "$out"
+            reason="$(printf '%s\n' "$out" | sed -n 's/^REASON=//p')"
+            case "$rc" in
+              0) echo "::notice::plugin version guard ($plugin): $reason" ;;
+              10) echo "::error file=$dir/.claude-plugin/plugin.json::version edited by hand ($(printf '%s' "$out" | tr '\n' ' ')); plugin-version.yml bumps it after merge"
+                  status=1 ;;
+              *) echo "::error::plugin-version-guard.sh ($plugin) exited $rc"; status=1 ;;
+            esac
+          done
+          exit "$status"

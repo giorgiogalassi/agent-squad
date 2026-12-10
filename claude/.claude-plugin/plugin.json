@@ -6,7 +6,7 @@
   "repository": "https://github.com/giorgiogalassi/agent-squad",
   "license": "MIT",
   "skills": ["./modules/readiness/skills", "./modules/prompt-audit/skills"],
-  "dependencies": [{ "name": "lore", "version": "1.47.0" }],
+  "dependencies": [{ "name": "lore", "version": "^1" }],
   "agents": [
     "./agents/cody.md",
     "./agents/reven.md",

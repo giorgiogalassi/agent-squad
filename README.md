@@ -287,6 +287,20 @@ claude plugin marketplace add giorgiogalassi/agent-squad   # or a local path to 
 claude plugin install agent-squad
 ```
 
+Installing `agent-squad` installs `lore` with it (a plugin dependency, `lore ^1`), so
+that one command is enough. Plugin dependencies need Claude Code **v2.1.319 or later**;
+on an older version the dependency is not resolved and agent-squad cannot load Lore.
+Both plugins keep their own version line and release tags (`agent-squad--v<version>`,
+`lore--v<version>`); dependency resolution reads those tags.
+
+Disabling `lore` disables `agent-squad` too: `lore` cannot be disabled on its own.
+Manual check (Claude Code 2.1.341, 2026-12-10, isolated config dir, both plugins from the
+local marketplace): `claude plugin disable lore@agent-squad` is refused with "lore is still
+required by agent-squad. Disable that plugin first, or disable everything together"; both
+stay enabled. To turn Lore off, disable agent-squad first, then lore. Without Lore,
+agent-squad does not start half-loaded: its scripts stop with the `squad-lore` message
+(how to install or enable Lore) instead of running without a vault.
+
 Developing the squad itself, load the checkout directly instead:
 
 ```bash
@@ -660,6 +674,21 @@ work context into a personal remote.
 
 ## Plugin manifest
 
+Two plugins live here: `claude/` (agent-squad) and `lore/` (lore), each with its own
+`.claude-plugin/plugin.json`, version line and changelog (`CHANGELOG.md`, `lore/CHANGELOG.md`).
+`plugin-version.yml` bumps the plugin whose files a PR changed (both when both changed; the
+PR's bump label then applies to both) and a `release` job tags `agent-squad--v<version>` and
+`lore--v<version>` from the manifests on main. First release: a plugin with no
+`<plugin>--v*` tag yet is never bumped. From the current state (lore 1.0.0 and
+agent-squad 1.47.0 on main, no tag), merging the next PR into main bumps nothing;
+the `release` job then tags the manifest versions as they are, `lore--v1.0.0` and
+`agent-squad--v1.47.0` (or run the `Plugin version` workflow by hand,
+`workflow_dispatch`, to tag without a merge), and
+`plugin-version-guard.sh --check-tag` confirms tag, manifest and marketplace entry
+agree. From then on every PR bumps by its label as usual. The paragraphs below
+describe the bump for `claude/`; `lore/` works the same way, with branches
+`chore/plugin-v<plugin>-<version>-pr<N>`.
+
 `claude/.claude-plugin/plugin.json` (name, version, description, author) and
 `claude/hooks/hooks.json` make `claude/` the plugin; the repo-root
 `.claude-plugin/marketplace.json` lists it (`source: ./claude`) so
@@ -669,11 +698,11 @@ runs `claude plugin validate claude/ --strict` and
 
 An installed plugin updates only when `version` changes. Nobody bumps it by
 hand: `plugin-version.yml` runs after a PR merges into main and, if the PR
-changed files under `claude/`, computes the semver bump from the labels on
+changed files under `claude/` or `lore/`, computes the semver bump from the labels on
 the PR and on the issues it closes. `main` has a repository ruleset (no
 deletion, no force push, changes only through a pull request, no bypass
 actors), so the workflow cannot push to it: it opens a one-line PR from
-`chore/plugin-vX.Y.Z-prN` (labelled `documentation`, so it never bumps again) and
+`chore/plugin-v<plugin>-X.Y.Z-prN` (labelled `documentation`, so it never bumps again) and
 merges it itself. That needs the repo setting "Allow GitHub Actions to create
 and approve pull requests". PRs never touch the version, and a
 `plugin-version-guard.yml` check reports any PR that edits `version` in
@@ -685,7 +714,7 @@ block the bump). The ruleset's pull_request rule has
 approval on the bot's commit, the self-merge fails and the owner must approve
 and merge the bump PR (or turn that ruleset option off). The bump is
 idempotent: the branch is keyed on version and source PR, and a re-run
-reuses an existing `chore/plugin-vX.Y.Z-prN` branch or open PR for the same
+reuses an existing `chore/plugin-v<plugin>-X.Y.Z-prN` branch or open PR for the same
 source PR; a leftover branch already on main is deleted and recreated.
 `gh pr merge` is retried a few times and a non-zero exit with the PR in state
 `MERGED` counts as success. If the merge still fails, the job fails with an

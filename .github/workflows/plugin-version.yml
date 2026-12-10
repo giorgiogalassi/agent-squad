@@ -1,14 +1,28 @@
 name: Plugin version
 
-# Semver bump of the plugin after a merge (#293). Owner rule: a merged PR that
-# changes files under claude/ bumps claude/.claude-plugin/plugin.json from the
-# labels on the PR and on its closing issues:
+# Semver bump of the plugins after a merge (#293, two plugins #600). Owner rule: a
+# merged PR that changes files under claude/ bumps claude/.claude-plugin/plugin.json
+# (agent-squad), one that changes lore/ bumps lore/.claude-plugin/plugin.json (lore),
+# both when both changed, each from the labels on the PR and on its closing issues
+# (the same label applies to both). scripts/plugin-version-bump.sh --files-from
+# prints the targets. First release: a plugin with no `<plugin>--v*`
+# tag yet is not bumped (no bump past 1.0.0 before the first tag). Label rule:
 #   breaking-change -> major, enhancement -> minor, bug -> patch,
 #   documentation only or no qualifying label -> no bump (a notice is logged).
 # The computation lives in scripts/plugin-version-bump.sh (tested by
 # scripts/test-plugin-version-bump.sh).
 #
-# Changelog (#579): the same bump PR also adds an entry to CHANGELOG.md, computed by
+# Release (#600): the `release` job below runs after the bump job (also when no bump
+# was needed) and on workflow_dispatch. It checks out the latest main, creates the
+# annotated tag `<plugin>--v<manifest version>` for agent-squad and lore when missing
+# (scripts/plugin-release-tag.sh; existing tags are left alone, so it is idempotent)
+# and pushes them, then runs the tag guard (plugin-version-guard.sh --check-tag) for
+# both plugins. The bump PR is merged with GITHUB_TOKEN and starts no workflows, so
+# the release step has to live in this workflow. A run on a main that already holds
+# lore 1.0.0 and agent-squad 1.47.0 (the first release) tags both versions as they are.
+#
+# Changelog (#579): the same bump PR also adds an entry to the plugin's changelog
+# (CHANGELOG.md for agent-squad, lore/CHANGELOG.md for lore), computed by
 # scripts/plugin-changelog.sh: a `## X.Y.Z - <date>` heading (left alone when one
 # already exists) with one line holding the source PR title, its number and the
 # closing issue numbers, under Changed (breaking-change), Added (enhancement) or
@@ -55,6 +69,7 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -85,14 +100,24 @@ jobs:
           REPO: ${{ github.repository }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
 
           # Capture first so a gh failure fails the step (set -e) instead of
-          # reading as "no claude/ files" through a pipe.
+          # reading as "no plugin files" through a pipe.
           files_changed="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')"
-          if ! printf '%s\n' "$files_changed" | grep -q '^claude/'; then
-            echo "::notice::PR #$PR does not touch claude/: no plugin bump"
+
+          # First release (#600): a plugin with no `<plugin>--v*` tag yet is never bumped
+          # (lore 1.0.0 and agent-squad 1.47.0 already sit on main with no tag); the release
+          # job tags the manifest versions as they are. Tags are read through the API
+          # (the checkout is shallow); this replaces a check for an absent lore manifest.
+          tags="$(gh api --paginate "repos/$REPO/git/matching-refs/tags/" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          skip_args=(--tags "$tags")
+          targets_out="$(printf '%s\n' "$files_changed" | bash scripts/plugin-version-bump.sh --files-from - "${skip_args[@]}")"
+          targets="$(printf '%s\n' "$targets_out" | sed -n 's/^TARGETS=//p')"
+          if [ -z "$targets" ]; then
+            echo "::notice::PR #$PR changes neither claude/ nor lore/ (or only a skipped first-release plugin): no plugin bump"
             exit 0
           fi
 
@@ -104,23 +129,37 @@ jobs:
             issue_nums="${issue_nums:+$issue_nums,}$issue"
           done
 
-          manifest=claude/.claude-plugin/plugin.json
-          current="$(jq -r .version "$manifest")"
-          rc=0
-          out="$(bash scripts/plugin-version-bump.sh --version "$current" --labels "$labels")" || rc=$?
-          if [ "$rc" -ne 0 ]; then
-            echo "::error::plugin-version-bump.sh exited $rc for version '$current'"
-            exit 1
-          fi
-          new="$(printf '%s\n' "$out" | sed -n 's/^NEW_VERSION=//p')"
-          outcome="$(printf '%s\n' "$out" | sed -n 's/^OUTCOME=//p')"
-
-          if [ "$outcome" != applied ]; then
-            echo "::notice::PR #$PR has no bump-worthy label (labels: ${labels:-none}): no bump, no changelog entry (plugin stays at $current)"
+          # The PR's bump label applies to every target (both plugins when both changed).
+          bumped=""    # "name:current:new" entries
+          summary=""
+          key=""
+          for plugin in $targets; do
+            case "$plugin" in
+              agent-squad) dir=claude ;;
+              lore) dir=lore ;;
+            esac
+            current="$(jq -r .version "$dir/.claude-plugin/plugin.json")"
+            rc=0
+            out="$(bash scripts/plugin-version-bump.sh --version "$current" --labels "$labels")" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::plugin-version-bump.sh exited $rc for $plugin version '$current'"
+              exit 1
+            fi
+            new="$(printf '%s\n' "$out" | sed -n 's/^NEW_VERSION=//p')"
+            outcome="$(printf '%s\n' "$out" | sed -n 's/^OUTCOME=//p')"
+            if [ "$outcome" != applied ]; then
+              echo "::notice::PR #$PR has no bump-worthy label (labels: ${labels:-none}): no bump for $plugin, no changelog entry (stays at $current)"
+              continue
+            fi
+            bumped="$bumped $plugin:$current:$new"
+            summary="${summary:-}$plugin $current -> $new; "
+            key="${key:+$key-}$plugin-$new"
+          done
+          if [ -z "$bumped" ]; then
             exit 0
           fi
 
-          branch="chore/plugin-v$new-pr$PR"
+          branch="chore/plugin-v$key-pr$PR"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -152,26 +191,29 @@ jobs:
               echo "::notice::branch $branch already exists: reusing it"
             else
               git checkout -b "$branch"
-              # Targeted edit keeps the diff to the one version line.
-              sed -i -E "s/(\"version\": *\")[^\"]*(\")/\1$new\2/" "$manifest"
-              files="$manifest"
-              if [ -f CHANGELOG.md ]; then
-                bash scripts/plugin-changelog.sh --file CHANGELOG.md --version "$new" \
-                  --date "$(date -u +%Y-%m-%d)" --labels "$labels" --title "$PR_TITLE" \
-                  --pr "$PR" --issues "$issue_nums"
-                files="$files CHANGELOG.md"
-              fi
-              if jq -e '.. | objects | select(has("version"))' .claude-plugin/marketplace.json >/dev/null 2>&1; then
-                sed -i -E "s/(\"version\": *\")[^\"]*(\")/\1$new\2/" .claude-plugin/marketplace.json
-                files="$files .claude-plugin/marketplace.json"
-              fi
+              files=""
+              for e in $bumped; do
+                pl="${e%%:*}"
+                nw="${e##*:}"
+                case "$pl" in agent-squad) dir=claude; cl=CHANGELOG.md ;; lore) dir=lore; cl=lore/CHANGELOG.md ;; esac
+                manifest="$dir/.claude-plugin/plugin.json"
+                # Targeted edit keeps the diff to the one version line.
+                sed -i -E "s/^( *\"version\": *\")[^\"]*(\")/\1$nw\2/" "$manifest"
+                files="${files:+$files }$manifest"
+                if [ -f "$cl" ]; then
+                  bash scripts/plugin-changelog.sh --file "$cl" --version "$nw" \
+                    --date "$(date -u +%Y-%m-%d)" --labels "$labels" --title "$PR_TITLE" \
+                    --pr "$PR" --issues "$issue_nums"
+                  files="$files $cl"
+                fi
+              done
               git add $files
-              git commit -m "chore: bump plugin to v$new (#$PR)"
+              git commit -m "chore: bump $summary(#$PR)"
               git push origin "$branch"
             fi
             gh pr create --base main --head "$branch" --label documentation \
-              --title "chore: bump plugin to v$new" \
-              --body "Automatic $current -> $new bump after #$PR (plugin-version.yml)."
+              --title "chore: bump plugin versions ($key)" \
+              --body "Automatic bump after #$PR (plugin-version.yml): ${summary%; }."
             open_pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
           else
             echo "::notice::bump PR #$open_pr for $branch already open: reusing it"
@@ -191,3 +233,47 @@ jobs:
             echo "::error::could not merge the bump PR #$open_pr ($branch); it is left open. Recovery: merging that PR by hand completes the recovery (GitHub may require an extra approval for the bot's commit) - do NOT re-run this workflow. Re-run only after closing the bump PR and deleting its branch (git push origin --delete $branch)"
             exit 1
           fi
+
+  release:
+    needs: bump
+    # Runs after a merge (bump done or not needed) or by hand; never after a failed bump,
+    # whose PR is still open and whose manifests are not on main yet.
+    # Intentionally runs on every merged PR (idempotent tagging) and runs the tag check.
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true) &&
+      needs.bump.result != 'failure' && needs.bump.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out latest main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Tag the plugin versions on main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for plugin in lore agent-squad; do
+            out="$(bash scripts/plugin-release-tag.sh --plugin "$plugin" --push)"
+            printf '%s\n' "$out"
+            if [ "$(printf '%s\n' "$out" | sed -n 's/^OUTCOME=//p')" = applied ]; then
+              echo "::notice::created $(printf '%s\n' "$out" | sed -n 's/^TAG=//p')"
+            fi
+          done
+
+      - name: Check tags, manifests and marketplace agree
+        run: |
+          set -euo pipefail
+          for plugin in lore agent-squad; do
+            rc=0
+            out="$(bash scripts/plugin-version-guard.sh --check-tag --plugin "$plugin")" || rc=$?
+            printf '%s\n' "$out"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::tag check failed for $plugin: $(printf '%s' "$out" | tr '\n' ' ')"
+              exit 1
+            fi
+          done
