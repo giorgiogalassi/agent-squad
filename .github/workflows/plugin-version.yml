@@ -153,7 +153,7 @@ jobs:
             else
               git checkout -b "$branch"
               # Targeted edit keeps the diff to the one version line.
-              sed -i -E "s/(\"version\": *\")[^\"]*(\")/\1$new\2/" "$manifest"
+              sed -i -E "s/^( *\"version\": *\")[^\"]*(\")/\1$new\2/" "$manifest"
               files="$manifest"
               if [ -f CHANGELOG.md ]; then
                 bash scripts/plugin-changelog.sh --file CHANGELOG.md --version "$new" \
