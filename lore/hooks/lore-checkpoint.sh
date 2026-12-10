@@ -6,7 +6,7 @@
 # - Linked worktree session: append ONE checkpoint line for the branch,
 #   never rebuild (only the main checkout rebuilds).
 # - Main checkout session: apply Lore's staleness rule (a checkpoint newer
-#   than the last update (status.md `generated.at`, else the old `Last updated:` line),
+#   than the last update (status.md `lore_generated_at` / `lore_generated_local`),
 #   the last update older than 7 days, or any LOCAL branch with a commit after it). Stale -> headless `claude -p`
 #   reconstruct of status.md from git evidence. Fresh -> no write.
 #   "Local branch" = refs/heads only (git log --branches): remote-tracking refs

@@ -336,6 +336,18 @@ grep -qx 'squad: lore resolve failed (exit 10); update the lore plugin' "$TMPROO
   && ok "resolve failed: stderr line names the exit" || bad "resolve failed: stderr [$(cat "$TMPROOT/rf.err")]"
 check "resolve failed: no stdout" "" "$(cat "$TMPROOT/rf.out")"
 
+# 4d. Lore vanishes between resolve and the checkpoint event (event exits 20 with the fix message):
+#     the hook does not drop it silently, it passes the message through and exits 20
+setup connected
+commit_on 296-nolore "[#296] work"
+EV="$TMPROOT/evmiss"; mkdir -p "$EV/xdg/lore/bin" "$EV/plug/hooks"
+printf '#!/bin/sh\n[ "$1" = event ] && { echo "lore plugin not installed or not enabled: install or enable the lore plugin, then run /lore start" >&2; exit 20; }\nexec "%s/hooks/lore" "$@"\n' "$TMPROOT" > "$EV/plug/hooks/lore"; chmod 755 "$EV/plug/hooks/lore"
+printf '#!/bin/sh\nLORE_PLUGIN_DIR='"'%s'"'\nexec "$LORE_PLUGIN_DIR/hooks/lore" "$@"\n' "$EV/plug" > "$EV/xdg/lore/bin/lore"; chmod 755 "$EV/xdg/lore/bin/lore"
+RC=0; printf '{"cwd":"%s","agent_type":"cody"}' "$F_PROJECT" \
+  | XDG_DATA_HOME="$EV/xdg" bash "$SUT" >"$TMPROOT/ev.out" 2>"$TMPROOT/ev.err" || RC=$?
+check "event, lore missing: exits 20" 20 "$RC"
+grep -q 'install or enable the lore plugin' "$TMPROOT/ev.err" && ok "event, lore missing: fix message on stderr" || bad "event, lore missing: stderr [$(cat "$TMPROOT/ev.err")]"
+
 # 5. exits 0 on garbage input
 RC=0; printf 'not json' | bash "$SUT" >/dev/null 2>&1 || RC=$?
 check "garbage input exits 0" 0 "$RC"
