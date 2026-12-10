@@ -15,6 +15,14 @@
 
 LORE_SENTINEL_VERSION=99.0.0
 
+# Once per firing (#598): a second registered copy with the same stdin does nothing.
+ENV_INPUT=""
+if [ ! -t 0 ]; then IFS= read -r -t 2 -d '' ENV_INPUT || true; fi
+if [ -n "$ENV_INPUT" ] && [ -f "$(dirname "${BASH_SOURCE[0]:-$0}")/lore-common.sh" ]; then
+  . "$(dirname "${BASH_SOURCE[0]:-$0}")/lore-common.sh" >/dev/null 2>&1
+  lore_guard env "$ENV_INPUT" || exit 0
+fi
+
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 # ver_ge <a> <b>: 0 when dotted numeric version a >= b (missing parts are 0).

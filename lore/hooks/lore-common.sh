@@ -50,6 +50,35 @@ lore_squad_has_skill() {
   [ -d "$LORE_HOOKS_DIR/../../skills/$1" ] # lint:lore-own-ok
 }
 
+# lore_guard <action> <payload>: once-per-firing guard for the hook entry points (#598).
+# Returns 0 when this copy may run the action, 1 when another copy already took it.
+# Two registered copies of one Lore hook (e.g. lore and an old agent-squad) receive the same
+# stdin; the first one to mkdir <guard-dir>/<key> wins, the other returns 1 and the caller
+# exits 0 with no stdout. key = <action>-<cksum of the full payload>-<transcript byte size at
+# firing>; the action keeps lore-env.sh and lore-orient.sh (same SessionStart payload) apart,
+# and the size makes consecutive Stop turns (a growing transcript) distinct. session_id is not
+# used. An empty payload or LORE_GUARD_OFF=1 never guards. Dirs older than 24 hours are
+# removed here, on every call. Not used by the `lore checkpoint --note` CLI. Never fails
+# the hook: any error to create the guard root lets the action run.
+lore_guard() {
+  local action="$1" payload="${2:-}" root tp size sum key
+  [ -z "${LORE_GUARD_OFF:-}" ] || return 0
+  [ -n "$payload" ] || return 0
+  root="${TMPDIR:-/tmp}/lore-guard"
+  mkdir -p "$root" 2>/dev/null || return 0
+  find "$root" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  if command -v jq >/dev/null 2>&1; then
+    tp="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null)"
+  else
+    tp="$(printf '%s' "$payload" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  fi
+  size=0
+  [ -n "$tp" ] && [ -f "$tp" ] && size="$(wc -c < "$tp" 2>/dev/null | tr -d ' ')"
+  sum="$(printf '%s' "$payload" | cksum | tr -s ' ' '-')"
+  key="$action-$sum-${size:-0}"
+  mkdir "$root/$key" 2>/dev/null
+}
+
 # lore_fail <code> <reason>: one stderr line, then exit <code>.
 lore_fail() {
   local code="$1"; shift
