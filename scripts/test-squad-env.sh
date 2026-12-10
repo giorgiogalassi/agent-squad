@@ -228,5 +228,8 @@ out="$(cd "$TMPROOT" && printf '{"cwd":"%s","source":"startup"}' "$PROJ" | SQUAD
 printf '%s\n' "$out" | grep -q '^agent-squad: architecture.md is 117 days old with 3 structural commits since' && ok "drift: SessionStart line" || bad "drift: hook: $out"
 unset SQUAD_DRIFT_NOW
 
+# First-party registration for Lore's event fence (#740).
+grep -qw agent-squad "$XDG_DATA_HOME/lore/first-party.d/agent-squad" 2>/dev/null && ok "registers first-party sources with Lore" || bad "first-party registration missing"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]

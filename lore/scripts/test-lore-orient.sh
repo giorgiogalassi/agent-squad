@@ -14,7 +14,8 @@ JQ="$(command -v jq)" || { echo "jq required to validate output"; exit 1; }
 test_tmp_init test-lore-orient
 # A plugin registers its first-party sources in the drop-in directory.
 export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/first-party.d"
-printf 'cody ralph reven archy atlas chisel forge retro seed\n' > "$XDG_DATA_HOME/lore/first-party.d/test-plugin"
+printf 'agent-squad cody ralph reven archy atlas chisel forge retro seed\n' > "$XDG_DATA_HOME/lore/first-party.d/test-plugin"
+export LORE_MODE_FILE=chisel-config.json LORE_MODE_KEY=chisel.mode  # squad-lore sets these in agent-squad
 export LORE_GUARD_DIR="$TMPROOT/guard"   # private guard root: replayed payloads must not meet earlier runs (#598)
 FIXROOTS=""
 PASS=0; FAIL=0

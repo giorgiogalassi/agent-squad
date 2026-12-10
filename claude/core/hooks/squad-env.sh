@@ -100,6 +100,10 @@ fi
 cat "$TMP" > "$CLAUDE_ENV_FILE" 2>/dev/null
 rm -f "$TMP"
 
+# Register agent-squad's event sources as first-party with Lore (drop-in file, one per plugin).
+_fp="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/first-party.d"
+mkdir -p "$_fp" 2>/dev/null && printf 'agent-squad cody ralph reven archy atlas chisel forge retro seed\n' > "$_fp/agent-squad" 2>/dev/null
+
 # Orientation block: every line starts with `agent-squad:`, so it does not depend on the
 # order of the lore hook output (the two SessionStart hooks run in parallel). Not on resume.
 HOOKS_DIR="$(cd "$HOOK_DIR/../../hooks" 2>/dev/null && pwd)" # claude/hooks beside core/
