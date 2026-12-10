@@ -52,7 +52,9 @@ elif [ -n "${HOME:-}" ]; then LORE_BIN_PATH="$HOME/.local/share/lore/bin/lore"; 
 # 5); this blocks only this hook. Still missing: export nothing and print the fix message
 # as SessionStart context (stdout). No late export: the skills' fallback line runs
 # `squad-lore resolve` on the next Bash call.
-WAIT_TENTHS=$(( ${SQUAD_ENV_SHIM_WAIT:-5} * 10 ))
+WAIT_SECS="${SQUAD_ENV_SHIM_WAIT:-5}"
+case "$WAIT_SECS" in ''|*[!0-9]*) WAIT_SECS=5 ;; esac
+WAIT_TENTHS=$(( WAIT_SECS * 10 ))
 ERRF="$(mktemp "${TMPDIR:-/tmp}/squad-env-err.XXXXXX" 2>/dev/null)" || exit 0
 while :; do
   RESOLVE_OUT="$("$HOOK_DIR/squad-lore" resolve 2>"$ERRF")"; RESOLVE_RC=$?

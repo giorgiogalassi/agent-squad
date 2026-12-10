@@ -232,6 +232,7 @@ but never writes the shim. On a first session the two plugins' SessionStart hook
 parallel: `squad-env.sh` retries `squad-lore resolve` for up to 5 seconds while the shim is
 missing; still missing, it exports nothing and prints the fix message as SessionStart context
 (no late export; the skills' fallback line runs `squad-lore resolve` on the next Bash call).
+`SQUAD_ENV_SHIM_WAIT` (integer seconds, default 5; anything else falls back to 5) is a test-only override of that wait.
 
 If the plugin directory the shim points at is gone, `lore event` still exits 0
 silently (the client contract); every other verb prints `lore: plugin not found
