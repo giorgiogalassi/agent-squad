@@ -94,8 +94,7 @@
 #  23. squad prose and scripts call Lore through squad-lore (#595): no file under claude/
 #      outside lore/ names a file under lore/ (`lore/hooks/`), `path-resolve.sh`,
 #      `lore-core` or `squad-progress.sh`. Allowed: claude/hooks/hooks.json (the hook
-#      registrations), claude/core/hooks/squad-env.sh
-#      (install_lore_shim) and the worktree-orient eval, which runs the registered
+#      registrations) and the worktree-orient eval, which runs the registered
 #      SessionStart hook. Escape: `lint:lore-call-ok` on the same line.
 #
 # Exit code is non-zero if any check reports a violation. No external
@@ -897,7 +896,7 @@ check_lore_through_squad_lore() {
   section "23. squad files call Lore through squad-lore"
   while IFS= read -r f; do
     case "$f" in
-      lore/*|claude/hooks/hooks.json|claude/core/hooks/squad-env.sh|claude/evals/worktree-orient/*) continue ;;
+      lore/*|claude/hooks/hooks.json|claude/evals/worktree-orient/*) continue ;;
     esac
     [ -f "$f" ] || continue
     hit="$(grep -nE 'lore/hooks/|path-resolve\.sh|lore-core|squad-progress\.sh' "$f" 2>/dev/null | grep -vF 'lint:lore-call-ok')"

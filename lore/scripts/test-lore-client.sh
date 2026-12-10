@@ -48,10 +48,11 @@ payload lore-client-worker | bash "$HOOK" >/dev/null 2>&1; check "no shim: hook 
 check "no shim: nothing written" "" "$(find "$V/projects" -type f 2>/dev/null)"
 LORE_CLIENT_CWD="$P" bash "$CLIENT/scripts/lore-event.sh" note k "x" >/dev/null 2>&1; check "no shim: skill step exits 0" 0 "$?"
 
-# --- install the shim (#596: agent-squad's SessionStart no longer installs it; Lore's own
-# installer arrives with #597, which restores the SessionStart install check here) ---
+# --- install the shim through Lore's own SessionStart hook (#597) ---
 ENVF="$TMP/envfile"; : > "$ENVF"
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$HOME/.local/share"; unset XDG_DATA_HOME
+unset XDG_DATA_HOME
+HOME="$HOME" CLAUDE_ENV_FILE="$ENVF" bash "$REPO_ROOT/lore/hooks/lore-env.sh" </dev/null >/dev/null 2>&1
+grep -q '^LORE_OWNER=lore$' "$SHIM" 2>/dev/null && ok "shim installed by lore-env.sh with LORE_OWNER=lore" || bad "shim owner"
 [ -x "$SHIM" ] && ok "shim installed" || bad "shim installed"
 
 # --- unmapped project: hook and skill step leave the vault untouched (no first contact) ---

@@ -38,6 +38,7 @@ on:
       - "scripts/test-squad-branch.sh"
       - "claude/hooks/squad-branch.sh"
       - "lore/scripts/test-lore-orient.sh"
+      - "lore/scripts/test-lore-env.sh"
       - "lore/scripts/test-lore-links.sh"
       - "lore/hooks/lore-links.sh"
       - "lore/scripts/test-lore-migrate-links.sh"

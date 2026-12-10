@@ -40,7 +40,7 @@ fi
 # squote <value>: single-quoted shell word, safe for spaces and quotes.
 squote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
-# Dispatcher shim: the lore plugin installs and owns it (lore/hooks/lore-env.sh, #597).
+# Dispatcher shim: the lore plugin installs and owns it (its own SessionStart hook, #597).
 # This hook only computes its fixed path for LORE_BIN and never writes it. Nothing is
 # added to PATH.
 LORE_BIN_PATH=""
