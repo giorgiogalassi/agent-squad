@@ -203,6 +203,11 @@ if [ "$RROOT" = "$VAULT" ] && git -C "$VAULT" rev-parse --git-dir >/dev/null 2>&
   bail "vault checkout is not on its default branch, skipped"
 fi
 
+# The last real update, read BEFORE the fold: a fold that applies checkpoint or note events
+# stamps status.md (generated.at = now), which would hide every commit made since the real
+# last update from the staleness rule below and skip the rebuild (#771).
+UPDATED_PRE=""; [ -f "$STATUS" ] && UPDATED_PRE="$(lore_generated_local "$STATUS")"
+
 # Fold pending inbox events before the status rebuild (#423); SessionEnd never
 # waits long on the vault lock.
 [ "$MODE" = hook ] && { LORE_LOCK_WAIT=5 SECOND_BRAIN_PATH="$VAULT" bash "$HOOK_DIR/lore" fold --project "$DISPLAY" >/dev/null 2>&1 </dev/null || true; }
@@ -449,7 +454,7 @@ if [ "$TOP" != "$ROOT" ]; then
 fi
 
 # --- Main checkout: staleness rule ----------------------------------------
-UPDATED="$(lore_generated_local "$STATUS")"
+UPDATED="$UPDATED_PRE"
 LATEST_CP="$(sed -n '/^## Last checkpoint/,/^## /p' "$STATUS" \
   | sed -n 's/^\[\([0-9-]* [0-9:]*\)\].*/\1/p' | sort | tail -n 1)"
 WEEK_AGO="$(date -v-7d "+%Y-%m-%d %H:%M" 2>/dev/null || date -d "7 days ago" "+%Y-%m-%d %H:%M" 2>/dev/null)"
