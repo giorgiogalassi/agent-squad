@@ -454,7 +454,7 @@ if [ "$TOP" != "$ROOT" ]; then
 fi
 
 # --- Main checkout: staleness rule ----------------------------------------
-UPDATED="$UPDATED_PRE"
+UPDATED="$UPDATED_PRE"   # pre-fold value (#771); the INDEX sync above deliberately reads post-fold
 LATEST_CP="$(sed -n '/^## Last checkpoint/,/^## /p' "$STATUS" \
   | sed -n 's/^\[\([0-9-]* [0-9:]*\)\].*/\1/p' | sort | tail -n 1)"
 WEEK_AGO="$(date -v-7d "+%Y-%m-%d %H:%M" 2>/dev/null || date -d "7 days ago" "+%Y-%m-%d %H:%M" 2>/dev/null)"
