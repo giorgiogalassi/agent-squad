@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.46.4 — 2026-12-10
+
+### Fixed
+
+- [#622] Settle the squad-lore and squad-run contract before step 2 (#741; closes #622)
+
 ## 1.46.3 — 2026-12-09
 
 ### Fixed
