@@ -46,7 +46,7 @@ verbs (`summary`, `resolve`) follow the contract above.
 
 ## The `lore` dispatcher
 
-`claude/hooks/lore <verb>` follows the contract above. Verbs so far:
+`lore/hooks/lore <verb>` follows the contract above. Verbs so far:
 
 - `commit [--vault <dir>] [--project <name>] [--message <msg>] --paths <p>...`:
   the only code that commits to the vault (lint check 13). Runs under one lock
@@ -174,7 +174,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   `DISPLAY_NAME`, `SQUAD_DIR`, `TRACKER_MODE`, `STATE_DIR`). Takes no flags (exit 2 on any argument).
 - `progress append --issue <ID> --line <text>`, `progress log --source <name> --line <text>`,
   `progress where --file progress|log`: the progress.txt and session.log writes
-  (`claude/lore/hooks/lore-progress.sh`). Emits `OUTCOME=applied|unchanged` and `CHANGED=yes|no`
+  (`lore/hooks/lore-progress.sh`). Emits `OUTCOME=applied|unchanged` and `CHANGED=yes|no`
   (`where`: `FILE=<path>`). Exit 0 ok, 2 usage (no sub-verb, unknown sub-verb, `where --file` other
   than `progress|log`), 10 no project mapped or the vault is off its default branch in direct mode,
   20 resolution or I/O failure.
@@ -214,7 +214,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
 
 These verbs are the only squad-to-Lore interface: squad code calls `lore <verb>` (through the
-shim), never a file under `claude/lore/hooks/` by path. `lore --help` and an unknown verb (exit 2)
+shim), never a file under `lore/hooks/` by path. `lore --help` and an unknown verb (exit 2)
 print the usage line listing them.
 
 ### The shim and the client calling convention
@@ -222,7 +222,7 @@ print the usage line listing them.
 `claude/core/hooks/squad-env.sh` (SessionStart) installs a shim at
 `${XDG_DATA_HOME:-$HOME/.local/share}/lore/bin/lore`: a few lines carrying
 `LORE_PLUGIN_DIR=` and `LORE_VERSION=` before an `exec` of the plugin's
-`claude/hooks/lore`. It is replaced with a temp file and `mv`, only when the
+`lore/hooks/lore`. It is replaced with a temp file and `mv`, only when the
 running plugin's version (from `plugin.json`) is the same or newer than the
 installed one, so an older plugin never downgrades it. It is not added to
 PATH; the session env exports `LORE_BIN` (the shim path) and `LORE_STATE_DIR`.
@@ -473,7 +473,7 @@ must guard it, because a return of 1 aborts them:
 
 `claude/core/hooks/squad-run.sh run-write|run-row|run-rename|run-status|env-write|where`: the
 `ralph-run.md` and `cody-checkpoint.env` state. Reaches the vault only through `squad_lore`
-(`lore root`, `lore progress append`) and sources nothing under `claude/lore/`. Writes go under the
+(`lore root`, `lore progress append`) and sources nothing under `lore/`. Writes go under the
 `STATE_DIR` of `lore root` (session worktree in a PR-mode vault), first copying the file from
 `lore root --read` when missing; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
 `CHANGED` keys and exit codes of the `run-*` verbs are those of the former `squad-progress.sh`.

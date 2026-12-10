@@ -122,8 +122,8 @@ c21 "$TMP/s" | grep -q '\[FAIL\]' && bad "JOURNAL.md history is excluded from ch
 c22() { bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$1" 2>&1 | sed -n '/== 22/,/== summary/p'; }
 c22 "$TMP/a" | grep -q '\[FAIL\]' && bad "pristine copy passes check 22" || ok "pristine copy passes check 22"
 c22 "$TMP/a" | grep -q '\[ok\]' && ok "check 22 ran" || bad "check 22 ran"
-fixture "$TMP/l"; printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/../../core/hooks/squad-common.sh"\n' > "$TMP/l/claude/lore/hooks/seeded.sh"
-c22 "$TMP/l" | grep -q 'claude/lore/hooks/seeded.sh:2' && ok "lore file sourcing squad-common.sh is reported with file and line" || bad "lore file sourcing squad-common.sh is reported with file and line"
+fixture "$TMP/l"; printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/../../core/hooks/squad-common.sh"\n' > "$TMP/l/lore/hooks/seeded.sh"
+c22 "$TMP/l" | grep -q 'lore/hooks/seeded.sh:2' && ok "lore file sourcing squad-common.sh is reported with file and line" || bad "lore file sourcing squad-common.sh is reported with file and line"
 bash "$REPO_ROOT/scripts/squad-lint.sh" --repo-root "$TMP/l" >/dev/null 2>&1 && bad "lore dependency exits non-zero" || ok "lore dependency exits non-zero"
 
 # Check 23: squad files call Lore through squad-lore (#595).

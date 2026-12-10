@@ -15,13 +15,13 @@ use those variables, and if `SQUAD_PROJECT_ROOT` is unset (headless
 `claude -p`, the evals) run `${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore resolve`
 via Bash — an ordinary, unambiguous shell call, not a new category of soft
 dependency. Squad files reach Lore only through `squad-lore` (and the vault run files
-through `squad-run.sh`), never by a path under `claude/lore/`; `squad-lint.sh`
+through `squad-run.sh`), never by a path under `lore/`; `squad-lint.sh`
 check 23 enforces it. Hooks that run outside the session env (`worktree.sh`,
 `squad-stats.py`) call `squad-lore resolve` too. `PATH_RESOLUTION.md` at
 the repo root documents the algorithm and its rationale but is itself
 never read at runtime by anything — only `squad-lore resolve` is. If you
 change how project-root resolution works, edit the Lore script behind
-`squad-lore resolve` (`claude/lore/hooks/`), then update `PATH_RESOLUTION.md`
+`squad-lore resolve` (`lore/hooks/`), then update `PATH_RESOLUTION.md`
 to match.
 
 Second-brain: a SessionStart hook auto-orients (it first folds pending writer

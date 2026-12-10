@@ -60,7 +60,7 @@ check "top-level string rejected" '"x"' "config is not an object"
 # #530: path-resolve.sh is resolved from the script's own location, not the home directory. # lint:claude-hooks-ok
 . "$REPO_ROOT/scripts/lib/test-tmp.sh"
 test_tmp_init test-chisel-config-validate TMP
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMP/xdg"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMP/xdg"
 mkdir -p "$TMP/home" "$TMP/vault/projects/p/.squad" "$TMP/proj"
 printf '{"projects":{"p":"%s"}}\n' "$TMP/proj" > "$TMP/vault/lore-config.json"
 printf '{"chisel":{"mode":"detached","issue_prefix":"SQ"}}\n' > "$TMP/vault/projects/p/.squad/chisel-config.json"

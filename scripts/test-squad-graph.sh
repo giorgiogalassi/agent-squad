@@ -11,8 +11,8 @@ GRAPH="$REPO_ROOT/claude/core/hooks/squad-graph.py"
 . "$(dirname "$0")/lib/lore-shim.sh"
 test_tmp_init test-squad-graph
 mkdir -p "$TMPROOT/plugin/hooks" "$TMPROOT/plugin/lore/hooks"
-cp "$REPO_ROOT"/claude/hooks/lore "$TMPROOT/plugin/hooks/"
-cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/plugin/lore/hooks/"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_stub "$TMPROOT/plugin/hooks"
+cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/plugin/lore/hooks/"
 test_lore_shim "$TMPROOT/plugin" "$TMPROOT/xdg"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }

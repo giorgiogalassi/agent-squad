@@ -2,7 +2,7 @@
 # Tests that claude/core/ plus claude/modules/readiness/ work with no claude/hooks/ beside
 # them (#564, ADR-0006): incident recording degrades to a no-op with one stderr line, a path
 # that needs `lore` exits 20 with one stderr line, create-ticket runs. Since #590 path
-# resolution lives in claude/lore/, so the STE suite copy (5) carries lore/ too. Temp dirs only. Bash 3.2.
+# resolution lives in lore/, so the STE suite copy (5) carries lore/ too. Temp dirs only. Bash 3.2.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
@@ -19,7 +19,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export SECOND_BRAIN_PATH="$TMP/novault"
 # Lore is a separate plugin: a working shim over a copy of its tree (hooks/lore + lore/hooks/).
 . "$REPO_ROOT/scripts/lib/lore-shim.sh"
-mkdir -p "$TMP/lorep"; cp -R "$REPO_ROOT/claude/hooks" "$TMP/lorep/hooks"; cp -R "$REPO_ROOT/claude/lore" "$TMP/lorep/lore"; cp -R "$REPO_ROOT/claude/core" "$TMP/lorep/core"
+mkdir -p "$TMP/lorep"; cp -R "$REPO_ROOT/claude/hooks" "$TMP/lorep/hooks"; cp -R "$REPO_ROOT/lore" "$TMP/lorep/lore"; cp -R "$REPO_ROOT/claude/core" "$TMP/lorep/core"
 test_lore_shim "$TMP/lorep" "$TMP/xdg"
 
 # The tree: core + readiness only. No hooks/ sibling.
@@ -78,7 +78,7 @@ case "$PYOUT" in "$PR"/claude/modules/readiness/skills/chisel/SKILL.md) ok "vali
 # Path resolution lives in lore/ since #590, so the copy carries lore/ beside core.
 F="$TMP/fresh/claude"; mkdir -p "$F/modules"
 cp -R "$REPO_ROOT/claude/core" "$F/core"; cp -R "$REPO_ROOT/claude/modules/readiness" "$F/modules/readiness"
-cp -R "$REPO_ROOT/claude/lore" "$F/lore"
+cp -R "$REPO_ROOT/lore" "$F/lore"
 OUT="$(cd "$TMP" && STE_TEST_TREE="$TMP/fresh" bash "$REPO_ROOT/scripts/test-ste-sh.sh" 2>&1)"; RC=$?
 check "STE lint suite passes in the copy" 0 "$RC"
 [ "$RC" -eq 0 ] || printf '%s\n' "$OUT" | grep '^FAIL' | head

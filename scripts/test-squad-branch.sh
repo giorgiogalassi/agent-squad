@@ -17,7 +17,7 @@ SUT="${1:-$REPO_ROOT/claude/hooks/squad-branch.sh}"
 SUT_DIR="$(cd "$(dirname "$SUT")" && pwd)"; SUT_NAME="$(basename "$SUT")"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-branch
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMPROOT/xdg"
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
@@ -26,7 +26,7 @@ check() {  # check <name> <expected> <actual>
   if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi
 }
 
-mkdir -p "$TMPROOT/hooks" "$TMPROOT/core/hooks" "$TMPROOT/shimbin"; mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
+mkdir -p "$TMPROOT/hooks" "$TMPROOT/core/hooks" "$TMPROOT/shimbin"; mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$SUT_DIR/../core/hooks/squad-common.sh" "$SUT_DIR/../core/hooks/squad-lore" "$TMPROOT/core/hooks/" 2>/dev/null \
   && cp "$SUT_DIR/$SUT_NAME" "$TMPROOT/hooks/" 2>/dev/null \
   || { echo "error: override dir lacks ../core/hooks/squad-common.sh or squad-lore" >&2; exit 2; }

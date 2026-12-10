@@ -30,7 +30,7 @@ SUT="${1:-$REPO_ROOT/claude/core/hooks/squad-labels.sh}"
 SUT_DIR="$(cd "$(dirname "$SUT")" && pwd)"; SUT_NAME="$(basename "$SUT")"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-labels
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMPROOT/xdg"
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
@@ -39,7 +39,7 @@ check() {  # check <name> <expected> <actual>
   if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi
 }
 
-mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/core/hooks-conn" "$TMPROOT/lore/hooks" "$TMPROOT/stubbin" "$TMPROOT/shimbin" "$TMPROOT/nojq"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
+mkdir -p "$TMPROOT/core/hooks" "$TMPROOT/core/hooks-conn" "$TMPROOT/lore/hooks" "$TMPROOT/stubbin" "$TMPROOT/shimbin" "$TMPROOT/nojq"; cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$SUT_DIR/$SUT_NAME" "$SUT_DIR/squad-common.sh" "$SUT_DIR/squad-lore" "$TMPROOT/core/hooks/" 2>/dev/null \
   || { echo "error: override dir lacks squad-common.sh/path-resolve.sh" >&2; exit 2; }
 # core/hooks-conn: same script, but path-resolve.sh is replaced by a stub that always

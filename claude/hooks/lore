@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-# Compatibility stub (#590): Lore moved to lore/hooks/lore. The installed shim runs
-# $LORE_PLUGIN_DIR/hooks/lore, so this forwards with the same arguments. Removed by #597
-# (D6), when Lore installs its own shim.
-exec "$(cd "$(dirname "$0")/../lore/hooks" && pwd)/lore" "$@"

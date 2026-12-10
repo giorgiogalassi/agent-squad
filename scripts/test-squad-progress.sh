@@ -17,7 +17,7 @@ export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_
 mkdir -p "$TMPROOT/hooks"
 mkdir -p "$TMPROOT/hooks/" "$TMPROOT/hooks/../core/hooks"
 cp "$REPO_ROOT"/claude/hooks/{squad-incidents.sh,lore} "$TMPROOT/hooks/"
-mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
+mkdir -p "$TMPROOT/lore/hooks" && cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"
 cp "$REPO_ROOT"/claude/core/hooks/{squad-run.sh,squad-lore,squad-common.sh} "$TMPROOT/hooks/../core/hooks"
 # The Lore shim squad-run.sh reaches the vault through (squad_lore): LORE_PLUGIN_DIR is the fixture plugin tree.
 export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/bin"
@@ -424,7 +424,7 @@ for args in "run-write --from $TMPROOT/f" "run-row --issue 5 --set State=x" "run
   check "lore missing: ${args%% *} exits 20" 20 "$RC"
   grep -q 'then run /lore start' "$TMPROOT/err" && ok "lore missing: ${args%% *} fix message" || bad "lore missing message: $(cat "$TMPROOT/err")"
 done
-# squad-run.sh sources nothing under claude/lore/.
+# squad-run.sh sources nothing under lore/.
 [ "$(grep -cE '^\s*(\.|source|bash) .*lore/' "$REPO_ROOT/claude/core/hooks/squad-run.sh")" = 0 ] && ok "squad-run.sh does not source lore files" || bad "squad-run.sh references lore files"
 
 echo "---"; echo "passed: $PASS failed: $FAIL"

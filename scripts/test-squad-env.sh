@@ -20,8 +20,8 @@ mkdir -p "$TMPROOT/core/hooks"
 # The installed layout of step 1 (#590): core/hooks/{path-resolve.sh,lore-core} and
 # hooks/lore are forwarding stubs into lore/hooks/, so the shim runs Lore through the stub.
 cp "$REPO_ROOT/claude/core/hooks/squad-env.sh" "$REPO_ROOT/claude/core/hooks/squad-common.sh" "$REPO_ROOT/claude/core/hooks/squad-lore" "$TMPROOT/core/hooks/"
-cp "$REPO_ROOT/claude/hooks/lore" "$TMPROOT/hooks/"
-mkdir -p "$TMPROOT/lore/hooks"; cp "$REPO_ROOT"/claude/lore/hooks/* "$TMPROOT/lore/hooks/"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_stub "$TMPROOT/hooks"
+mkdir -p "$TMPROOT/lore/hooks"; cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"
 mkdir -p "$TMPROOT/.claude-plugin"
 cp "$REPO_ROOT/claude/.claude-plugin/plugin.json" "$TMPROOT/.claude-plugin/"
 PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMPROOT/.claude-plugin/plugin.json" | head -n 1)"

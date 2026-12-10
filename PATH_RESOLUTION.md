@@ -96,7 +96,7 @@ not attempt to resolve.
 
 ## The script
 
-`claude/lore/hooks/path-resolve.sh` (Lore's; squad files call it as `squad-lore resolve`) implements the algorithm above plus the
+`lore/hooks/path-resolve.sh` (Lore's; squad files call it as `squad-lore resolve`) implements the algorithm above plus the
 `lore-config.json` lookup, and prints six lines to stdout:
 
 ```
@@ -258,7 +258,7 @@ the SessionStart orientation includes the last 40 lines of that `JOURNAL.md`.
 
 `path-resolve.sh` is a required dependency, not an optional hook: every
 skill's fallback and the env hook reach it through `squad-lore resolve`. It ships with
-Lore (`claude/lore/hooks/`, next to `lore-orient.sh`, which also calls it), so
+Lore (`lore/hooks/`, next to `lore-orient.sh`, which also calls it), so
 installing the Lore plugin installs it; without Lore, `squad-lore` exits 20.
 See `README.md`'s Installation section.
 
@@ -268,8 +268,8 @@ Grep for `path-resolve.sh` to verify:
 
 - `claude/modules/readiness/skills/{forge,archy,chisel}/SKILL.md`, `claude/skills/{ralph,seed}/SKILL.md`
 - `claude/agents/{cody,reven,lore}.md`
-- `claude/lore/hooks/lore-orient.sh`
-- `claude/lore/hooks/path-resolve.sh` — the actual implementation; everything
+- `lore/hooks/lore-orient.sh`
+- `lore/hooks/path-resolve.sh` — the actual implementation; everything
   else calls it.
 
 ## No project (#441)

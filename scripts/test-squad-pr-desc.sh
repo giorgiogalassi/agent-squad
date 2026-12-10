@@ -8,7 +8,7 @@ MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
 SUT_DIR="$REPO_ROOT/claude/hooks"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-pr-desc
-. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/claude" "$TMPROOT/xdg"
+. "$REPO_ROOT/scripts/lib/lore-shim.sh"; test_lore_shim "$REPO_ROOT/lore" "$TMPROOT/xdg"
 FIXROOTS=""
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
