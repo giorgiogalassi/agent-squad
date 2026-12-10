@@ -678,14 +678,16 @@ Two plugins live here: `claude/` (agent-squad) and `lore/` (lore), each with its
 `.claude-plugin/plugin.json`, version line and changelog (`CHANGELOG.md`, `lore/CHANGELOG.md`).
 `plugin-version.yml` bumps the plugin whose files a PR changed (both when both changed; the
 PR's bump label then applies to both) and a `release` job tags `agent-squad--v<version>` and
-`lore--v<version>` from the manifests on main. First release: a plugin with no `<plugin>--v*` tag yet is never bumped. From the current state
-(lore 1.0.0 and agent-squad 1.47.0 on main, no tag), merging the next PR into main bumps
-nothing; the `release` job then tags the manifest versions as they are, `lore--v1.0.0` and
-`agent-squad--v1.47.0` (or run the `Plugin version` workflow by hand, `workflow_dispatch`, to
-tag without a merge), and `plugin-version-guard.sh --check-tag` confirms tag, manifest and
-marketplace entry agree. From then on every PR bumps by its label as usual.
-The paragraphs below describe the bump for `claude/`; `lore/` works
-the same way, with branches `chore/plugin-v<plugin>-<version>-pr<N>`.
+`lore--v<version>` from the manifests on main. First release: a plugin with no
+`<plugin>--v*` tag yet is never bumped. From the current state (lore 1.0.0 and
+agent-squad 1.47.0 on main, no tag), merging the next PR into main bumps nothing;
+the `release` job then tags the manifest versions as they are, `lore--v1.0.0` and
+`agent-squad--v1.47.0` (or run the `Plugin version` workflow by hand,
+`workflow_dispatch`, to tag without a merge), and
+`plugin-version-guard.sh --check-tag` confirms tag, manifest and marketplace entry
+agree. From then on every PR bumps by its label as usual. The paragraphs below
+describe the bump for `claude/`; `lore/` works the same way, with branches
+`chore/plugin-v<plugin>-<version>-pr<N>`.
 
 `claude/.claude-plugin/plugin.json` (name, version, description, author) and
 `claude/hooks/hooks.json` make `claude/` the plugin; the repo-root

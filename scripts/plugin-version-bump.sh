@@ -8,8 +8,7 @@
 # Targets mode (#600): reads the changed file names (one per line) and prints
 # which plugins the PR bumps: `claude/` -> agent-squad, `lore/` -> lore, both
 # when both changed (the PR's bump label then applies to both). --skip drops a
-# plugin from the list (first release: lore is skipped while its manifest is
-# absent on the base, so it is not bumped past 1.0.0).
+# plugin from the list by name (see --tags for the first-release rule).
 # --tags "<tag names, one per line>" (first release): a plugin with no `<plugin>--v*` tag
 # in the list is skipped, so it is never bumped before its first tag exists; the release
 # job tags the manifest version as it is. Without --tags nothing is skipped this way.
