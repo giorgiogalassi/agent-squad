@@ -335,6 +335,38 @@ check "run-rename: unknown row exits 10" 10 "$RC"
 sp "$V" run-rename --issue '#5'
 check "run-rename: missing --branch exits 2" 2 "$RC"
 
+# run-rename is all-or-nothing and resolves once per invocation (#622): a logging shim in front of
+# the real one counts the calls and fails `progress append` on demand.
+mkvault rb; V="$TMPROOT/rb"; RRF="$V/projects/proj/.squad/ralph-run.md"
+cp "$TMPROOT/run.md" "$RRF"; sed -i.bak 's/| - | - | pending |/| abc1234 | APPROVED | resolved |/' "$RRF"; rm -f "$RRF.bak"
+REALSHIM="$XDG_DATA_HOME/lore/bin/lore"; cp "$REALSHIM" "$TMPROOT/real-shim"
+cat > "$REALSHIM" <<EOSH
+#!/bin/sh
+echo "\$*" >> "$TMPROOT/shim.log"
+if [ -f "$TMPROOT/fail-append" ] && [ "\$1" = progress ] && [ "\$2" = append ]; then echo "lore: injected failure" >&2; exit 20; fi
+exec "$TMPROOT/real-shim" "\$@"
+EOSH
+chmod 755 "$REALSHIM"
+BEFORE="$(cat "$RRF")"; : > "$TMPROOT/fail-append"; : > "$TMPROOT/shim.log"
+sp "$V" run-rename --issue '#5' --branch 5-renamed --head def5678
+check "run-rename: failed progress append exits 20" 20 "$RC"
+check "run-rename: failed append leaves ralph-run.md unchanged" "$BEFORE" "$(cat "$RRF")"
+check "run-rename: failed append leaves no stray file" 0 "$(ls "$(dirname "$RRF")" | grep -c 'bak\.\|tmp\.')"
+check "run-rename: failed append wrote no progress line" 0 "$(cnt "$V/projects/proj/.squad/progress.txt" 'branch renamed')"
+rm -f "$TMPROOT/fail-append"; : > "$TMPROOT/shim.log"
+sp "$V" run-rename --issue '#5' --branch 5-renamed --head def5678
+check "run-rename after a failed append: applied" 1 "$(printf '%s\n' "$OUT" | grep -c 'OUTCOME=applied')"
+check "run-rename: one 'root --read' call" 1 "$(grep -cx 'root --read' "$TMPROOT/shim.log")"
+check "run-rename: one 'root' write-root call" 1 "$(grep -cx 'root' "$TMPROOT/shim.log")"
+check "run-rename: no resolve call with --head" 0 "$(grep -c '^resolve' "$TMPROOT/shim.log")"
+check "run-rename: stacked row edited in the same invocation" 1 "$(cnt "$RRF" '^\| #6 \| 6-b \| 5-renamed \|')"
+: > "$TMPROOT/shim.log"
+sp "$V" run-row --issue '#5' --set Reviewed=zzz9999
+check "run-row: one 'root --read' call" 1 "$(grep -cx 'root --read' "$TMPROOT/shim.log")"
+check "run-row: one 'root' call" 1 "$(grep -cx 'root' "$TMPROOT/shim.log")"
+check "run-row: no resolve call" 0 "$(grep -c '^resolve' "$TMPROOT/shim.log")"
+cp "$TMPROOT/real-shim" "$REALSHIM"
+
 # no project (#441): exit 10 with the reason, never a usage error
 mkdir -p "$TMPROOT/hooks-np"
 cp "$TMPROOT"/core/hooks/{squad-run.sh,squad-lore,squad-common.sh} "$TMPROOT/hooks-np/"

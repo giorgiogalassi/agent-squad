@@ -4,6 +4,9 @@
 # the exit code pass through. Contract: see SCRIPT_CONTRACT.md. Bash 3.2 compatible.
 # Exit 20 with one stderr line when the shim file is missing or its LORE_PLUGIN_DIR has no
 # executable hooks/lore, for every verb (event included: a squad write is never dropped).
+# The shim file is the only source of the plugin dir (#622): LORE_BIN, which the session env
+# exports for third-party clients, is not read here, and no LORE_PLUGIN_DIR env var overrides the
+# shim's line. The step-2 shim keeps that rule.
 MSG='lore plugin not installed or not enabled: install or enable the lore plugin, then run /lore start'
 if [ -n "${XDG_DATA_HOME:-}" ]; then SHIM="$XDG_DATA_HOME/lore/bin/lore"
 elif [ -n "${HOME:-}" ]; then SHIM="$HOME/.local/share/lore/bin/lore"

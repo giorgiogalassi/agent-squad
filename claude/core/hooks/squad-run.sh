@@ -66,10 +66,12 @@ lore_state_dir() {  # [--soft]: on exit 10 leave SD empty and return instead of 
   [ -n "$SD" ] || squad_fail 20 "lore root gave no STATE_DIR"
 }
 lore_state_dir --read; RD="$SD"
-# where: the write root when there is one (as before #593, a vault checkout off its default branch
-# holds another session's files), else the read root.
+# where: the write root first (as `squad-progress where` did before #593; a vault checkout off its
+# default branch holds another session's files), the read root only when there is no write root.
 if [ "$VERB" = where ]; then lore_state_dir --soft; W="${SD:-$RD}"; else lore_state_dir; W="$SD"; fi
-squad_resolve >/dev/null 2>&1 || true
+# One resolution per invocation (#622): the read root and the write root above are looked up once;
+# run-rename edits its rows in this shell (row_apply), never by re-running this script. The
+# project root (squad_resolve) is looked up only when run-rename needs it, for the Head sha.
 
 # current <name>: the copy holding the latest content: the write root's, else the read root's.
 current() {
@@ -87,6 +89,59 @@ done_changed() { squad_emit OUTCOME applied; squad_emit CHANGED yes; exit 0; }
 unchanged() { squad_emit OUTCOME unchanged; squad_emit CHANGED no; exit 0; }
 norm_id() { local i="${1#\[}"; i="${i%\]}"; i="${i#\#}"; printf '%s' "$i"; }
 esc_re() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/-]/\\&/g'; }
+
+# row_apply: the run-row verb on $ISSUE and SETS. Runs in the verb's shell, or in a subshell for
+# run-rename (its exits end that subshell and its stdout is captured).
+row_apply() {
+  [ -n "$ISSUE" ] && [ "${#SETS[@]}" -gt 0 ] || squad_fail 2 "run-row requires --issue and at least one --set"
+  REL="ralph-run.md"; CUR="$(current "$REL")"; ID="$(norm_id "$ISSUE")"
+  [ -f "$CUR" ] || squad_fail 10 "ralph-run.md does not exist"
+  stage "$REL" || squad_fail 20 "cannot stage $REL"
+  T="$W/$REL.tmp.$$"; cp "$W/$REL" "$T" || squad_fail 20 "cannot write $REL"
+  for kv in "${SETS[@]}"; do
+    COL="${kv%%=*}"; VAL="${kv#*=}"
+    case "$kv" in *=*) ;; *) rm -f "$T"; squad_fail 2 "--set needs Column=value" ;; esac
+    case "$VAL" in *"
+"*) rm -f "$T"; squad_fail 2 "--set value cannot contain a newline" ;; esac
+    case "$VAL" in *'|'*) rm -f "$T"; squad_fail 2 "--set value cannot contain '|'" ;; esac
+    # An older table lacks the columns added later: Contests (#486, default 0/-) and
+    # Head (#479, default -). Add it so a run started before the column existed can
+    # still be resumed and updated.
+    DEF=""; case "$COL" in Contests) DEF="0/-" ;; Head) DEF="-" ;; esac
+    if [ -n "$DEF" ] && ! grep -Eq "^\\|.*\\| *$COL *\\|" "$T"; then
+      SQUAD_COL="$COL" SQUAD_DEF="$DEF" awk '
+        BEGIN { col = ENVIRON["SQUAD_COL"]; def = ENVIRON["SQUAD_DEF"] }
+        /^\|/ && !h { sub(/[ \t]*$/, ""); print $0 " " col " |"; h = 1; next }
+        /^\|[-| ]+\|[ \t]*$/ { sub(/[ \t]*$/, ""); print $0 "----------|"; next }
+        /^\|/ { sub(/[ \t]*$/, ""); print $0 " " def " |"; next }
+        { print }' "$T" > "$T.o" && mv "$T.o" "$T" || { rm -f "$T" "$T.o"; squad_fail 20 "cannot write $REL"; }
+    fi
+    # ENVIRON, not -v: -v interprets backslash escapes in the value.
+    SQUAD_COL="$COL" SQUAD_VAL="$VAL" SQUAD_ID="#$ID" awk '
+      BEGIN { col = ENVIRON["SQUAD_COL"]; val = ENVIRON["SQUAD_VAL"]; id = ENVIRON["SQUAD_ID"] }
+      function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+      /^\|/ {
+        n = split($0, c, "|")
+        if (!idx) { for (i = 2; i < n; i++) if (trim(c[i]) == col) idx = i; if (idx) { print; next } }
+        if (idx && trim(c[2]) == id) {
+          out = "|"; for (i = 2; i < n; i++) out = out " " (i == idx ? val : trim(c[i])) " |"
+          print out; hit = 1; next
+        }
+      }
+      { print }
+      END { exit (idx ? (hit ? 0 : 3) : 4) }' "$T" > "$T.o"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f "$T" "$T.o"
+      [ "$rc" = 4 ] && squad_fail 10 "ralph-run.md has no column '$COL'"
+      squad_fail 10 "ralph-run.md has no row for #$ID"
+    fi
+    mv "$T.o" "$T"
+  done
+  if cmp -s "$T" "$CUR"; then rm -f "$T"; [ "$CUR" = "$W/$REL" ] || rm -f "$W/$REL"; unchanged; fi
+  mv "$T" "$W/$REL" || squad_fail 20 "cannot write $REL"
+  done_changed
+}
 
 case "$VERB" in
   where)
@@ -119,55 +174,7 @@ case "$VERB" in
     sed "s|^Status:.*|Status: $(printf '%s' "$VALUE" | sed 's/[\\&|]/\\&/g')|" "$W/$REL" > "$T" && mv "$T" "$W/$REL" || squad_fail 20 "cannot write $REL"
     done_changed ;;
 
-  run-row)
-    [ -n "$ISSUE" ] && [ "${#SETS[@]}" -gt 0 ] || squad_fail 2 "run-row requires --issue and at least one --set"
-    REL="ralph-run.md"; CUR="$(current "$REL")"; ID="$(norm_id "$ISSUE")"
-    [ -f "$CUR" ] || squad_fail 10 "ralph-run.md does not exist"
-    stage "$REL" || squad_fail 20 "cannot stage $REL"
-    T="$W/$REL.tmp.$$"; cp "$W/$REL" "$T" || squad_fail 20 "cannot write $REL"
-    for kv in "${SETS[@]}"; do
-      COL="${kv%%=*}"; VAL="${kv#*=}"
-      case "$kv" in *=*) ;; *) rm -f "$T"; squad_fail 2 "--set needs Column=value" ;; esac
-      case "$VAL" in *"
-"*) rm -f "$T"; squad_fail 2 "--set value cannot contain a newline" ;; esac
-      case "$VAL" in *'|'*) rm -f "$T"; squad_fail 2 "--set value cannot contain '|'" ;; esac
-      # An older table lacks the columns added later: Contests (#486, default 0/-) and
-      # Head (#479, default -). Add it so a run started before the column existed can
-      # still be resumed and updated.
-      DEF=""; case "$COL" in Contests) DEF="0/-" ;; Head) DEF="-" ;; esac
-      if [ -n "$DEF" ] && ! grep -Eq "^\\|.*\\| *$COL *\\|" "$T"; then
-        SQUAD_COL="$COL" SQUAD_DEF="$DEF" awk '
-          BEGIN { col = ENVIRON["SQUAD_COL"]; def = ENVIRON["SQUAD_DEF"] }
-          /^\|/ && !h { sub(/[ \t]*$/, ""); print $0 " " col " |"; h = 1; next }
-          /^\|[-| ]+\|[ \t]*$/ { sub(/[ \t]*$/, ""); print $0 "----------|"; next }
-          /^\|/ { sub(/[ \t]*$/, ""); print $0 " " def " |"; next }
-          { print }' "$T" > "$T.o" && mv "$T.o" "$T" || { rm -f "$T" "$T.o"; squad_fail 20 "cannot write $REL"; }
-      fi
-      # ENVIRON, not -v: -v interprets backslash escapes in the value.
-      SQUAD_COL="$COL" SQUAD_VAL="$VAL" SQUAD_ID="#$ID" awk '
-        BEGIN { col = ENVIRON["SQUAD_COL"]; val = ENVIRON["SQUAD_VAL"]; id = ENVIRON["SQUAD_ID"] }
-        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-        /^\|/ {
-          n = split($0, c, "|")
-          if (!idx) { for (i = 2; i < n; i++) if (trim(c[i]) == col) idx = i; if (idx) { print; next } }
-          if (idx && trim(c[2]) == id) {
-            out = "|"; for (i = 2; i < n; i++) out = out " " (i == idx ? val : trim(c[i])) " |"
-            print out; hit = 1; next
-          }
-        }
-        { print }
-        END { exit (idx ? (hit ? 0 : 3) : 4) }' "$T" > "$T.o"
-      rc=$?
-      if [ "$rc" -ne 0 ]; then
-        rm -f "$T" "$T.o"
-        [ "$rc" = 4 ] && squad_fail 10 "ralph-run.md has no column '$COL'"
-        squad_fail 10 "ralph-run.md has no row for #$ID"
-      fi
-      mv "$T.o" "$T"
-    done
-    if cmp -s "$T" "$CUR"; then rm -f "$T"; [ "$CUR" = "$W/$REL" ] || rm -f "$W/$REL"; unchanged; fi
-    mv "$T" "$W/$REL" || squad_fail 20 "cannot write $REL"
-    done_changed ;;
+  run-row) row_apply ;;
 
   run-rename)
     [ -n "$ISSUE" ] && [ -n "$BRANCH" ] || squad_fail 2 "run-rename requires --issue and --branch"
@@ -185,6 +192,7 @@ case "$VERB" in
     OLD="$(cell "$ID" Branch)"; REVIEWED="$(cell "$ID" Reviewed)"; OLDBASE="$(cell "$ID" Base)"
     # Head: the given sha, else the new branch's tip (local, then origin), else "-".
     if [ -z "$NHEAD" ]; then
+      squad_resolve >/dev/null 2>&1 || true
       for _r in "$BRANCH" "origin/$BRANCH"; do
         NHEAD="$(git -C "${PROJECT_ROOT:-$PWD}" rev-parse --short=7 --verify -q "$_r^{commit}" 2>/dev/null)" && [ -n "$NHEAD" ] && break
         NHEAD=""
@@ -194,14 +202,21 @@ case "$VERB" in
     case "$BRANCH$NBASE$NHEAD" in *'|'*|*"
 "*) squad_fail 2 "--branch/--base/--head cannot contain '|' or a newline" ;; esac
     ANY=no
-    run_set() {  # run_set <issue> <set>...
-      local iss="$1" args=() s; shift
-      for s in "$@"; do args+=(--set "$s"); done
-      _o="$(bash "${BASH_SOURCE[0]}" run-row --issue "$iss" "${args[@]}")" || return $?
+    # All-or-nothing (#622): the rows are edited first, the progress line appended last; any
+    # failure puts the write root's ralph-run.md back as it was (or removes the staged copy
+    # when there was none, so reads fall back to the read root again).
+    BK="$W/$REL.bak.$$"; HAD=0
+    if [ -f "$W/$REL" ]; then cp "$W/$REL" "$BK" && HAD=1 || squad_fail 20 "cannot back up $REL"; fi
+    rollback() {
+      if [ "$HAD" = 1 ]; then mv -f "$BK" "$W/$REL"; else rm -f "$W/$REL" "$BK"; fi
+    }
+    run_set() {  # run_set <issue> <set>...: the run-row edit, in a subshell of this invocation
+      local iss="$1"; shift
+      _o="$(ISSUE="$iss"; SETS=("$@"); row_apply)" || return $?
       case "$_o" in *CHANGED=yes*) ANY=yes ;; esac
     }
     SETA=("Branch=$BRANCH" "Head=$NHEAD"); [ -n "$NBASE" ] && SETA+=("Base=$NBASE")
-    run_set "$ID" "${SETA[@]}" || exit $?
+    run_set "$ID" "${SETA[@]}" || { rc=$?; rollback; exit $rc; }
     # Stacked rows named the old branch as their base.
     if [ -n "$OLD" ] && [ "$OLD" != "$BRANCH" ]; then
       for _i in $(OLDB="$OLD" awk '
@@ -209,14 +224,13 @@ case "$VERB" in
         /^\|/ { n = split($0, c, "|")
           if (!idx) { for (i = 2; i < n; i++) if (trim(c[i]) == "Base") idx = i; next }
           if (idx && trim(c[idx]) == ENVIRON["OLDB"]) { v = trim(c[2]); sub(/^#/, "", v); print v } }' "$CUR"); do
-        run_set "$_i" "Base=$BRANCH" || exit $?
+        run_set "$_i" "Base=$BRANCH" || { rc=$?; rollback; exit $rc; }
       done
     fi
     if [ "$OLD" != "$BRANCH" ]; then DESC="branch renamed: $OLD -> $BRANCH"; else DESC="branch rewritten: $BRANCH"; fi
     # Row already in line (a repeat): nothing to record.
-    [ "$ANY" = yes ] || unchanged
-    _o="$(squad_lore progress append --issue "$ISSUE" --line "$DESC (base: ${NBASE:-$OLDBASE}, head: $NHEAD, reviewed: ${REVIEWED:--}). ralph-run.md row updated")" || exit $?
-    case "$_o" in *CHANGED=yes*) ANY=yes ;; esac
-    [ "$ANY" = yes ] && done_changed
-    unchanged ;;
+    if [ "$ANY" != yes ]; then rm -f "$BK"; unchanged; fi
+    _o="$(squad_lore progress append --issue "$ISSUE" --line "$DESC (base: ${NBASE:-$OLDBASE}, head: $NHEAD, reviewed: ${REVIEWED:--}). ralph-run.md row updated")" || { rc=$?; rollback; exit $rc; }
+    rm -f "$BK"
+    done_changed ;;
 esac
