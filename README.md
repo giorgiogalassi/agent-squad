@@ -743,8 +743,14 @@ maps a non-fixture project (#392). Only ever run one with a throwaway `HOME`.
 The agent finds the repo at `project/` (and
 `worktree/`) in its workspace.
 
-Lore is its own plugin (`./lore`) and `claude plugin eval claude/` (no flag
-loads a second plugin) loads only agent-squad. The scaffold therefore provides
+Lore is its own plugin (`./lore`). `claude plugin eval <dir>` loads `<dir>` as
+an inline plugin and (no flag loads a second one) cannot resolve agent-squad's
+`dependencies: lore ^1`: with `claude/` itself, agent-squad does not load at all
+(`plugin_errors: dependency-unsatisfied`, Cody "Agent type not found"). So the
+command evaluates `$(scripts/eval-plugin-dir.sh)`, a temporary mirror of `claude/`
+under `${TMPDIR:-/tmp}` (a real copy, because the eval CLI rejects symlinks out of
+the plugin dir, with `dependencies` removed from its `plugin.json` and
+`evals/.repo-root` naming the checkout; needs `jq`; the repo is not modified). The scaffold therefore provides
 Lore to the session itself: it writes the Lore shim at
 `$HOME/.local/share/lore/bin/lore` (the sandbox HOME), pointing at the
 checkout's `lore/`, with `scripts/lib/lore-shim.sh`, so `squad-lore` reaches
@@ -760,7 +766,7 @@ under review, while no Ralph run is active (each case is a full session on the
 same rate limit):
 
 ```bash
-PATH="$PWD/scripts/gh-shim:$PATH" claude plugin eval claude/ \
+PATH="$PWD/scripts/gh-shim:$PATH" claude plugin eval "$(scripts/eval-plugin-dir.sh)" \
   --trust-plugin --ablation none --scaffold \
   --allow-tools 'Bash(*squad-labels.sh *)' 'Bash(*squad-branch.sh *)' \
     'Bash(*squad-lore*)' 'Bash(git *)' \

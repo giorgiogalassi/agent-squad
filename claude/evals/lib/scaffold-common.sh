@@ -49,6 +49,8 @@ squad_scaffold() {
   fi
   self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   repo="$(cd "$self/../../.." && pwd)"
+  # Run from the temporary copy built by scripts/eval-plugin-dir.sh: evals/.repo-root names the checkout.
+  [ ! -f "$self/../.repo-root" ] || repo="$(cat "$self/../.repo-root")"
   WORKSPACE="$(pwd -P)"
 
   # Hooks are not copied: the eval loads claude/ as a plugin, so
