@@ -42,7 +42,7 @@ printf '\nRun `bash ~/.claude/hooks/path-resolve.sh`.\n' >> "$TMP/d/claude/skill
 c8 "$TMP/d" | grep -q 'plugin root' && ok "copy-install path is reported" || bad "copy-install path is reported"
 
 fixture "$TMP/e"
-sed -i.bak 's#lore-orient.sh#lore-gone.sh#' "$TMP/e/claude/hooks/hooks.json"
+sed -i.bak 's#lore-orient.sh#lore-gone.sh#' "$TMP/e/lore/hooks/hooks.json"
 c9 "$TMP/e" | grep -q 'lore-orient.sh' && ok "hooks.json missing registration is reported" || bad "hooks.json missing registration is reported"
 
 fixture "$TMP/f"
