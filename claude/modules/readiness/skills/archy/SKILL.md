@@ -88,6 +88,10 @@ Write `.squad/prd/current.md` and confirm with exactly:
 
   PRD written to <SQUAD_DIR>/prd/current.md
 
+Then record the output as a `note` event (existing kind; Lore missing exits 20 with its fix message,
+so a failed call is reported, never skipped):
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore event --vault "$SQUAD_VAULT_PATH" --project "$SQUAD_DISPLAY_NAME" --source archy --kind note --key prd --line "wrote <path>"`.
+
 Structure (exact):
 
 ```markdown

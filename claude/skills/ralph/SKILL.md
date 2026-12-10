@@ -258,6 +258,8 @@ every write is one call. Working state (`progress.txt`, `ralph-run.md`) is
 written directly and is readable at once; the next `lore fold` snapshot-commits
 it. `log` is an event the fold applies. Reads use the same current copy.
 `append` takes the line with or without its `[<ID>] ` prefix; it is never doubled.
+`run-write`, `run-row`, `run-rename` and `run-status` also record a `progress` event (source `ralph`, key `#<ID>` for rows),
+which the status rebuild reads; they exit 20 when Lore is missing.
 
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore progress append --issue <ID> --line "<text>"
