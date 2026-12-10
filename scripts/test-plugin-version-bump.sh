@@ -64,11 +64,11 @@ cl --version 1.x --labels bug --title Fix --pr 1; ok_ "changelog malformed versi
 bash "$CL" --file "$T/nope.md" --date d --version 1.0.1 --labels bug --title t --pr 1 >/dev/null 2>&1; ok_ "changelog missing file" "$?" 10
 # Targets mode (#600)
 tg() { out="$(printf '%s\n' "$1" | bash "$SUT" --files-from - "${@:2}" 2>/dev/null)"; rc=$?; out="$(printf '%s' "$out" | tr '\n' ' ')"; }
-tg "lore/hooks/lore"; ok_ "targets: only lore/" "$rc $out" "0 TARGETS=lore CHANGED=yes OUTCOME=applied "
-tg "claude/skills/x/SKILL.md"; ok_ "targets: only claude/" "$rc $out" "0 TARGETS=agent-squad CHANGED=yes OUTCOME=applied "
-tg "$(printf 'claude/a\nlore/b\nREADME.md')"; ok_ "targets: both" "$rc $out" "0 TARGETS=agent-squad lore CHANGED=yes OUTCOME=applied "
-tg "README.md"; ok_ "targets: neither" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged "
-tg "$(printf 'claude/a\nlore/b')" --skip lore; ok_ "targets: lore skipped on first release" "$rc $out" "0 TARGETS=agent-squad CHANGED=yes OUTCOME=applied "
-tg "lore/b" --skip lore; ok_ "targets: only lore, skipped" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged "
-tg "scripts/loremaster.sh"; ok_ "targets: no prefix match" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged "
+tg "lore/hooks/lore"; ok_ "targets: only lore/" "$rc $out" "0 TARGETS=lore CHANGED=yes OUTCOME=applied"
+tg "claude/skills/x/SKILL.md"; ok_ "targets: only claude/" "$rc $out" "0 TARGETS=agent-squad CHANGED=yes OUTCOME=applied"
+tg "$(printf 'claude/a\nlore/b\nREADME.md')"; ok_ "targets: both" "$rc $out" "0 TARGETS=agent-squad lore CHANGED=yes OUTCOME=applied"
+tg "README.md"; ok_ "targets: neither" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged"
+tg "$(printf 'claude/a\nlore/b')" --skip lore; ok_ "targets: lore skipped on first release" "$rc $out" "0 TARGETS=agent-squad CHANGED=yes OUTCOME=applied"
+tg "lore/b" --skip lore; ok_ "targets: only lore, skipped" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged"
+tg "scripts/loremaster.sh"; ok_ "targets: no prefix match" "$rc $out" "0 TARGETS= CHANGED=no OUTCOME=unchanged"
 exit "$fail"
