@@ -112,6 +112,14 @@ if [ -f "$HOOKS_DIR/squad-incidents.sh" ]; then
   case "$_rec" in ''|*[!0-9]*|0) ;; *) say "$_rec recurring incidents: run $HOOKS_DIR/squad-incidents.sh summary" ;; esac
 fi
 
+# Architecture drift (#404): architecture.md older than N days with more than M structural commits.
+if [ -n "$V_DIR" ] && [ -f "$HOOK_DIR/squad-arch-drift.sh" ]; then
+  _drift="$(bash "$HOOK_DIR/squad-arch-drift.sh" "$V_DIR/architecture.md" "$V_ROOT" "$V_STATE/chisel-config.json" 2>/dev/null)"
+  case "$_drift" in
+    [0-9]*,[0-9]*) say "architecture.md is ${_drift%%,*} days old with ${_drift##*,} structural commits since; re-run /seed" ;;
+  esac
+fi
+
 # Stale run-state rows: a batch branch renamed or squashed leaves a row naming a branch that
 # exists nowhere. At most 5 rows; skipped rows are ignored; resolved rows only with a likely new
 # branch (name starts with the issue key, else same tree as the Reviewed commit).
