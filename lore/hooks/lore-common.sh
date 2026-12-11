@@ -1413,3 +1413,50 @@ lore_generated_local() {
   [ -n "$loc" ] || loc="$(printf '%s %s\n' "${at%%T*}" "${at#*T}" | cut -c1-16)"
   printf '%s\n' "$loc"
 }
+
+# lore_archive_superseded <decisions.md> <project>: move every entry carrying a full
+# `Superseded by:` line to decisions-archive.md next to it (created on first use), then
+# link the two files both ways. Prints the number of entries moved; returns 1 on I/O failure.
+lore_archive_superseded() {
+  local f="$1" name="$2" arch keep move cnt n
+  arch="$(dirname "$f")/decisions-archive.md"
+  keep="$f.keep.$$"; move="$f.move.$$"; cnt="$f.cnt.$$"
+  awk -v keep="$keep" -v move="$move" '
+    function flush() {
+      if (n == 0) return
+      if (sup) { for (i = 1; i <= n; i++) print buf[i] > move; moved++ }
+      else for (i = 1; i <= n; i++) print buf[i] > keep
+      n = 0; sup = 0
+    }
+    /^## \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/ { flush(); inentry = 1 }
+    /^#+ / && !/^## \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/ { flush(); inentry = 0 }
+    { if (!inentry) print > keep; else { buf[++n] = $0; if ($0 ~ /^Superseded by: /) sup = 1 } }
+    END { flush(); print moved + 0 }' "$f" > "$cnt" || { rm -f "$keep" "$move" "$cnt"; return 1; }
+  n="$(cat "$cnt")"; rm -f "$cnt"
+  if [ "${n:-0}" -gt 0 ] && [ -f "$move" ]; then
+    [ -f "$arch" ] || printf '# Decisions archive — %s\n' "$name" > "$arch" || { rm -f "$keep" "$move"; return 1; }
+    { printf '\n'; cat "$move"; } >> "$arch" && mv "$keep" "$f" || n=0
+  fi
+  rm -f "$keep" "$move"
+  [ -f "$arch" ] && { lore_link_archive "$f" "$name" || return 1; }
+  printf '%s\n' "${n:-0}"
+}
+
+# lore_link_archive <decisions.md> <project>: idempotently write the cross-link line under each
+# file's `# ` heading (CommonMark root-relative links, as in the rest of the vault).
+lore_link_archive() {
+  local f="$1" name="$2" arch
+  arch="$(dirname "$f")/decisions-archive.md"
+  _lore_link_line "$f" "Superseded entries: [decisions-archive](/projects/$name/decisions-archive.md)" || return 1
+  _lore_link_line "$arch" "Current rules: [decisions](/projects/$name/decisions.md)"
+}
+
+_lore_link_line() {
+  local f="$1" line="$2" tmp="$1.link.$$"
+  [ -f "$f" ] || return 0
+  grep -qxF -- "$line" "$f" && return 0
+  awk -v line="$line" '{ print } !done && /^# / { print ""; print line; done = 1 }' "$f" > "$tmp" || { rm -f "$tmp"; return 1; }
+  # No `# ` heading to anchor on: leave the file alone; `lore check` reports it.
+  if cmp -s "$f" "$tmp"; then rm -f "$tmp"; return 0; fi
+  mv "$tmp" "$f"
+}

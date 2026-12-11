@@ -109,7 +109,7 @@ check "empty file" "DECISIONS_FILE=empty" "$(bash "$LINT" check "$TMPROOT/d5.md"
 
 # ---- Case 5: caps (16 active [rule], 61 active entries; superseded ones do not count)
 { i=1; while [ $i -le 16 ]; do printf '## [2026-02-%02d] [rule] Rule %d\nbody\n' "$i" "$i"; i=$((i+1)); done
-  printf '## [2026-03-01] [rule] Retired\nSuperseded by: [2026-03-02] Other\n'; } > "$TMPROOT/d6.md"
+  printf '## [2026-03-01] [rule] Retired\nSuperseded by: [2026-03-02] Other\n## [2026-03-02] Other\nbody\n'; } > "$TMPROOT/d6.md"
 check "rule cap reported with active count only" "DECISIONS_OVER_RULE_CAP=16" "$(bash "$LINT" check "$TMPROOT/d6.md")"
 { i=1; while [ $i -le 61 ]; do printf '## [2026-04-01] Entry %d\nbody\n' "$i"; i=$((i+1)); done; } > "$TMPROOT/d7.md"
 check "entry cap reported" "DECISIONS_OVER_CAP=61" "$(bash "$LINT" check "$TMPROOT/d7.md")"
@@ -125,7 +125,8 @@ check "decide is idempotent for the same entry" "OUTCOME=unchanged" "$(bash "$DE
 r="$(bash "$DECIDE" "Second: replaces first" --supersedes "$(date +%Y-%m-%d) First" --rule 2>&1)"
 has "decide with supersedes applies" "OUTCOME=applied" "$r"
 has "new entry has rule tag and marker" "[rule] Second" "$(cat "$DEC")"
-check "both markers present" "2" "$(grep -c '^Supersede[sd]\( by\)\?: ' "$DEC")"
+check "both markers present (old entry archived)" "2" "$(cat "$DEC" "$PDIR/decisions-archive.md" | grep -c '^Supersede[sd]\( by\)\?: ')"
+check "full supersession leaves the old entry only in the archive" "0 1" "$(grep -c '^## .*First' "$DEC") $(grep -c '^## .*First' "$PDIR/decisions-archive.md")"
 check "supersedes target missing exits 10" "10" "$(bash "$DECIDE" "Third: x" --supersedes "1999-01-01 Nope" >/dev/null 2>&1; echo $?)"
 # rule cap: warn, still append
 i=1; while [ $i -le 15 ]; do bash "$DECIDE" "R$i: rule" --rule >/dev/null 2>&1; i=$((i+1)); done
@@ -150,6 +151,7 @@ check "archived target no longer in decisions.md" "0" "$(grep -c '^## .*Old two'
 check "lint after archiving has no target-not-found" "0" "$(bash "$LINT" check "$DEC" | grep -c TARGET_NOT_FOUND)"
 check "lint --new-only after archiving has no target-not-found" "0" "$(bash "$LINT" check "$DEC" --new-only | grep -c TARGET_NOT_FOUND)"
 
+rm -f "$PDIR/decisions-archive.md"
 # ---- SessionEnd: inverse added to a hand-appended entry; cite reported at start
 cat > "$DEC" <<'EOF'
 # Decisions
@@ -215,7 +217,7 @@ rm -f "$PDIR/decisions-archive.md"
 printf '# Decisions\n\n## [2026-10-22] Alpha\nbody\n\n## [2026-10-22] Beta\nbody\n\n## [2026-10-01] Use X (v2)\nbody\n' > "$DEC"
 $GIT add projects/fixture/decisions.md >/dev/null; $GIT commit -q -m base2
 TD="$(date +%Y-%m-%d)"
-r="$(bash "$DECIDE" "Multi: two partial targets" --in-part --supersedes "2026-10-22 Alpha (point 1 only)" --supersedes "2026-10-22 Beta (the split)" 2>&1)"; rc=$?
+r="$(bash "$DECIDE" "Multi: two partial targets. Current state: projects/fixture/plan.md" --in-part --supersedes "2026-10-22 Alpha (point 1 only)" --supersedes "2026-10-22 Beta (the split)" 2>&1)"; rc=$?
 check "decide multi-target exits 0" 0 "$rc"
 check "decide writes the multi-target partial line" "Supersedes in part: [2026-10-22] Alpha (point 1 only) and [2026-10-22] Beta (the split)" "$(sed -n "/^## \[$TD\] Multi/{n;p;}" "$DEC")"
 check "decide marks Alpha in part, no scope note" "Superseded in part by: [$TD] Multi" "$(sed -n '/^## \[2026-10-22\] Alpha$/{n;p;}' "$DEC")"
@@ -227,6 +229,136 @@ check "decide plain full marker" "Supersedes: [2026-10-01] Use X (v2)" "$(sed -n
 check "decide unknown scoped target exits 10" "10" "$(bash "$DECIDE" "Ghost: x" --supersedes "2026-10-22 Nonexistent (scope)" >/dev/null 2>&1; echo $?)"
 check "decide with one bad target of two writes nothing" "0" "$(grep -c '^## .*Ghost' "$DEC")"
 check "--in-part without --supersedes exits 2" "2" "$(bash "$DECIDE" "Lone: x" --in-part >/dev/null 2>&1; echo $?)"
+
+# ---- full supersession archives at once; --restates; both files link (#717)
+rm -f "$PDIR/decisions-archive.md"
+printf -- '---\ntitle: f\n---\n\n# Decisions — fixture\n\n> Managed by Lore.\n\n## [2026-10-01] Plan v1\nRule one.\n\n## [2026-10-02] Plan v2\nSupersedes in part: [2026-10-01] Plan v1\nChange two.\n\n## [2026-10-03] Keeper\nbody\n' > "$DEC"
+$GIT add projects/fixture/decisions.md >/dev/null; $GIT commit -q -m base3
+check "--in-part without --restates or Current state exits 2" "2" "$(bash "$DECIDE" "Plan v3: x" --in-part --supersedes "2026-10-02 Plan v2" >/dev/null 2>&1; echo $?)"
+has "--in-part refusal prints a usage line" "--restates" "$(bash "$DECIDE" "Plan v3: x" --in-part --supersedes "2026-10-02 Plan v2" 2>&1)"
+check "--in-part with Current state: word but no path exits 2" "2" "$(bash "$DECIDE" "Plan v3: Current state: soon" --in-part --supersedes "2026-10-02 Plan v2" >/dev/null 2>&1; echo $?)"
+check "refused --in-part wrote nothing" "0" "$(grep -c 'Plan v3' "$DEC")"
+r="$(bash "$DECIDE" "Plan v3: the whole rule restated" --in-part --restates --supersedes "2026-10-02 Plan v2" 2>&1)"; rc=$?
+check "--in-part --restates exits 0" 0 "$rc"
+has "restating supersession archives one entry" "ARCHIVED=1" "$r"
+check "restating entry carries a full Supersedes:" "Supersedes: [2026-10-02] Plan v2" "$(sed -n "/^## \[$TD\] Plan v3/{n;p;}" "$DEC")"
+check "superseded entry left decisions.md" "0" "$(grep -c '^## .*Plan v2' "$DEC")"
+ARCH="$PDIR/decisions-archive.md"
+check "superseded entry sits in the archive" "1" "$(grep -c '^## .*Plan v2' "$ARCH")"
+check "archived entry keeps Superseded by:" "Superseded by: [$TD] Plan v3" "$(sed -n '/^## \[2026-10-02\] Plan v2/{n;p;}' "$ARCH")"
+check "partial-only target stays active" "1" "$(grep -c '^## .*Plan v1' "$DEC")"
+LK_D="Superseded entries: [decisions-archive](/projects/fixture/decisions-archive.md)"
+LK_A="Current rules: [decisions](/projects/fixture/decisions.md)"
+check "decisions.md links the archive under its heading" "$LK_D" "$(sed -n '/^# Decisions — fixture/{n;n;p;}' "$DEC")"
+check "archive links decisions.md under its heading" "$LK_A" "$(sed -n '/^# Decisions archive/{n;n;p;}' "$ARCH")"
+check "lint resolves the archived marker target" "0" "$(bash "$LINT" check "$DEC" | grep -c 'TARGET_NOT_FOUND\|UNLINKED')"
+bash "$DECIDE" "Plan v4: again" --in-part --restates --supersedes "$TD Plan v3" >/dev/null 2>&1
+check "second archiving keeps one link line in decisions.md" "1" "$(grep -cxF "$LK_D" "$DEC")"
+check "second archiving keeps one link line in the archive" "1" "$(grep -cxF "$LK_A" "$ARCH")"
+check "second archived entry joined the first" "2" "$(grep -c '^## \[' "$ARCH")"
+grep -vxF "$LK_A" "$ARCH" > "$ARCH.t"; mv "$ARCH.t" "$ARCH"
+has "check flags an archive missing its link" "DECISIONS_ARCHIVE_UNLINKED=decisions-archive.md" "$(bash "$LINT" check "$DEC")"
+bash "$DECIDE" "Plan v5: again" --in-part --restates --supersedes "$TD Plan v4" >/dev/null 2>&1
+check "next archiving restores the archive link" "1" "$(grep -cxF "$LK_A" "$ARCH")"
+grep -vxF "$LK_D" "$DEC" > "$DEC.t"; mv "$DEC.t" "$DEC"
+has "check flags decisions.md missing its link" "DECISIONS_ARCHIVE_UNLINKED=decisions.md" "$(bash "$LINT" check "$DEC")"
+rm -f "$ARCH"
+
+# ---- unresolved Superseded (in part) by: markers, copied from the hive vault (#717)
+rm -f "$PDIR/decisions-archive.md"
+cat > "$DEC" <<'EOF'
+# Decisions — fixture
+
+## [2026-10-22] Stack: Grafana + Prometheus + Loki + otel-collector
+Superseded in part by: [2026-10-25] `OTEL_LOG_TOOL_DETAILS` is for Giorgio's own machine only
+Stack body.
+
+## [2026-10-22] Hive is a Python monorepo of independent arcs
+Superseded in part by: [2026-10-25] OTEL_LOG_TOOL_DETAILS is for Giorgio's own machine only (the skill-attribution sentence)
+Arc body.
+
+## [2026-10-22] Contact with agent-squad is one way
+Superseded in part by: [2026-10-25] The plugin is private and unnamed (the client document is now "Agent Monitoring at T")
+Contact body.
+
+## [2026-10-22] Third rule
+Superseded by: [2026-12-01] retired: no longer needed
+Third body.
+
+## [2026-10-25] `OTEL_LOG_TOOL_DETAILS` is for Giorgio's own machine only
+Supersedes in part: [2026-10-22] Stack: Grafana + Prometheus + Loki + otel-collector (the log detail point)
+Detail body.
+
+## [2026-10-25] [rule] The plugin is private and unnamed; Hive public is the stack and the writing
+Plugin body.
+
+## [2026-10-26] Ghost
+Supersedes in part: [2026-10-22] Nonexistent thing
+Ghost body.
+EOF
+r="$(bash "$LINT" check "$DEC")"
+lacks "resolved backtick marker (line 4) not flagged" "MARKER_TARGET_NOT_FOUND=decisions.md:4" "$r"
+has "marker with an appended scope note is flagged" "DECISIONS_MARKER_TARGET_NOT_FOUND=decisions.md:8" "$r"
+has "shortened title (scope note, no heading) is flagged" "DECISIONS_MARKER_TARGET_NOT_FOUND=decisions.md:12" "$r"
+lacks "retired: marker not flagged" "MARKER_TARGET_NOT_FOUND=decisions.md:16" "$r"
+lacks "Supersedes in part with a scope note resolves" "MARKER_TARGET_NOT_FOUND=decisions.md:20" "$r"
+has "Supersedes in part naming nothing is flagged" "DECISIONS_MARKER_TARGET_NOT_FOUND=decisions.md:27" "$r"
+check "exactly three marker findings" "3" "$(printf '%s\n' "$r" | grep -c MARKER_TARGET_NOT_FOUND)"
+has "render names the file and line" "decisions.md:8: the Supersede marker names no heading" "$(printf 'DECISIONS_MARKER_TARGET_NOT_FOUND=decisions.md:8\n' | bash "$LINT" render)"
+printf '# Decisions archive — fixture\n\n## [2026-10-22] Old arch\nSuperseded by: [2026-10-25] x\n' > "$PDIR/decisions-archive.md"
+printf '\n## [2026-10-27] Back\nSupersedes: [2026-10-22] Old arch\n' >> "$DEC"
+lacks "marker naming an archived heading resolves" "MARKER_TARGET_NOT_FOUND=decisions.md:31" "$(bash "$LINT" check "$DEC")"
+rm -f "$PDIR/decisions-archive.md"
+
+# ---- audit: long partial chains (#717)
+cat > "$DEC" <<'EOF'
+# Decisions — fixture
+
+## [2026-10-22] Plan A
+Superseded in part by: [2026-10-29] Plan B
+A.
+
+## [2026-10-29] Plan B
+Supersedes in part: [2026-10-22] Plan A
+Superseded in part by: [2026-10-30] Plan C
+B.
+
+## [2026-10-30] Plan C
+Supersedes in part: [2026-10-29] Plan B
+C.
+
+## [2026-11-01] Pair A
+Superseded in part by: [2026-11-02] Pair B
+P.
+
+## [2026-11-02] Pair B
+Supersedes in part: [2026-11-01] Pair A
+P.
+
+## [2026-11-03] Twice
+Superseded in part by: [2026-11-04] Tw1
+Superseded in part by: [2026-11-05] Tw2
+T.
+
+## [2026-11-04] Tw1
+Supersedes in part: [2026-11-03] Twice
+T.
+
+## [2026-11-05] Tw2
+Supersedes in part: [2026-11-03] Twice
+T.
+
+## [2026-11-06] Done
+Superseded by: [2026-11-07] Done2
+Superseded in part by: [2026-11-04] Tw1
+Superseded in part by: [2026-11-05] Tw2
+D.
+EOF
+r="$(bash "$LINT" audit "$DEC")"
+check "audit reports the 3-link chain head and the double entry only" "DECISIONS_PARTIAL_CHAIN=decisions.md:3
+DECISIONS_PARTIAL_CHAIN=decisions.md:24" "$r"
+has "audit render hints at consolidation" "consolidate" "$(printf '%s\n' "$r" | bash "$LINT" render)"
+check "check does not run the audit" "0" "$(bash "$LINT" check "$DEC" | grep -c PARTIAL_CHAIN)"
 
 echo "---"; echo "passed: $PASS  failed: $FAIL"
 [ "$FAIL" -eq 0 ]

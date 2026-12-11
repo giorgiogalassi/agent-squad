@@ -4,7 +4,7 @@
 # Contract: SCRIPT_CONTRACT.md (KEY=value lines on stdout).
 #
 # Usage: lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]...
-#                       [--in-part] [--rule] [--project <name>]
+#                       [--in-part [--restates]] [--rule] [--project <name>]
 #
 # Appends `## [YYYY-MM-DD] [rule] <title>` (the [rule] tag only with --rule) to
 # <vault>/projects/<name>/decisions.md. With --supersedes the new entry gets
@@ -12,9 +12,12 @@
 # decisions-lint.sh fix). --supersedes is repeatable (targets are joined with
 # ` and `); a trailing ` (<scope>)` on a value is kept on the new entry's line
 # and ignored for matching; --in-part writes `Supersedes in part:` (inverse
-# `Superseded in part by:`, the target stays active) instead of `Supersedes:`. Over 60 active entries, fully superseded entries move
-# to decisions-archive.md; the caps otherwise only warn (DECISIONS_OVER_CAP,
-# DECISIONS_OVER_RULE_CAP), as `lore prefer` always did. Commits the vault.
+# `Superseded in part by:`, the target stays active) instead of `Supersedes:`,
+# and only when the body names an external `Current state: <vault path>`; else
+# the entry must restate the whole rule and pass --restates, which writes the full
+# `Supersedes:`. A full supersession moves the replaced entries to
+# decisions-archive.md at once (both files link to each other); the caps only warn
+# (DECISIONS_OVER_CAP, DECISIONS_OVER_RULE_CAP). Commits the vault.
 #
 # Stdout: OUTCOME=applied|unchanged  CHANGED=yes|no  ENTRY=[date] title
 #         ARCHIVED=<n>  plus any DECISIONS_* finding of decisions-lint.sh.
@@ -27,19 +30,24 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HOOK_DIR/lore-common.sh"
 LINT="$HOOK_DIR/decisions-lint.sh"
 
-TEXT=""; SUPERS=""; PART=0; RULE=0; PROJECT=""
+TEXT=""; SUPERS=""; PART=0; RESTATES=0; RULE=0; PROJECT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --supersedes) [ $# -ge 2 ] || lore_fail 2 "--supersedes needs a value"; case "$2" in *$'\n'*) lore_fail 2 "newlines are not allowed in arguments" ;; esac; SUPERS="$SUPERS$2"$'\n'; shift 2 ;;
     --in-part) PART=1; shift ;;
+    --restates) RESTATES=1; shift ;;
     --project) [ $# -ge 2 ] || lore_fail 2 "--project needs a value"; PROJECT="$2"; shift 2 ;;
     --rule) RULE=1; shift ;;
     -*) lore_fail 2 "unknown argument: $1" ;;
     *) [ -z "$TEXT" ] || lore_fail 2 "one decision text only"; TEXT="$1"; shift ;;
   esac
 done
-[ -n "$TEXT" ] || lore_fail 2 "usage: lore-decide.sh \"<title>: <body>\" [--supersedes \"<YYYY-MM-DD> <title>[ (<scope>)]\"]... [--in-part] [--rule]"
+[ -n "$TEXT" ] || lore_fail 2 "usage: lore-decide.sh \"<title>: <body>\" [--supersedes \"<YYYY-MM-DD> <title>[ (<scope>)]\"]... [--in-part [--restates]] [--rule]"
 [ "$PART" = 0 ] || [ -n "$SUPERS" ] || lore_fail 2 "--in-part needs --supersedes"
+# A partial entry must restate the whole rule (--restates) or point at an external current state.
+if [ "$PART" = 1 ] && [ "$RESTATES" = 0 ] && ! printf '%s' "$TEXT" | grep -Eq 'Current state:[[:space:]]*[`(<[]*[~/A-Za-z0-9._-]*/[^[:space:]]'; then
+  lore_fail 2 "--in-part needs --restates (the entry restates the whole current rule) or a body with \"Current state: <vault path>\""
+fi
 case "$TEXT$PROJECT" in *$'\n'*) lore_fail 2 "newlines are not allowed in arguments" ;; esac
 
 lore_resolve || exit 20
@@ -101,7 +109,7 @@ if [ -n "$SUPERS" ]; then
   done <<EOF_SUPERS
 $SUPERS
 EOF_SUPERS
-  if [ "$PART" = 1 ]; then SUPLINE="Supersedes in part: $SUPLINE"; else SUPLINE="Supersedes: $SUPLINE"; fi
+  if [ "$PART" = 1 ] && [ "$RESTATES" = 0 ]; then SUPLINE="Supersedes in part: $SUPLINE"; else SUPLINE="Supersedes: $SUPLINE"; fi
 fi
 
 if [ ! -f "$FILE" ]; then
@@ -121,29 +129,13 @@ bash "$LINT" fix "$FILE" >/dev/null || lore_fail 20 "decisions-lint fix failed"
 STAMP_RC=0
 STAMP_ERR="$(bash "$HOOK_DIR/lore" stamp --file "$FILE" --context in-session 2>&1 >/dev/null)" || STAMP_RC=$?
 
-# Cap: over 60 active entries, move fully superseded ones to the archive.
+# Archive: a full supersession moves the replaced entries at once; over 60 active entries
+# any leftover fully superseded entries move too.
 ARCHIVED=0
 ACTIVE_OVER="$(bash "$LINT" check "$FILE" | sed -n 's/^DECISIONS_OVER_CAP=//p')"
-if [ -n "$ACTIVE_OVER" ]; then
-  ARCH="$(dirname "$FILE")/decisions-archive.md"
-  KEEP="$FILE.keep.$$"; MOVE="$FILE.move.$$"
-  awk -v keep="$KEEP" -v move="$MOVE" '
-    function flush() {
-      if (n == 0) return
-      if (sup) { for (i = 1; i <= n; i++) print buf[i] > move; moved++ }
-      else for (i = 1; i <= n; i++) print buf[i] > keep
-      n = 0; sup = 0
-    }
-    /^## \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/ { flush(); inentry = 1 }
-    /^#+ / && !/^## \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/ { flush(); inentry = 0 }
-    { if (!inentry) print > keep; else { buf[++n] = $0; if ($0 ~ /^Superseded by: /) sup = 1 } }
-    END { flush(); print moved + 0 }' "$FILE" > "$FILE.cnt.$$"
-  ARCHIVED="$(cat "$FILE.cnt.$$")"; rm -f "$FILE.cnt.$$"
-  if [ "${ARCHIVED:-0}" -gt 0 ] && [ -f "$MOVE" ]; then
-    [ -f "$ARCH" ] || printf '# Decisions archive — %s\n' "$NAME" > "$ARCH"
-    { printf '\n'; cat "$MOVE"; } >> "$ARCH" && mv "$KEEP" "$FILE" || ARCHIVED=0
-  fi
-  rm -f "$KEEP" "$MOVE"
+case "$SUPLINE" in "Supersedes: "*) FULLSUP=1 ;; *) FULLSUP=0 ;; esac
+if [ "$FULLSUP" = 1 ] || [ -n "$ACTIVE_OVER" ]; then
+  ARCHIVED="$(lore_archive_superseded "$FILE" "$NAME")" || ARCHIVED=0
 fi
 
 _paths="projects/$NAME/decisions.md"
