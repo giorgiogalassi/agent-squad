@@ -96,6 +96,9 @@
 #      `lore-core` or `squad-progress.sh`. Allowed: claude/hooks/hooks.json (the hook
 #      registrations) and the worktree-orient eval, which runs the registered
 #      SessionStart hook. Escape: `lint:lore-call-ok` on the same line.
+#  26. legacy vault index name (#657): the upper-case spelling of the vault index file name
+#      appears only in the fallback helper, the migration, CHANGELOG.md, JOURNAL.md, this
+#      script and tests; everything else says index.md.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
