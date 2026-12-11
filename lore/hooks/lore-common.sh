@@ -51,14 +51,16 @@ lore_squad_has_skill() {
 # lore_guard <action> <payload>: once-per-firing guard for the hook entry points (#598).
 # Returns 0 when this copy may run the action, 1 when another copy already took it.
 # Two registered copies of one Lore hook (e.g. lore and an old agent-squad) receive the same
-# stdin; the first one to mkdir <guard-dir>/<key> wins, the other returns 1 and the caller
-# exits 0 with no stdout. key = <action>-<cksum of the full payload>-<transcript byte size at
+# stdin; the first one to create <guard-dir>/<key> wins, the other returns 1 and the caller
+# exits 0 with no stdout. The claim is a noclobber redirect (O_EXCL, done by bash itself, like
+# the vault lock of #719), not `mkdir`: the uutils mkdir that Ubuntu 26.04 ships returned 0 to
+# both of two racing copies on CI (#769). key = <action>-<cksum of the full payload>-<transcript byte size at
 # firing>; the action keeps lore-env.sh and lore-orient.sh (same SessionStart payload) apart,
 # and the size makes consecutive Stop turns (a growing transcript) distinct. session_id is not
 # a key part of its own (it is only inside the payload checksum), but its presence is checked: a
 # payload with neither transcript_path nor session_id cannot tell one firing from the next, so it
-# bypasses the guard. An empty payload and LORE_GUARD_OFF=1 never guard either. Dirs older than
-# 24 hours are removed here, on every call. Not used by the `lore checkpoint --note` CLI. Never
+# bypasses the guard. An empty payload and LORE_GUARD_OFF=1 never guard either. Entries older
+# than 24 hours (marker files, and dirs left by the mkdir guard) are removed here, on every call. Not used by the `lore checkpoint --note` CLI. Never
 # fails the hook: any error to create the guard root lets the action run.
 lore_guard() {
   local action="$1" payload="${2:-}" root tp size sum key
@@ -67,7 +69,7 @@ lore_guard() {
   command -v cksum >/dev/null 2>&1 || return 0
   root="${LORE_GUARD_DIR:-${TMPDIR:-/tmp}/lore-guard}"   # LORE_GUARD_DIR: test override
   mkdir -p "$root" 2>/dev/null || return 0
-  find "$root" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  find "$root" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null
   if command -v jq >/dev/null 2>&1; then
     tp="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null)"
   else
@@ -82,7 +84,7 @@ lore_guard() {
   [ -n "$tp" ] && [ -f "$tp" ] && size="$(wc -c < "$tp" 2>/dev/null | tr -d ' ')"
   sum="$(printf '%s' "$payload" | cksum | tr -s ' ' '-')"
   key="$action-$sum-${size:-0}"
-  mkdir "$root/$key" 2>/dev/null
+  ( set -C; : > "$root/$key" ) 2>/dev/null
 }
 
 # lore_fail <code> <reason>: one stderr line, then exit <code>.

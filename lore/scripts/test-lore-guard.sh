@@ -114,6 +114,16 @@ touch -t 202001010000 "$LORE_GUARD_DIR/old-1-1-0"
 printf '%s' '{"cwd":"/x","n":1}' | bash -c ". '$H/lore-common.sh'; lore_guard t \"\$(cat)\""
 [ ! -d "$LORE_GUARD_DIR/old-1-1-0" ] && ok "guard dir older than 24h removed" || bad "old guard dir kept"
 [ -d "$LORE_GUARD_DIR/fresh-1-1-0" ] && ok "fresh guard dir kept" || bad "fresh guard dir removed"
+# a legacy guard dir (pre-#769 mkdir guard) older than 24h goes too; marker files likewise
+mkdir -p "$LORE_GUARD_DIR/legacy-1-1-0"; : > "$LORE_GUARD_DIR/oldf-1-1-0"
+touch -t 202001010000 "$LORE_GUARD_DIR/legacy-1-1-0" "$LORE_GUARD_DIR/oldf-1-1-0"
+printf '%s' '{"cwd":"/x","n":2}' | bash -c ". '$H/lore-common.sh'; lore_guard t \"\$(cat)\""
+[ ! -e "$LORE_GUARD_DIR/legacy-1-1-0" ] && [ ! -e "$LORE_GUARD_DIR/oldf-1-1-0" ] && ok "stale legacy dir and marker file removed" || bad "stale legacy dir or marker file kept"
+# the claim does not trust mkdir (#769): a mkdir that always succeeds, as uutils mkdir did for two
+# racing copies on Ubuntu 26.04, must not let a replay through
+mkdir -p "$TMP/okmkdir"; printf '#!/bin/sh\nexit 0\n' > "$TMP/okmkdir/mkdir"; chmod +x "$TMP/okmkdir/mkdir"
+r="$(PATH="$TMP/okmkdir:$PATH" bash -c ". '$H/lore-common.sh'; P='{\"cwd\":\"/x\",\"session_id\":\"m769\"}'; lore_guard t \"\$P\"; a=\$?; lore_guard t \"\$P\"; echo \"\$a \$?\"")"
+check "claim independent of mkdir: winner 0, replay 1" "0 1" "$r"
 # empty payload never guards
 . "$H/lore-common.sh"
 lore_guard t "" && lore_guard t "" && ok "empty payload not guarded" || bad "empty payload guarded"
