@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.2.1 — 2026-12-11
+
+### Fixed
+
+- [#805] migrate okf: quote description so lore check accepts it (#808; closes #805)
+
 ## 1.2.0 — 2026-12-11
 
 ### Added
