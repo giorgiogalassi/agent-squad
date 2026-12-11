@@ -415,6 +415,63 @@ VN="$TMPROOT/vfo"; mkfixvault "$VN"
 STUB_COMMIT=other bash "$VC" check --fix --vault "$VN" --project clean >/dev/null 2>&1; rc=$?
 check "fix: other exit 10 still fails with 10" 10 "$rc"
 
+# FIXED_* only after the commit succeeded (#806): a refused commit prints none of them.
+VN="$TMPROOT/vfp"; mkfixvault "$VN"
+out="$(STUB_COMMIT=other bash "$VC" check --fix --vault "$VN" --project clean 2>"$TMPROOT/vfp.err")"; rc=$?
+check "fix: refused commit exits non-zero" 10 "$rc"
+lacks "fix: refused commit prints no FIXED_ line" "FIXED_" "$out"
+# The stdout buffer must not swallow the error: the reason is on stderr, stdout stays empty.
+has "fix: refused commit reason is on stderr" "vault commit not made" "$(cat "$TMPROOT/vfp.err")"
+check "fix: refused commit leaves stdout empty" "" "$out"
+
+# --fix in a PR-mode vault with open session worktrees (#806), real `lore commit`: each fix is
+# written and committed in the worktree of its own scope; unrelated untracked files stay put.
+RV="$REPO_ROOT/lore/hooks"
+FXT="$TMPROOT/pr806"; mkdir -p "$FXT/home" "$FXT/bin"
+git init -q --bare "$FXT/origin.git"
+PV="$FXT/vault"
+case "$PV" in "$TMPROOT"/*) ok "806 fixture vault is under the temp dir" ;; *) bad "806 fixture vault outside temp dir"; echo "$PASS passed, $FAIL failed"; exit 1 ;; esac
+mkdir -p "$PV"; git -C "$PV" init -q -b main; git -C "$PV" config user.name t; git -C "$PV" config user.email t@t
+printf '{"vault_main":"pr","projects":{}}\n' > "$PV/lore-config.json"
+for _p in alpha beta; do
+  mkdir -p "$PV/projects/$_p/.squad"
+  printf '# Status\nLast updated: 2026-10-25 09:00 by claude-code\n\n## Last checkpoint\n[2026-10-25 09:00] ok\n' > "$PV/projects/$_p/status.md"
+  printf -- '---\ntitle: d\ntype: Decision Log\n---\n\n## [2026-10-20] First\nbody\n' > "$PV/projects/$_p/decisions.md"
+  printf '[2026-10-24 10:00] [ralph] start — batch: [#1]\n' > "$PV/projects/$_p/.squad/session.log"
+done
+printf '# Index\n\n## Projects\n\n| Project | Status | Last updated |\n|---------|--------|--------------|\n| [alpha](/projects/alpha/status.md) | active | 2026-10-01 |\n| [beta](/projects/beta/status.md) | active | 2026-10-25 |\n' > "$PV/index.md"
+git -C "$PV" add -A; git -C "$PV" commit -qm init; git -C "$PV" remote add origin "$FXT/origin.git"; git -C "$PV" push -q origin main
+printf '#!/bin/sh\nexit 1\n' > "$FXT/bin/gh"; chmod +x "$FXT/bin/gh"
+# open session worktrees of both projects, as a real session leaves them
+for _p in alpha beta; do
+  echo n > "$PV/projects/$_p/note.md"
+  HOME="$FXT/home" PATH="$FXT/bin:$PATH" bash "$RV/lore" commit --vault "$PV" --project "$_p" --paths "projects/$_p/note.md" >/dev/null 2>&1
+done
+mkdir -p "$PV/projects/beta/.untracked"; echo keep > "$PV/projects/beta/.untracked/n"
+PRE_MAIN="$(git -C "$PV" rev-parse main)"
+out="$(HOME="$FXT/home" PATH="$FXT/bin:$PATH" bash "$RV/vault-check.sh" check --fix --all --vault "$PV" 2>"$FXT/err")"; rc=$?
+check "806: --fix --all exits 0" 0 "$rc"
+has "806: index date reported" "FIXED_INDEX_ROW_DATE=alpha" "$out"
+has "806: session close reported (alpha)" "FIXED_SESSION_CLOSED=1 alpha" "$out"
+has "806: session close reported (beta)" "FIXED_SESSION_CLOSED=1 beta" "$out"
+WA="$(ls -d "$PV"/.claude/worktrees/lore-alpha-*)"; WB="$(ls -d "$PV"/.claude/worktrees/lore-beta-*)"; WV="$(ls -d "$PV"/.claude/worktrees/lore-_vault-*)"
+check "806: alpha worktree clean (fix committed)" "" "$(git -C "$WA" status --porcelain)"
+check "806: beta worktree clean (fix committed)" "" "$(git -C "$WB" status --porcelain)"
+check "806: vault-level worktree clean (fix committed)" "" "$(git -C "$WV" status --porcelain)"
+check "806: alpha commit holds only alpha's session.log" "projects/alpha/.squad/session.log" "$(git -C "$WA" show --name-only --format= HEAD)"
+check "806: beta commit holds only beta's session.log" "projects/beta/.squad/session.log" "$(git -C "$WB" show --name-only --format= HEAD)"
+check "806: index.md committed on the vault-level branch" "index.md" "$(git -C "$WV" show --name-only --format= HEAD)"
+check "806: no other worktree holds index.md changes" "" "$(git -C "$WA" diff --name-only HEAD~1 HEAD -- index.md; git -C "$WB" diff --name-only HEAD~1 HEAD -- index.md)"
+check "806: the main checkout's branch is untouched" "$PRE_MAIN" "$(git -C "$PV" rev-parse main)"
+check "806: unrelated untracked dir stays in the checkout" "keep" "$(cat "$PV/projects/beta/.untracked/n" 2>/dev/null)"
+check "806: unrelated untracked dir not moved into a worktree" "" "$(ls "$WA/projects/beta/.untracked" "$WB/projects/beta/.untracked" "$WV/projects/beta/.untracked" 2>/dev/null)"
+out2="$(HOME="$FXT/home" PATH="$FXT/bin:$PATH" bash "$RV/vault-check.sh" check --fix --all --vault "$PV" 2>/dev/null)"
+lacks "806: second --fix has nothing to fix" "FIXED_" "$out2"
+
+# duplicate-key in frontmatter: --fix does not repair it, so the render says so (#806).
+txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key generated" | bash "$VC" render)"
+has "806: duplicate-key render says --fix does not repair it" "does not repair it" "$txt"
+has "806: hint names what --fix covers" "not frontmatter" "$txt"
 # ---- `lore check` CLI forwards to vault-check.sh's check subcommand (#804); fixture vault only
 LORE_CLI="$TMPROOT/lore/hooks/lore"
 out="$(SECOND_BRAIN_PATH="$V2" bash "$LORE_CLI" check --all --vault "$V2" 2>&1)"
