@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.1.0 — 2026-12-11
+
+### Added
+
+- [#717] Lore decisions: restate on partial supersession, archive on supersession, lint markers (#786; closes #717)
+
 ## 1.0.1 — 2026-12-11
 
 ### Fixed
