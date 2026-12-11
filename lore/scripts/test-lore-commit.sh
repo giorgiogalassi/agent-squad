@@ -116,6 +116,27 @@ check "break race: live holder's lock intact" "PID=$HOLDER2" "$(sed -n 1p "$V/.g
 check "break race: not committed" "init" "$(git -C "$V" log -1 --format=%s)"
 kill "$HOLDER2" 2>/dev/null
 
+# restore gap: a lock created right before the restore act survives. The gate sits
+# between any check and the act (ln, or mv for a legacy dir), so a check-then-move
+# restore would overwrite the new lock here and fail this test (verified by swapping ln for mv).
+V="$TMP/v7b"; mkvault "$V"
+echo x > "$V/projects/p/a.md"
+sleep 30 & HOLDER4=$!
+printf 'PID=999999\nAT=%s\n' "$(date +%s)" > "$V/.git/lore.lock"
+G="$TMP/v7b.gate"
+LORE_TEST_BREAK_DELAY=2 LORE_TEST_RESTORE_GATE="$G" LORE_LOCK_WAIT=1 bash "$LORE" commit --vault "$V" --project p --message "[lore] gap" --paths projects/p/a.md >/dev/null 2>"$TMP/err" &
+WP=$!
+sleep 1
+rm -f "$V/.git/lore.lock"; printf 'PID=999998\nAT=%s\n' "$(date +%s)" > "$V/.git/lore.lock"
+n=0; while [ "$n" -lt 150 ] && [ ! -e "$G.reached" ]; do sleep 0.1; n=$((n+1)); done
+rm -f "$V/.git/lore.lock"
+printf 'PID=%s\nAT=%s\n' "$HOLDER4" "$(date +%s)" > "$V/.git/lore.lock"
+: > "$G.go"
+wait $WP; rc=$?
+check "restore gap: waiter times out (exit 20)" 20 "$rc"
+check "restore gap: lock created in the gap intact" "PID=$HOLDER4" "$(sed -n 1p "$V/.git/lore.lock" 2>/dev/null)"
+kill "$HOLDER4" 2>/dev/null
+
 # one lock for every checkout of the vault (linked worktree)
 V="$TMP/v8"; mkvault "$V"
 # the worktree sits on the default branch (a direct-mode vault refuses other branches, #422)
