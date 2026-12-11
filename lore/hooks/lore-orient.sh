@@ -235,7 +235,7 @@ if [ ! -d "$VAULT" ]; then
   exit 0
 fi
 # PR-mode vault: bring the checkout level with origin (ff-only, clean default branch
-# only) so its INDEX.md, mapping and Obsidian view match what merged (#460).
+# only) so its index.md, mapping and Obsidian view match what merged (#460).
 [ -n "$SQUAD_COMMON_OK" ] && ( lore_vault_ff "$VAULT" </dev/null ) >/dev/null || true
 # No project (no root, or an unmapped one) but a vault: skip the per-project work,
 # still flush pending vault branches and print the vault-level signals, if any.

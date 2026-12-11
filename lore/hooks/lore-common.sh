@@ -1339,6 +1339,27 @@ EOT
   return 1
 }
 
+LORE_LEGACY_INDEX="INDEX.md"
+
+# lore_index_path <vault-or-root>: the vault index file to use. index.md when listed, else a legacy
+# INDEX.md when listed, else index.md (to create). Exact-name match: macOS volumes are case-insensitive.
+lore_index_path() {
+  local names; names="$(ls -1A "$1" 2>/dev/null)"
+  case $'\n'"$names"$'\n' in
+    *$'\nindex.md\n'*) printf '%s/index.md\n' "$1" ;;
+    *$'\n'"$LORE_LEGACY_INDEX"$'\n'*) printf '%s/%s\n' "$1" "$LORE_LEGACY_INDEX" ;;
+    *) printf '%s/index.md\n' "$1" ;;
+  esac
+}
+
+# lore_index_duplicate <vault-or-root>: succeeds when both index.md and a legacy INDEX.md are listed.
+lore_index_duplicate() {
+  local names; names="$(ls -1A "$1" 2>/dev/null)"
+  case $'\n'"$names"$'\n' in *$'\nindex.md\n'*) ;; *) return 1 ;; esac
+  case $'\n'"$names"$'\n' in *$'\n'"$LORE_LEGACY_INDEX"$'\n'*) return 0 ;; esac
+  return 1
+}
+
 # lore_now_rfc3339: the current instant, RFC 3339 with the local offset (2026-12-07T10:05:00+01:00).
 lore_now_rfc3339() {
   local d

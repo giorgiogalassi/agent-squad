@@ -26,7 +26,7 @@ directory, accessed with Read/Write/Bash; no MCP.
 `~/.claude/memory/`) is a Claude-local cache, never the system of
 record. The vault is the record — anything that must survive a tool
 switch is written there even if auto-memory captured it too. Lore owns:
-`<vault>/INDEX.md` (orientation entry point, rewritten every start),
+`<vault>/index.md` (orientation entry point, rewritten every start),
 `projects/<n>/status.md` (resumption handoff), `projects/<n>/decisions.md`
 (decision log), `preferences/development.md` (global preferences).
 
@@ -104,7 +104,7 @@ Exit codes and `TRACKED_FILES` handling: see `lore start` step 2.
 `<vault>/projects/<project-name>/<state_dir>/` (`$LORE_STATE_DIR`, or `STATE_DIR` from path-resolve.sh) — never a directory inside the
 project workspace.
 
-**Loading discipline.** Never load the full vault: INDEX.md + active
+**Loading discipline.** Never load the full vault: index.md + active
 project status.md by default; decisions.md only on explicit request;
 preferences/development.md only during a global `lore prefer`. Superseded entries
 and `decisions-archive.md` are never injected by default; load them only
@@ -158,7 +158,7 @@ when explicitly requested or named by a context ref.
    to this root; A stale old root (gone from disk) is replaced and reported as
    `REPLACED=<old root>`; `NEED=owner` means the old root still exists, so
    ask for a new name or have the user unmap it. Ambiguous/failed
-   resolution: read INDEX.md active project and ask
+   resolution: read index.md active project and ask
    `Use last active project <name>? [Y/n]`.
 4. Open the session log: append
    `[YYYY-MM-DD HH:MM] [lore] start — session opened (<branch>)` to
@@ -175,7 +175,7 @@ when explicitly requested or named by a context ref.
    move it to `<STATE_DIR>/` and remove the
    original. n → proceed; note the local `.squad/` is ignored and name
    the vault path.
-6. Update INDEX.md's active project (full overwrite, always), except a
+6. Update index.md's active project (full overwrite, always), except a
    local-only project (`git -C <vault> check-ignore -q
    projects/<n>/status.md` succeeds): no INDEX row, not set active.
    For a `context: repo` project, also run
@@ -509,7 +509,7 @@ not installed.
 - Never write `<private>...</private>` content to the vault — strip it
   before proposing any write.
 - status.md always overwritten; development.md capped at 100 lines
-  (curate at the limit); INDEX.md always overwritten by start — an
+  (curate at the limit); index.md always overwritten by start — an
   output, never an input.
 - Write in English regardless of conversation language.
 

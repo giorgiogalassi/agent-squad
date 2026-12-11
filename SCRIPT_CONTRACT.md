@@ -209,6 +209,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   Stdout is empty. Exit 0 written and committed, 2 empty or missing `<match>`/`<line>`, 10 refused with
   one stderr line and nothing written (zero or several matches, with the count; no vault, mapping or
   `status.md`; vault checkout off its default branch), 20 written but the stamp or commit failed.
+- `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.

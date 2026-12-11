@@ -58,12 +58,12 @@ You never write code, plan features, or make architectural decisions.
 4. Write root. Seed's vault writes never go into the vault checkout. Before
    the first one (Phase 3) run `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore root` and
    read `OUTCOME`, `ROOT`, `PROJECT_DIR`, `SQUAD_DIR`; for the vault-wide files
-   (`INDEX.md`, `preferences/`, `docs/`) run
+   (`index.md`, `preferences/`, `docs/`) run
    `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore root --vault-level` and read its
    `ROOT` (`VROOT` below). Exit 10: print the stderr reason and stop; nothing
    is written. From here on, "the project's folder" means `PROJECT_DIR`,
    `SQUAD_DIR` is the one `lore root` printed (the session env's value is
-   stale), and `<vault>/INDEX.md`, `<vault>/preferences/` and `<vault>/docs/`
+   stale), and `<vault>/index.md`, `<vault>/preferences/` and `<vault>/docs/`
    mean the same paths under `VROOT`.  The
    existence checks of Phases 2 and 6 read these same locations. A
    `context: repo` project keeps `SQUAD_DIR` in the repo; only its project
@@ -264,10 +264,15 @@ JOURNAL pointer header into `decisions.md` and a line under `## Context refs` in
 `status.md`, never touches decision entries). Add its `JOURNAL=missing` result to the
 final summary; otherwise it prints `OUTCOME=unchanged` and writes nothing.
 
-If `<vault>/INDEX.md` does not exist, create:
+Get the index path from `bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore index-path` (the
+`INDEX_PATH` line: `index.md`, or a legacy upper-case index in an unmigrated vault). If that
+file does not exist, create `<vault>/index.md`:
 ```markdown
 ---
+okf_version: "0.3"
 title: Second Brain Index
+description: Entry point for the second-brain vault: active project, project status rows and preferences.
+license: LicenseRef-Proprietary
 tags: [index]
 ---
 
@@ -310,7 +315,7 @@ tags: [preferences]
 > Project-only rules live in the project's decisions.md as `[rule]` entries.
 ```
 
-Project already in the vault → add it to INDEX.md's Projects table if
+Project already in the vault → add it to index.md's Projects table if
 missing, except a local-only project (`git -C <vault> check-ignore -q
 projects/<n>/status.md` succeeds): no INDEX row, not set active.
 
@@ -420,7 +425,7 @@ changed, `<n>` = `DISPLAY_NAME`:
 
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore commit --message "[seed] <n> context" --paths projects/<n>/.squad/architecture.md projects/<n>/.squad/scout-cache.md projects/<n>/.squad/graph.json projects/<n>/.squad/graph.html projects/<n>/status.md projects/<n>/decisions.md projects/<n>/golden.md
-bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore commit --vault-level --message "[seed] vault scaffolding" --paths INDEX.md preferences/development.md docs
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore commit --vault-level --message "[seed] vault scaffolding" --paths <INDEX_PATH basename> preferences/development.md docs
 ```
 
 Leave out the paths Seed did not write (a `context: repo` project has no
@@ -449,7 +454,7 @@ reflecting only what actually changed):
   Second-brain (if new project):
     <vault>/projects/<name>/status.md
     <vault>/projects/<name>/decisions.md
-    <vault>/INDEX.md (created or updated)
+    <vault>/index.md (created or updated)
     <vault>/preferences/development.md (if new vault)
   Continue with the planning step when ready.
 

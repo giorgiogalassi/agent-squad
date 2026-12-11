@@ -93,6 +93,54 @@ case "$OUT" in *"PLAN=projects/p/decisions.md|skip malformed-frontmatter"*) ok "
 case "$(cat "$TMPROOT/err")" in *projects/p/decisions.md*) ok "malformed: stderr names file" ;; *) bad "malformed: stderr" ;; esac
 check "malformed: other file migrated" 1 "$(grep -c '^type: Project Status$' "$V2/projects/p/status.md")"
 
+# 5b. vault index (#657): rename + bundle keys; duplicates; conflict leaves the vault untouched.
+IDX_LEG="INDEX"".md"
+mkix() { printf -- '# Index\n\n## Projects\n\n| Project | Status | Last updated |\n|---|---|---|\n| [p](/projects/p/status.md) | active | 2026-11-01 |\n' > "$1/$2"; }
+V3="$TMPROOT/vault3"; git init -q -b main "$V3"; mkix "$V3" "$IDX_LEG"; git -C "$V3" add -A && git -C "$V3" commit -qm init
+OUT="$(bash "$LORE" migrate okf --vault "$V3" 2>/dev/null)"
+case "$OUT" in *"PLAN=$IDX_LEG|rename index.md"*"PLAN=index.md|add-key okf_version"*) ok "index: rename and add-key PLAN" ;; *) bad "index PLAN ($OUT)" ;; esac
+OUT="$(bash "$LORE" migrate okf --apply --vault "$V3" 2>/dev/null)"; RC=$?
+check "index: apply exit 0" 0 "$RC"
+check "index: legacy file gone" 0 "$(ls "$V3" | grep -cx "$IDX_LEG")"
+check "index: index.md listed" 1 "$(ls "$V3" | grep -cx 'index.md')"
+check "index: okf_version" 1 "$(grep -c '^okf_version: "0.3"$' "$V3/index.md")"
+check "index: license" 1 "$(grep -c '^license: LicenseRef-Proprietary$' "$V3/index.md")"
+check "index: description" 1 "$(grep -c '^description: ' "$V3/index.md")"
+check "index: body kept" 1 "$(grep -c '^| \[p\]' "$V3/index.md")"
+check "index: committed clean" "" "$(git -C "$V3" status --porcelain)"
+OUT="$(bash "$LORE" migrate okf --apply --vault "$V3" 2>/dev/null)"
+case "$OUT" in *"PLAN=index.md"*) bad "index: second run still plans ($OUT)" ;; *) ok "index: second run is a no-op" ;; esac
+
+# Both names side by side need a case-sensitive filesystem (not a default macOS volume).
+mkdir -p "$TMPROOT/cs"; : > "$TMPROOT/cs/a"; : > "$TMPROOT/cs/A"
+if [ "$(ls "$TMPROOT/cs" | wc -l | tr -d ' ')" = 2 ]; then
+# Both files, legacy rows a subset: remove duplicate.
+V4="$TMPROOT/vault4"; git init -q -b main "$V4"; mkix "$V4" "$IDX_LEG"; mkix "$V4" index.md
+git -C "$V4" add -A && git -C "$V4" commit -qm init
+CK="$(bash "$LORE" check check --all --vault-wide --vault "$V4" 2>&1)"
+has_line() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1 ($3)" ;; esac; }
+has_line "index: check reports INDEX_DUPLICATE" "INDEX_DUPLICATE=$IDX_LEG" "$CK"
+OUT="$(bash "$LORE" migrate okf --vault "$V4" 2>/dev/null)"
+has_line "index: remove duplicate PLAN" "PLAN=$IDX_LEG|remove duplicate" "$OUT"
+bash "$LORE" migrate okf --apply --vault "$V4" >/dev/null 2>&1; check "index: duplicate apply exit 0" 0 "$?"
+check "index: duplicate removed" 0 "$(ls "$V4" | grep -cx "$IDX_LEG")"
+check "index: duplicate, index.md kept with keys" 1 "$(grep -c '^okf_version: "0.3"$' "$V4/index.md")"
+
+# Both files, legacy holds a row index.md lacks: exit 20, nothing changed.
+V5="$TMPROOT/vault5"; git init -q -b main "$V5"; mkix "$V5" "$IDX_LEG"; mkix "$V5" index.md
+printf '| [z](/projects/z/status.md) | active | 2026-11-02 |\n' >> "$V5/$IDX_LEG"
+git -C "$V5" add -A && git -C "$V5" commit -qm init
+S5="$(cd "$V5" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | xargs cat | cksum; git -C "$V5" rev-parse HEAD)"
+OUT="$(bash "$LORE" migrate okf --vault "$V5" 2>/dev/null)"
+has_line "index: conflict PLAN" "PLAN=$IDX_LEG|conflict not-subset" "$OUT"
+bash "$LORE" migrate okf --apply --vault "$V5" >/dev/null 2>"$TMPROOT/err"; RC=$?
+check "index: conflict apply exits 20" 20 "$RC"
+case "$(cat "$TMPROOT/err")" in *"$IDX_LEG"*index.md*) ok "index: stderr names both files" ;; *) bad "index: stderr ($(cat "$TMPROOT/err"))" ;; esac
+check "index: conflict leaves the vault untouched" "$S5" "$(cd "$V5" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | xargs cat | cksum; git -C "$V5" rev-parse HEAD)"
+else
+  ok "index: duplicate cases skipped (case-insensitive filesystem)"
+fi
+
 # 6. usage and no-vault exits.
 bash "$LORE" migrate nope >/dev/null 2>&1; check "unknown target exit 2" 2 "$?"
 bash "$LORE" migrate okf --vault "$TMPROOT/none" >/dev/null 2>&1; check "no vault exit 10" 10 "$?"
