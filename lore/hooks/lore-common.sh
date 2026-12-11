@@ -62,6 +62,7 @@ lore_squad_has_skill() {
 # fails the hook: any error to create the guard root lets the action run.
 lore_guard() {
   local action="$1" payload="${2:-}" root tp size sum key
+  [ -n "${LORE_GUARD_TRACE:-}" ] && printf '%s pid=%s enter action=%s off=[%s] len=%s\n' "$(date +%s.%N)" "$$" "$action" "${LORE_GUARD_OFF:-}" "${#payload}" >> "$LORE_GUARD_TRACE"
   [ -z "${LORE_GUARD_OFF:-}" ] || return 0
   [ -n "$payload" ] || return 0
   command -v cksum >/dev/null 2>&1 || return 0
@@ -82,7 +83,12 @@ lore_guard() {
   [ -n "$tp" ] && [ -f "$tp" ] && size="$(wc -c < "$tp" 2>/dev/null | tr -d ' ')"
   sum="$(printf '%s' "$payload" | cksum | tr -s ' ' '-')"
   key="$action-$sum-${size:-0}"
-  mkdir "$root/$key" 2>/dev/null
+  local rc
+  mkdir "$root/$key" 2>/dev/null; rc=$?
+  # DEBUG (CI trace, not for merge)
+  [ -n "${LORE_GUARD_TRACE:-}" ] && printf '%s pid=%s ppid=%s key=%s rc=%s len=%s tp=[%s] root=%s ls=[%s]\n' \
+    "$(date +%s.%N)" "$$" "$PPID" "$key" "$rc" "${#payload}" "$tp" "$root" "$(ls "$root" | tr '\n' ' ')" >> "$LORE_GUARD_TRACE"
+  return $rc
 }
 
 # lore_fail <code> <reason>: one stderr line, then exit <code>.

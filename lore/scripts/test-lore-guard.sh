@@ -95,12 +95,24 @@ done
 check "nudge: three consecutive turns run three times" 3 "$(wc -l < "$CALLS" | tr -d ' ')"
 
 # --- SessionEnd checkpoint: two copies, one runs ---
+export LORE_GUARD_TRACE="$TMP/guard-trace"; : > "$LORE_GUARD_TRACE"
 E="$(jq -n --arg c "$P" '{session_id:"s9",cwd:$c,hook_event_name:"SessionEnd",reason:"other"}')"
 printf '%s' "$E" | bash "$H/lore-checkpoint.sh" > "$O1" 2>/dev/null &
 printf '%s' "$E" | bash "$H/lore-checkpoint.sh" > "$O2" 2>/dev/null &
 wait
 n=0; [ -s "$O1" ] && n=$((n+1)); [ -s "$O2" ] && n=$((n+1))
 check "checkpoint: at most one concurrent copy prints" 1 "$([ "$n" -le 1 ] && echo 1 || echo "$n")"
+if [ "$n" -gt 1 ]; then echo "--- O1:"; cat "$O1"; echo "--- O2:"; cat "$O2"; echo "--- trace:"; cat "$LORE_GUARD_TRACE"; fi
+# DEBUG stress: 30 more concurrent pairs, distinct session ids
+for k in $(seq 1 30); do
+  : > "$LORE_GUARD_TRACE"
+  Ek="$(jq -n --arg c "$P" --arg s "s9-$k" '{session_id:$s,cwd:$c,hook_event_name:"SessionEnd",reason:"other"}')"
+  printf '%s' "$Ek" | bash "$H/lore-checkpoint.sh" > "$O1" 2>"$O1.err" &
+  printf '%s' "$Ek" | bash "$H/lore-checkpoint.sh" > "$O2" 2>"$O2.err" &
+  wait
+  n=0; [ -s "$O1" ] && n=$((n+1)); [ -s "$O2" ] && n=$((n+1))
+  if [ "$n" -gt 1 ]; then echo "STRESS $k: both printed"; echo "--- O1:"; cat "$O1" "$O1.err"; echo "--- O2:"; cat "$O2" "$O2.err"; echo "--- trace:"; cat "$LORE_GUARD_TRACE"; fi
+done
 r="$(printf '%s' "$E" | bash "$H/lore-checkpoint.sh" 2>/dev/null)"; rc=$?
 check "checkpoint: replay silent" "" "$r"; check "checkpoint: loser exits 0" 0 "$rc"
 # the CLI verb is not guarded: --note twice is not stopped
