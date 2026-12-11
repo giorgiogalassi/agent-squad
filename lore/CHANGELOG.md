@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.2.0 — 2026-12-11
+
+### Added
+
+- [#657] Rename the vault index to index.md with bundle metadata (#793; closes #657)
+
 ## 1.1.2 — 2026-12-11
 
 ### Fixed
