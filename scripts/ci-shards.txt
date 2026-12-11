@@ -67,6 +67,7 @@
 4 lore/scripts/test-lore-client.sh
 4 lore/scripts/test-lore-generated-readers.sh
 4 lore/scripts/test-lore-journal-pointer.sh
+4 lore/scripts/test-lore-migrate-decision-links.sh
 4 lore/scripts/test-lore-migrate-links.sh
 4 lore/scripts/test-lore-redact.sh
 4 lore/scripts/test-lore-session.sh

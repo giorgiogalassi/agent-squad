@@ -14,6 +14,7 @@
 #   lore stamp --file <path> --context in-session|headless [--actor <scheme:id>]   OKF frontmatter (#651)
 #   lore migrate okf [--apply] [--vault <dir>]   one-time OKF migration of existing vault files (#656)
 #   lore migrate links [--apply] [--vault <dir>] wikilinks to CommonMark root-relative links (#683)
+#   lore migrate decision-links [--apply] [--vault <dir>]  entry IDs and linked supersession markers (#718)
 #   lore progress append|log|where ...           lore-progress.sh
 #   lore checkpoint --note <line>                lore-checkpoint.sh --note
 #   lore checkpoint --result <match> <line>      lore-checkpoint.sh --result (#700)
@@ -88,6 +89,8 @@ CORE_HOOKS="$HOOK_DIR"
 . "$HOOK_DIR/lore-links.sh"
 # shellcheck source=lore-migrate-links.sh
 . "$HOOK_DIR/lore-migrate-links.sh"
+# shellcheck source=lore-migrate-decision-links.sh
+. "$HOOK_DIR/lore-migrate-decision-links.sh"
 
 # --- event / fold (#423) -----------------------------------------------------
 # Event file `<state>/inbox/<id>.ev`, KEY=value lines: V=1, ID, SOURCE,
@@ -868,7 +871,7 @@ cmd_stamp() {
 
 # migrate okf [--apply] [--vault <dir>] (#656): one-time, dry-run-first move of the existing Lore-owned
 # files (the four lore_okf_type path patterns, every project) to the OKF frontmatter. Never run by a hook.
-LORE_MIGRATE_USAGE="usage: lore migrate okf [--apply] [--vault <dir>] | lore migrate links [--apply] [--vault <dir>]"
+LORE_MIGRATE_USAGE="usage: lore migrate okf [--apply] [--vault <dir>] | lore migrate links [--apply] [--vault <dir>] | lore migrate decision-links [--apply] [--vault <dir>]"
 
 # migrate_epoch_rfc3339 <epoch>: RFC 3339 with the local offset (BSD date -r first, then GNU).
 migrate_epoch_rfc3339() {
@@ -892,6 +895,7 @@ cmd_migrate() {
   case "${1:-}" in
     okf) ;;
     links) shift; cmd_migrate_links "$@"; return ;;
+    decision-links) shift; cmd_migrate_decision_links "$@"; return ;;
     *) lore_fail 2 "$LORE_MIGRATE_USAGE" ;;
   esac
   shift

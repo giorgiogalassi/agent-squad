@@ -8,9 +8,10 @@
 #
 # Appends `## [YYYY-MM-DD] [rule] <title>` (the [rule] tag only with --rule) to
 # <vault>/projects/<name>/decisions.md. With --supersedes the new entry gets
-# `Supersedes: [date] <title>` and the named entry the inverse marker (through
-# decisions-lint.sh fix). --supersedes is repeatable (targets are joined with
-# ` and `); a trailing ` (<scope>)` on a value is kept on the new entry's line
+# `Supersedes: [[date] <title>](/projects/<p>/decisions.md#<id>)` and the named entry
+# the inverse marker (through decisions-lint.sh fix); every entry gets a stable
+# `<a id="d-YYYY-MM-DD-<slug>"></a>` anchor under its heading (decisions-lint.sh links).
+# --supersedes is repeatable (one marker line per target); a trailing ` (<scope>)` on a value is kept on the new entry's line
 # and ignored for matching; --in-part writes `Supersedes in part:` (inverse
 # `Superseded in part by:`, the target stays active) instead of `Supersedes:`,
 # and only when the body names an external `Current state: <vault path>`; else
@@ -88,8 +89,9 @@ strip_scope() {
   printf '%s' "$t"
 }
 
-SUPLINE=""
+SUPLINE=""; NL=$'\n'
 if [ -n "$SUPERS" ]; then
+  if [ "$PART" = 1 ] && [ "$RESTATES" = 0 ]; then SUPPRE="Supersedes in part: "; else SUPPRE="Supersedes: "; fi
   [ -f "$FILE" ] || lore_fail 10 "no decisions.md to supersede in"
   SUPHEADS="$(heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /')"
   while IFS= read -r SUPER; do
@@ -105,11 +107,10 @@ if [ -n "$SUPERS" ]; then
       N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $(strip_scope "$ST")")"
     fi
     [ "$N" = 1 ] || lore_fail 10 "--supersedes matches $N entries for \"$SUPER\" (need exactly one)"
-    SUPLINE="${SUPLINE:+$SUPLINE and }[$SD] $ST"
+    SUPLINE="${SUPLINE:+$SUPLINE$NL}$SUPPRE[$SD] $ST"
   done <<EOF_SUPERS
 $SUPERS
 EOF_SUPERS
-  if [ "$PART" = 1 ] && [ "$RESTATES" = 0 ]; then SUPLINE="Supersedes in part: $SUPLINE"; else SUPLINE="Supersedes: $SUPLINE"; fi
 fi
 
 if [ ! -f "$FILE" ]; then
@@ -122,6 +123,7 @@ fi
   [ -n "$BODY" ] && printf '%s\n' "$BODY"
 } >> "$FILE" || lore_fail 20 "cannot write $FILE"
 
+bash "$LINT" links "$FILE" --apply >/dev/null || lore_fail 20 "decisions-lint links failed"
 bash "$LINT" fix "$FILE" >/dev/null || lore_fail 20 "decisions-lint fix failed"
 
 # OKF provenance (#652): stamp after lint fix, before the commit. A failed stamp keeps the
