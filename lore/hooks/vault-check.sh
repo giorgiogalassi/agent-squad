@@ -396,6 +396,10 @@ check_project() {
 
   # --fix first, so the findings below describe what is left.
   if [ "$fix" = 1 ]; then
+    # The INDEX is a vault-level file (#806): fix it where the vault-level scope writes
+    # (its session worktree in a PR-mode vault, else the checkout), never in another
+    # project's worktree, and read it from there too so the findings describe what is left.
+    idx="$(lore_index_path "$(lore_vault_rroot "$vault" "$SQUAD_VAULT_LEVEL")")"
     if [ -f "$status" ] && [ -n "$updated" ]; then
       if lore_local_only "$vault" "$name"; then
         r="$(index_set_local_row "$idx" "$name" "${updated%% *}" "$vault")"
@@ -403,27 +407,27 @@ check_project() {
         r="$(index_set_row "$idx" "$name" "$([ "$paused" = 1 ] && echo paused || echo active)" "${updated%% *}")"
       fi
       # A write that touched the INDEX also moves a wikilink Status: line to CommonMark.
-      [ -n "$r" ] && [ -n "$(index_heal_status "$idx")" ] && FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}"
+      [ -n "$r" ] && [ -n "$(index_heal_status "$idx")" ] && FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"
       case "$r" in
-        healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}"; r="${r#healed}"; r="${r# }" ;;
+        healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"; r="${r#healed}"; r="${r# }" ;;
       esac
       case "$r" in
-        date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}" ;;
-        added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}" ;;
+        date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
+        added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
       esac
     fi
     if [ -f "$log" ]; then
       r="$(close_orphans "$log" "$today")"
       if [ "${r:-0}" -gt 0 ]; then
         fixed="${fixed}FIXED_SESSION_CLOSED=$r $name${NL}"
-        FIXED_FILES="${FIXED_FILES}projects/$name/$STATE_NAME/session.log${NL}"
+        FIXED_FILES="${FIXED_FILES}$name${TAB}projects/$name/$STATE_NAME/session.log${NL}"
       fi
     fi
     if [ -s "$proj/decisions.md" ]; then
       local dsum; dsum="$(cksum < "$proj/decisions.md")"
       r="$(bash "$HERE/decisions-lint.sh" fix "$proj/decisions.md" 2>/dev/null | grep '^DECISIONS_APPLIED_INVERSE=')"
       [ -n "$r" ] && fixed="${fixed}${r}${NL}"
-      [ "$(cksum < "$proj/decisions.md")" != "$dsum" ] && FIXED_FILES="${FIXED_FILES}projects/$name/decisions.md${NL}"
+      [ "$(cksum < "$proj/decisions.md")" != "$dsum" ] && FIXED_FILES="${FIXED_FILES}$name${TAB}projects/$name/decisions.md${NL}"
     fi
   fi
 
@@ -735,7 +739,11 @@ render() {
       VAULT_PROJECT_UNMAPPED) echo "projects/$v exists but no lore-config.json or lore-config.local.json entry maps a checkout to it (run /seed, or map it in lore-config.local.json for a local-only project)" ;;
       LOCAL_LEAK) echo "tracked file ${v% *} contains the real name of a local-only project (public name ${v##* }): remove it and rewrite stats rows with: squad-stats.py collect --fix" ;;
       WIKILINK_LEFTOVER) echo "$v: wikilink outside code; use a CommonMark link" ;;
-      FRONTMATTER_INVALID) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* })" ;;
+      FRONTMATTER_INVALID)
+        case "$v" in
+          *" duplicate-key "*) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* }); lore check --fix does not repair it: delete the earlier line of the key by hand, keeping the latest value" ;;
+          *) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* })" ;;
+        esac ;;
       FRONTMATTER_UNCHECKED) echo "${v%% *}: frontmatter construct ${v#* } is not checked (outside the Lore subset)" ;;
       OKF_TYPE_MISSING) echo "$v: Lore-owned file has frontmatter and no type (run lore stamp)" ;;
       OKF_MIGRATE) echo "run \`$v\` to add the OKF keys" ;;
@@ -749,12 +757,13 @@ render() {
       DECISIONS_APPLIED_INVERSE) echo "fixed: decisions.md inverse marker $v" ;;
     esac
   done
-  [ "$any" = 1 ] && echo "Fix: lore decide --supersedes ..., or run lore check --fix for the mechanical ones."
+  [ "$any" = 1 ] && echo "Fix: lore decide --supersedes ..., or run lore check --fix for the mechanical ones (INDEX rows, orphaned session starts, decisions inverse markers; not frontmatter)."
   return 0
 }
 
 NL=$'\n'
-FIXED_FILES=""
+TAB=$'\t'
+FIXED_FILES=""  # lines "<scope><TAB><vault-relative path>"; scope = project name or $SQUAD_VAULT_LEVEL
 VC_REPO=""
 main() {
   local cmd="${1:-}"; shift || true
@@ -786,6 +795,13 @@ main() {
   fi
   [ -d "$vault" ] || die "vault-check.sh: no vault at $vault" 2
   STATE_NAME="$(lore_state_name "$vault")"
+  # --fix prints its FIXED_* lines only once the commits are made (#806): buffer stdout.
+  local obuf=""
+  if [ "$fix" = 1 ]; then
+    obuf="$(mktemp "${TMPDIR:-/tmp}/vault-check.XXXXXX")" || die "vault-check.sh: cannot create a temp file" 20
+    trap 'rm -f "$obuf"' EXIT
+    exec 4>&1 1>"$obuf"
+  fi
   if [ "$all" = 1 ]; then
     local d
     for d in "$vault"/projects/*/; do
@@ -798,20 +814,34 @@ main() {
     check_project "$vault" "$name" "$ctx" "$fix"
     [ "$vwide" = 1 ] && check_vault "$vault"
   fi
-  # Commit only the files --fix wrote (pathspec leaves the rest of the index
-  # and tree alone); nothing fixed, nothing committed.
+  # Commit only the files --fix wrote, one `lore commit` per scope (#806): the INDEX
+  # goes to the vault-level scope, a project's files to that project's own scope, so
+  # each fix is committed in the worktree it was written in and never in one named for
+  # another project. Nothing fixed, nothing committed. A refused or failed commit exits
+  # non-zero (lore_commit_fail) before any FIXED_* line is printed. Pushing and the PR
+  # are the same as for every Lore writer: `lore commit` (state-only auto-merge push)
+  # and the session-end `lore push`.
   if [ "$fix" = 1 ] && [ -n "$FIXED_FILES" ] \
      && [ "$(git -C "$vault" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$vault" && pwd -P)" ]; then
-    local f paths=()
-    while IFS= read -r f; do
-      [ -n "$f" ] || continue
-      case " ${paths[*]:-} " in *" $f "*) continue ;; esac
-      paths+=("$f")
+    local f sc s2 scopes="" paths who cout
+    while IFS="$TAB" read -r sc f; do
+      [ -n "$sc" ] || continue
+      case "$NL$scopes$NL" in *"$NL$sc$NL"*) ;; *) scopes="${scopes}${sc}${NL}" ;; esac
     done <<< "$FIXED_FILES"
-    # --all (no project name): the fixes span projects, so they are vault-level (#444).
-    local who=(--vault-level); [ -n "$name" ] && who=(--project "$name")
-    [ "${#paths[@]}" -gt 0 ] && { local cout; cout="$(bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $(now_ts)" --paths "${paths[@]}")" || lore_commit_fail $? "$cout"; }
+    while IFS= read -r sc; do
+      [ -n "$sc" ] || continue
+      paths=()
+      while IFS="$TAB" read -r s2 f; do
+        [ "$s2" = "$sc" ] && [ -n "$f" ] || continue
+        case " ${paths[*]:-} " in *" $f "*) continue ;; esac
+        paths+=("$f")
+      done <<< "$FIXED_FILES"
+      [ "${#paths[@]}" -gt 0 ] || continue
+      who=(--project "$sc"); [ "$sc" = "$SQUAD_VAULT_LEVEL" ] && who=(--vault-level)
+      cout="$(bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $sc $(now_ts)" --paths "${paths[@]}")" || lore_commit_fail $? "$cout"
+    done <<< "$scopes"
   fi
+  if [ -n "$obuf" ]; then exec 1>&4 4>&-; cat "$obuf"; rm -f "$obuf"; trap - EXIT; fi
   return 0
 }
 
