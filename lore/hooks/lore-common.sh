@@ -917,7 +917,8 @@ lore_vault_commit() {
     echo "squad: vault checkout is on ${cur:-a detached HEAD}, not its default branch ($(lore_vault_default_branch "$v")), and the vault is in direct mode; nothing committed" >&2
     return 10
   fi
-  git -C "$root" add -- "$@" >/dev/null 2>&1
+  # Keep add's stderr: a lock collision must not read as "nothing to commit".
+  git -C "$root" add -- "$@" >/dev/null || echo "squad: git add failed in $root for: $*" >&2
   # Nothing to commit in the resolved root (#705): the write went to another worktree, or
   # the paths are unchanged. Exit 10 instead of reporting success.
   if git -C "$root" diff --cached --quiet -- "$@" >/dev/null 2>&1; then

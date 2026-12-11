@@ -81,6 +81,7 @@ lock_acquire() {
       return 0
     fi
     if lock_is_stale "$lock"; then
+      # A lock swapped in between the stale check and this read is judged by its owner text, an old race.
       seen="$(lock_owner_text "$lock")"
       [ -n "${LORE_TEST_BREAK_DELAY:-}" ] && sleep "$LORE_TEST_BREAK_DELAY"
       # rename is atomic: of several breakers only one moves the lock. What it
@@ -92,7 +93,9 @@ lock_acquire() {
           echo "lore: broke stale vault lock (${seen:-no owner})" >&2
           rm -rf "$gone"
         else
-          [ -e "$lock" ] || mv "$gone" "$lock" 2>/dev/null
+          [ -n "${LORE_TEST_RESTORE_DELAY:-}" ] && sleep "$LORE_TEST_RESTORE_DELAY"
+          # ln never overwrites a lock created since; a legacy directory cannot be linked.
+          if [ -d "$gone" ]; then [ -e "$lock" ] || mv "$gone" "$lock" 2>/dev/null; else ln "$gone" "$lock" 2>/dev/null; fi
           [ -e "$gone" ] && rm -rf "$gone"
         fi
       fi
