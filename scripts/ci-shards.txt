@@ -32,6 +32,7 @@
 2 lore/scripts/test-lore-orient.sh
 2 lore/scripts/test-lore-status-seed.sh
 2 lore/scripts/test-vault-closed-pr.sh
+2 lore/scripts/test-vault-squash-landed.sh
 2 lore/scripts/test-vault-state-only.sh
 2 scripts/test-batch-audit.sh
 2 scripts/test-cody-checkpoint.sh

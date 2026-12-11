@@ -488,8 +488,9 @@ CLOSED "*) ;; *) return 1 ;; esac
 # so is one with no commits whose tip is the start commit lore_vault_wt recorded
 # (branch.<b>.loreStart, #705), however far main has moved since. Without a recorded
 # start (older branches) a 0-ahead branch whose tip differs from main counts as landed.
+# Return 2: the branch's PR merged but the tip has commits after the merged head (#725).
 lore_vault_landed() {
-  local v="$1" b="$2" br0 base n tip mb f any=0 oid start
+  local v="$1" b="$2" br0 base n tip mb f any=0 oid start o
   br0="$(git -C "$v" symbolic-ref -q --short HEAD)" || return 1
   case "$br0" in main|master) ;; *) br0="$(lore_vault_default_branch "$v")" || return 1 ;; esac
   base="$br0"; git -C "$v" rev-parse -q --verify "origin/$br0" >/dev/null 2>&1 && base="origin/$br0"
@@ -503,6 +504,14 @@ lore_vault_landed() {
   if [ "${3:-}" = gh ]; then
     oid="$(lore_vault_bounded_gh "$v" pr list --head "$b" --state merged --json headRefOid --jq '.[].headRefOid')"
     lore_vault_tip_in_heads "$v" "$b" "$oid" && return 0
+    # Commits made after the PR merged (#725): not landed (return 2, head in _SQUAD_POSTMERGE).
+    _SQUAD_POSTMERGE=""
+    while IFS= read -r o; do
+      [ -n "$o" ] && [ "$o" != "$tip" ] || continue
+      git -C "$v" merge-base --is-ancestor "$o" "$tip" 2>/dev/null && { _SQUAD_POSTMERGE="$o"; return 2; }
+    done <<EOL
+$oid
+EOL
   fi
   mb="$(git -C "$v" merge-base "$base" "$b" 2>/dev/null)" || return 1
   while IFS= read -r f; do
@@ -723,8 +732,9 @@ SQUAD_VAULT_LEVEL="_vault"
 # worktree is created: call it at the first write, never at session start or "just
 # in case" (#444); an empty <project> returns 10 and creates nothing.
 lore_vault_wt() {
-  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt ledger skipped="" kept="" kf
+  local v="$1" pub d br0 base b wt ex i=1 sfx cur nopen open_wt ledger skipped="" kept="" kf gh="" lr
   _SQUAD_PR_CLOSED=""
+  command -v gh >/dev/null 2>&1 && gh=gh
   [ -n "${2:-}" ] || { echo "squad: no project for a vault session worktree; none created" >&2; return 10; }
   pub="$(lore_public_name "$v" "$2" | tr -c 'A-Za-z0-9._-' '-')"
   d="$(date +%Y-%m-%d)"
@@ -752,7 +762,10 @@ lore_vault_wt() {
         git -C "$v" fetch -q --prune origin >/dev/null 2>&1
       fi
       # A skipped worktree with uncommitted work is carried to the one used (#705).
-      if lore_vault_landed "$v" "$b"; then skipped="$skipped$ex 1"$'\n'; continue; fi
+      # With gh, a squash-merged branch counts as landed too (#725).
+      lore_vault_landed "$v" "$b" $gh; lr=$?
+      if [ "$lr" = 0 ]; then skipped="$skipped$ex 1"$'\n'; continue; fi
+      if [ "$lr" = 2 ]; then skipped="$skipped$ex 2:$_SQUAD_POSTMERGE"$'\n'; continue; fi
       if lore_vault_pr_closed "$v" "$b"; then skipped="$skipped$ex 0"$'\n'; continue; fi
     fi
     open_wt="$ex"; nopen=$((nopen+1))
@@ -771,12 +784,15 @@ lore_vault_wt() {
     b="lore/$pub-$d$sfx"; wt="$v/.claude/worktrees/lore-$pub-$d$sfx"
     # A name already dropped (ledger, #676) is never reused, even with no local ref.
     if [ -n "$ledger" ] && grep -qxF "$b" "$ledger" 2>/dev/null; then i=$((i+1)); continue; fi
+    # A leftover directory of that name (not a git worktree, #725) is never used or built over.
+    if [ -d "$wt" ] && ! lore_vault_wt_listed "$v" "$wt"; then i=$((i+1)); continue; fi
     if git -C "$v" show-ref -q --verify "refs/heads/$b"; then
       # Pushed before: the PR may have merged meanwhile, so look at origin again.
       if git -C "$v" show-ref -q --verify "refs/remotes/origin/$b"; then
         git -C "$v" fetch -q --prune origin >/dev/null 2>&1
       fi
-      if lore_vault_landed "$v" "$b"; then i=$((i+1)); continue; fi
+      lore_vault_landed "$v" "$b" $gh && { i=$((i+1)); continue; }
+      [ "$?" = 2 ] && { i=$((i+1)); continue; }
       if lore_vault_pr_closed "$v" "$b"; then i=$((i+1)); continue; fi
     fi
     break
@@ -806,18 +822,41 @@ lore_vault_wt() {
 # work to <new-worktree>; a landed one is then dropped. A closed-unmerged one keeps its
 # branch and worktree (the user's to delete). Returns 10 on the first conflict.
 lore_vault_carry_skipped() {
-  local v="$1" new="$2" sk skb flag
+  local v="$1" new="$2" sk skb flag picked
   while IFS= read -r sk; do
     [ -n "$sk" ] || continue
     flag="${sk##* }"; sk="${sk% *}"
     [ "$sk" != "$new" ] && [ -d "$sk" ] || continue
-    [ -n "$(git -C "$sk" status --porcelain 2>/dev/null)" ] || continue
-    lore_vault_carry "$v" "$sk" "$new" || return 10
-    skb="lore/${sk##*/lore-}"
-    [ "$flag" = 1 ] && { lore_vault_drop "$v" "$sk" "$skb" || true; }
+    skb="lore/${sk##*/lore-}"; picked=0
+    # Commits made after the PR merged (#725) move to the new branch before anything else.
+    case "$flag" in 2:*) lore_vault_pick "$v" "$new" "${flag#2:}" "$skb" || return 10; picked=1 ;; esac
+    if [ -n "$(git -C "$sk" status --porcelain 2>/dev/null)" ]; then
+      lore_vault_carry "$v" "$sk" "$new" || return 10
+      [ "$flag" = 1 ] && picked=1
+    fi
+    [ "$picked" = 1 ] && { lore_vault_drop "$v" "$sk" "$skb" || true; }
   done <<EOL
 $3
 EOL
+  return 0
+}
+
+# lore_vault_pick <vault> <new-worktree> <merged-head> <branch>: cherry-pick the commits
+# <merged-head>..<branch> onto the new worktree's branch; ones already in main are skipped.
+# Returns 1 with both sides untouched on a conflict.
+lore_vault_pick() {
+  local c id=""
+  git -C "$2" config user.name >/dev/null 2>&1 || id="$id -c user.name=lore"
+  git -C "$2" config user.email >/dev/null 2>&1 || id="$id -c user.email=lore@localhost"
+  for c in $(git -C "$1" rev-list --reverse "$3..refs/heads/$4" 2>/dev/null); do
+    # shellcheck disable=SC2086
+    git -C "$2" $id cherry-pick "$c" >/dev/null 2>&1 && continue
+    # shellcheck disable=SC2086
+    [ -z "$(git -C "$2" diff --name-only --diff-filter=U 2>/dev/null)" ] && git -C "$2" $id cherry-pick --skip >/dev/null 2>&1 && continue
+    git -C "$2" cherry-pick --abort >/dev/null 2>&1
+    echo "squad: $4 has commits made after its PR merged; carrying them to ${2##*/} failed at $c; nothing removed (git -C $2 cherry-pick $3..$4)" >&2
+    return 1
+  done
   return 0
 }
 
@@ -833,6 +872,16 @@ lore_dir_is_repo() {
   return 0
 }
 
+# lore_vault_wt_listed <vault> <dir>: 0 when `git worktree list` has <dir> (#725): a leftover
+# directory under .claude/worktrees/ is not a session worktree. No list at all: 0.
+lore_vault_wt_listed() {
+  local l p
+  l="$(git -C "$1" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')"
+  [ -n "$l" ] || return 0
+  p="$(cd "$2" 2>/dev/null && pwd -P)" || return 1
+  printf '%s\n' "$l" | grep -qxF -e "$p"
+}
+
 # lore_vault_wt_existing <vault> <project>: read-only. Print each already existing
 # session worktree for today (lore-<name>-<date>, -2, -3, ...), one per line. Never
 # fetches, creates a branch or worktree, or levels main. Exit 1 when there is none.
@@ -843,7 +892,7 @@ lore_vault_wt_existing() {
   # Every date (one open branch per project, #443), oldest first: by date, then the
   # -N suffix, so the last line is the newest. $d stays unquoted: it is a glob.
   for wt in "$v/.claude/worktrees/lore-$pub-"$d "$v/.claude/worktrees/lore-$pub-"$d-[0-9]*; do
-    [ -d "$wt" ] || continue
+    [ -d "$wt" ] && lore_vault_wt_listed "$v" "$wt" || continue
     t="${wt##*/lore-$pub-}"; dt="${t:0:10}"; n="${t:10}"; n="${n#-}"
     key="$dt $(printf '%05d' "${n:-0}")"
     list="$list$key $wt"$'\n'
@@ -1016,7 +1065,7 @@ lore_vault_rroot() {
 # --no-drop (optional second argument; `lore push --no-drop`): a merged branch keeps its worktree
 # and local branch. A failed merge never fails the push: the branch goes to lore-merge-pending.
 lore_vault_finish() {
-  local v="$1" wt b bproj br0 base n open tip rtip rc=0 hasgh=1 url nodrop=0 merged=0 _m
+  local v="$1" wt b bproj br0 base n open tip rtip rc=0 hasgh=1 url nodrop=0 merged=0 _m lr
   [ "${2:-}" = "--no-drop" ] && nodrop=1
   SQUAD_VAULT_PUSHED=0
   local t0=$SECONDS  # the merge step's clock starts before the fetch (#709)
@@ -1034,7 +1083,10 @@ lore_vault_finish() {
     case "$b" in lore/*) ;; *) continue ;; esac
     bproj="$(printf '%s' "${b#lore/}" | sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?$//')"
     lore_local_only "$v" "$bproj" && continue
-    if lore_vault_landed "$v" "$b" "$([ "$hasgh" = 1 ] && echo gh)"; then { [ "$nodrop" = 1 ] || lore_vault_drop "$v" "$wt" "$b" || rc=20; }; continue; fi
+    lore_vault_landed "$v" "$b" "$([ "$hasgh" = 1 ] && echo gh)"; lr=$?
+    if [ "$lr" = 0 ]; then { [ "$nodrop" = 1 ] || lore_vault_drop "$v" "$wt" "$b" || rc=20; }; continue; fi
+    # Commits after the PR merged (#725): never pushed (they would conflict); the next write carries them.
+    [ "$lr" = 2 ] && { echo "squad: $b has commits made after its PR merged; not pushed, kept for the next write to carry" >&2; continue; }
     n="$(git -C "$v" rev-list --count "$base..$b" 2>/dev/null)"
     [ "${n:-0}" -gt 0 ] || continue
     # Closed unmerged (#467): rejected work is neither pushed nor re-PR'd, nor dropped.

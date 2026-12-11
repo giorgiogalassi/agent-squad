@@ -155,10 +155,19 @@ LOCAL_CONFIG="$VAULT/lore-config.local.json"
 # merges and the worktree is cleaned up, the checkout carries the mapping and this
 # list no longer matters. Read-only: nothing is written or fetched.
 SESSION_CONFIGS=""
+# wt_listed <dir>: 0 when `git worktree list` has <dir> (#725); a leftover directory is not
+# a session worktree. No list at all: 0.
+wt_listed() {
+  local l p
+  l="$(git -C "$VAULT" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')"
+  [ -n "$l" ] || return 0
+  p="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  printf '%s\n' "$l" | grep -qxF -e "$p"
+}
 sess_configs() {
   local wt ts
   for wt in "$VAULT"/.claude/worktrees/lore-*; do
-    [ -f "$wt/lore-config.json" ] || continue
+    [ -f "$wt/lore-config.json" ] && wt_listed "$wt" || continue
     ts="$(git -C "$wt" log -1 --format=%ct 2>/dev/null)"
     printf '%s %s\n' "${ts:-0}" "$wt/lore-config.json"
   done | sort -k1,1nr -k2 | sed 's/^[0-9]* //'
@@ -209,7 +218,7 @@ sess_squad_dir() {
   # One open branch per project (#443): the same worktree squad_vault_wt picks, i.e.
   # the newest by date then -N suffix (a project's earlier ones have landed). $d is a glob.
   for wt in "$VAULT/.claude/worktrees/lore-$pub-"$d "$VAULT/.claude/worktrees/lore-$pub-"$d-[0-9]*; do
-    [ -d "$wt/projects/$1/.squad" ] || continue
+    [ -d "$wt/projects/$1/.squad" ] && wt_listed "$wt" || continue
     t="${wt##*/lore-$pub-}"; n="${t:10}"; n="${n#-}"
     printf '%s %05d %s\n' "${t:0:10}" "${n:-0}" "$wt/projects/$1/.squad"
   done | sort | tail -n 1 | sed 's/^[^ ]* [^ ]* //'

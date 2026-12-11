@@ -119,6 +119,8 @@ commit first (#440). In a PR-mode vault `lore map` commits the mapping only on t
 session branch until the vault PR merges, so without this lookup `DISPLAY_NAME` stays
 empty for the rest of the session and every later one. If two session branches map
 the root to different names, the newest wins and one stderr line names the conflict.
+Only directories `git worktree list` has count (#725): a leftover directory under
+`.claude/worktrees/` is ignored here and by `SQUAD_DIR`.
 After the PR merges and the worktree is cleaned up, the checkout's config answers
 and the lookup is a no-op. It is read-only; direct and local-only vaults reach it too, but it matches nothing there.
 A session that just ran `lore map` re-runs `path-resolve.sh` (or `squad-env.sh`) to
