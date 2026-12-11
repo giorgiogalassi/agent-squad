@@ -1417,13 +1417,14 @@ lore_generated_local() {
 # `Superseded by:` line to decisions-archive.md next to it (created on first use), then
 # link the two files both ways. Prints the number of entries moved; returns 1 on I/O failure.
 lore_archive_superseded() {
-  local f="$1" name="$2" arch keep move cnt n
+  local f="$1" name="$2" arch keep move cnt n ids id f2
   arch="$(dirname "$f")/decisions-archive.md"
-  keep="$f.keep.$$"; move="$f.move.$$"; cnt="$f.cnt.$$"
-  awk -v keep="$keep" -v move="$move" '
+  keep="$f.keep.$$"; move="$f.move.$$"; cnt="$f.cnt.$$"; ids="$f.ids.$$"
+  : > "$ids"
+  awk -v keep="$keep" -v move="$move" -v ids="$ids" '
     function flush() {
       if (n == 0) return
-      if (sup) { for (i = 1; i <= n; i++) print buf[i] > move; moved++ }
+      if (sup) { for (i = 1; i <= n; i++) { print buf[i] > move; if (buf[i] ~ /^<a id="[^"]*"><\/a>$/) print substr(buf[i], 8, length(buf[i]) - 13) > ids } moved++ }
       else for (i = 1; i <= n; i++) print buf[i] > keep
       n = 0; sup = 0
     }
@@ -1437,6 +1438,15 @@ lore_archive_superseded() {
     { printf '\n'; cat "$move"; } >> "$arch" && mv "$keep" "$f" || n=0
   fi
   rm -f "$keep" "$move"
+  # Links to a moved entry follow it into the archive (every file of the project).
+  while IFS= read -r id; do
+    [ -n "$id" ] && [ "${n:-0}" -gt 0 ] || continue
+    for f2 in "$(dirname "$f")"/*.md; do
+      grep -q "decisions\.md#$id)" "$f2" 2>/dev/null || continue
+      sed "s|/decisions\.md#$id)|/decisions-archive.md#$id)|g" "$f2" > "$f2.rw.$$" && mv "$f2.rw.$$" "$f2" || { rm -f "$f2.rw.$$" "$ids"; return 1; }
+    done
+  done < "$ids"
+  rm -f "$ids"
   [ -f "$arch" ] && { lore_link_archive "$f" "$name" || return 1; }
   printf '%s\n' "${n:-0}"
 }
