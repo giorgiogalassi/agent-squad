@@ -300,8 +300,9 @@ lint "$SUB" "$FILE" "$NEWK"
 
 # Archive and decisions.md must link to each other (lore decide writes both lines).
 if [ "$SUB" = check ] && [ -f "$ARCHF" ]; then
-  _proj="$(basename "$(dirname "$FILE")")"
-  grep -qxF -- "Superseded entries: [decisions-archive](/projects/$_proj/decisions-archive.md)" "$FILE" || echo "DECISIONS_ARCHIVE_UNLINKED=$(basename "$FILE")"
-  grep -qxF -- "Current rules: [decisions](/projects/$_proj/decisions.md)" "$ARCHF" || echo "DECISIONS_ARCHIVE_UNLINKED=$(basename "$ARCHF")"
+  # The link target carries the project name the writer used; accept any
+  # /projects/<name>/ so the check never depends on the directory name.
+  grep -qE -- '^Superseded entries: \[decisions-archive\]\(/projects/[^/)]+/decisions-archive\.md\)$' "$FILE" || echo "DECISIONS_ARCHIVE_UNLINKED=$(basename "$FILE")"
+  grep -qE -- '^Current rules: \[decisions\]\(/projects/[^/)]+/decisions\.md\)$' "$ARCHF" || echo "DECISIONS_ARCHIVE_UNLINKED=$(basename "$ARCHF")"
 fi
 exit 0
