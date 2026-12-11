@@ -12,7 +12,8 @@
 #   lore version
 #   lore resolve                                 path-resolve.sh lines (no flags)
 #   lore stamp --file <path> --context in-session|headless [--actor <scheme:id>]   OKF frontmatter (#651)
-#   lore migrate okf [--apply] [--vault <dir>]   one-time OKF migration of existing vault files (#656)
+#   lore migrate okf [--apply] [--vault <dir>]   one-time OKF migration of existing vault files (#656, #657)
+#   lore index-path [--vault <dir>]              the vault index file to use (index.md, else a legacy one)
 #   lore migrate links [--apply] [--vault <dir>] wikilinks to CommonMark root-relative links (#683)
 #   lore migrate decision-links [--apply] [--vault <dir>]  entry IDs and linked supersession markers (#718)
 #   lore progress append|log|where ...           lore-progress.sh
@@ -27,7 +28,7 @@
 # prints it as ROOT=; the writer edits <ROOT>/projects/<name>/... and commits with
 # `lore commit --paths <vault-relative path>...`, so the vault checkout stays clean
 # and the files ride the vault PR. Direct and local-only vaults: ROOT is the vault.
-# `--vault-level` is the root for files that belong to no project (INDEX.md,
+# `--vault-level` is the root for files that belong to no project (index.md,
 # preferences/, docs/). Stdout: OUTCOME (applied when the worktree was just created),
 # CHANGED, ROOT, PROJECT_DIR, SQUAD_DIR, STATE_DIR (the last three under ROOT; a
 # `context: repo` project keeps its repo SQUAD_DIR). Exit: 0 ok, 2 usage, 10 no
@@ -891,6 +892,36 @@ migrate_fm_rewrite() {
     { if (inproj && mode == "drop") next; print }'
 }
 
+# migrate_index_rows <file>: the trimmed rows of the `## Projects` table, sorted (the subset test).
+migrate_index_rows() {
+  awk '/^## / { insec = ($0 == "## Projects") } insec && substr($0, 1, 1) == "|" { gsub(/[[:space:]]+/, " "); print }' "$1" | sort -u
+}
+
+# migrate_index_build <src> <out>: <src> with the missing bundle keys added to its frontmatter (a
+# new block when it has none); prints one "add-key <key>" line per key added.
+migrate_index_build() {
+  local src="$1" out="$2" cl k v new="" body="" fm_old="" have
+  cl="$(lore_fm_close "$src")"
+  [ "$cl" != bad ] || lore_fail 20 "$(basename "$src"): malformed frontmatter (nothing written)"
+  if [ "$cl" = none ]; then cp "$src" "$out.body"; : > "$out.fm"
+  else awk -v n="$cl" 'NR>1 && NR<n' "$src" > "$out.fm"; tail -n +"$((cl + 1))" "$src" > "$out.body"; fi
+  for k in okf_version title description license tags; do
+    have="$(lore_fm_entries get "$k" < "$out.fm")"
+    [ -z "$have" ] || continue
+    case "$k" in
+      okf_version) v='"0.3"' ;;
+      title) v="Second Brain Index" ;;
+      description) v="Entry point for the second-brain vault: active project, project status rows and preferences." ;;
+      license) v="LicenseRef-Proprietary" ;;
+      tags) v="[index]" ;;
+    esac
+    new="${new}${k}: ${v}"$'\n'
+    echo "add-key $k"
+  done
+  { echo "---"; printf '%s' "$new"; cat "$out.fm"; echo "---"; cat "$out.body"; } > "$out"
+  rm -f "$out.fm" "$out.body"
+}
+
 cmd_migrate() {
   case "${1:-}" in
     okf) ;;
@@ -967,9 +998,34 @@ cmd_migrate() {
     printf '%s|%s\n' "$rel" "$fm_n.out" >> "$t/list"
     plans="${plans}$(printf '%s' "$changes" | sed "s|^|PLAN=${rel}\||")"$'\n'
   done
+  # The vault index (#657), planned before any write so a conflict (exit 20) leaves the vault untouched.
+  local ixnew="index.md" ixleg="$LORE_LEGACY_INDEX" ixact="" ixsrc="" ixl
+  ixl="$(ls -1A "$vault" 2>/dev/null)"
+  has_name() { case $'\n'"$ixl"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; }
+  if has_name "$ixnew" && has_name "$ixleg"; then
+    migrate_index_rows "$vault/$ixleg" > "$t/ix.leg"; migrate_index_rows "$vault/$ixnew" > "$t/ix.new"
+    if [ -z "$(comm -23 "$t/ix.leg" "$t/ix.new")" ]; then
+      plans="${plans}PLAN=${ixleg}|remove duplicate"$'\n'; ixact=remove; ixsrc="$vault/$ixnew"
+    else
+      plans="${plans}PLAN=${ixleg}|conflict not-subset"$'\n'; ixact=conflict
+    fi
+  elif has_name "$ixleg"; then
+    plans="${plans}PLAN=${ixleg}|rename ${ixnew}"$'\n'; ixact=rename; ixsrc="$vault/$ixleg"
+  elif has_name "$ixnew"; then ixsrc="$vault/$ixnew"; ixact=keys; fi
+  if [ -n "$ixsrc" ]; then
+    migrate_index_build "$ixsrc" "$t/ix.out" > "$t/ix.keys"
+    plans="${plans}$(sed "s|^|PLAN=${ixnew}\||" "$t/ix.keys")"$'\n'
+    [ -s "$t/ix.keys" ] || [ "$ixact" = rename ] || [ "$ixact" = remove ] || ixact=""
+  fi
   printf '%s' "$plans" | sed '/^$/d'
+  if [ "$ixact" = rename ] && [ "$apply" = 1 ] && ! git -C "$vault" diff --cached --quiet 2>/dev/null; then
+    lore_fail 20 "the vault has staged changes; commit or unstage them first (nothing written)"
+  fi
+  if [ "$ixact" = conflict ] && [ "$apply" = 1 ]; then
+    lore_fail 20 "$ixleg has rows $ixnew lacks: merge them into $ixnew, then remove $ixleg (nothing written)"
+  fi
 
-  if [ "$apply" = 0 ] || [ ! -s "$t/list" ]; then
+  if [ "$apply" = 0 ] || { [ ! -s "$t/list" ] && [ -z "$ixact" ]; }; then
     lore_emit OUTCOME unchanged; lore_emit CHANGED no; return 0
   fi
   local written="" line out proj projects
@@ -993,10 +1049,40 @@ EOF2
       --paths $(sed -n 's/^\(preferences\/[^|]*\)|.*/\1/p' "$t/list") >/dev/null \
       || lore_fail 20 "vault-level commit failed (written:$written)"
   fi
+  if [ -n "$ixact" ] && [ "$ixact" != conflict ]; then
+    case "$ixact" in
+      rename) git -C "$vault" mv "$ixleg" "$ixnew" 2>/dev/null || mv "$vault/$ixleg" "$vault/$ixnew" \
+        || lore_fail 20 "cannot rename $ixleg (written:$written)" ;;
+      remove) git -C "$vault" rm -q -f -- "$ixleg" 2>/dev/null || rm -f "$vault/$ixleg" ;;
+    esac
+    cat "$t/ix.out" > "$vault/$ixnew" || lore_fail 20 "cannot write $ixnew (written:$written)"
+    if [ "$ixact" = rename ]; then
+      # A case-only rename cannot go through a pathspec commit on case-insensitive volumes; the
+      # index was checked clean in planning, so a plain commit holds only the rename.
+      git -C "$vault" add -- "$ixnew" >/dev/null 2>&1
+      git -C "$vault" -c user.name="$(git -C "$vault" config user.name || echo lore)" \
+        -c user.email="$(git -C "$vault" config user.email || echo lore@localhost)" \
+        commit -q -m "[lore] migrate okf" >/dev/null 2>&1 || lore_fail 20 "vault index commit failed (written:$written)"
+    else
+      bash "$HOOK_DIR/lore" commit --vault "$vault" --vault-level --message "[lore] migrate okf" \
+        --paths "$ixnew" $([ "$ixact" = keys ] || echo "$ixleg") >/dev/null \
+        || lore_fail 20 "vault index commit failed (written:$written)"
+    fi
+  fi
   lore_emit OUTCOME applied; lore_emit CHANGED yes
 }
 
-LORE_USAGE="usage: lore <commit|root|carry|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|pr> ..."
+# index-path [--vault <dir>]: the vault index file to read or write (lore_index_path).
+cmd_index_path() {
+  local vault=""
+  [ "${1:-}" != --vault ] || { vault="${2:-}"; shift 2 || true; }
+  [ -n "$vault" ] || vault="${SECOND_BRAIN_PATH:-$HOME/second-brain}"
+  [ -d "$vault" ] || lore_fail 10 "no vault: $vault"
+  lore_emit OUTCOME unchanged; lore_emit CHANGED no
+  lore_emit INDEX_PATH "$(lore_index_path "$vault")"
+}
+
+LORE_USAGE="usage: lore <commit|root|carry|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|index-path|pr> ..."
 VERB="${1:-}"; [ $# -gt 0 ] && shift
 case "$VERB" in
   commit|root|carry) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
@@ -1015,6 +1101,7 @@ case "$VERB" in
   check)   exec bash "$HOOK_DIR/vault-check.sh" "$@" ;;
   status-seed) exec bash "$HOOK_DIR/lore-status-seed.sh" "$@" ;;
   journal-pointer) exec bash "$HOOK_DIR/lore-journal-pointer.sh" "$@" ;;
+  index-path) cmd_index_path "$@" ;;
   pr)      exec bash "$HOOK_DIR/vault-pr.sh" "$@" ;;
   --help|-h|help) echo "$LORE_USAGE"; exit 0 ;;
   *) lore_fail 2 "$LORE_USAGE" ;;

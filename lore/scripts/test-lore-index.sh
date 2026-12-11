@@ -158,5 +158,35 @@ n2="$(git -C "$L_VAULT" rev-list --count HEAD)"
 printf '{"cwd":"%s"}' "$L_PROJECT" | bash "$SUT" >/dev/null 2>&1
 check "public name: second SessionEnd is a no-op" "$n2" "$(git -C "$L_VAULT" rev-list --count HEAD)"
 
+# index.md name (#657): lore_index_path, the index-path verb and frontmatter-safe row updates.
+LEG="INDEX"".md"
+. "$REPO_ROOT/lore/hooks/lore-common.sh"
+P1="$TMPROOT/ip1"; mkdir -p "$P1"
+check "index path: empty vault creates index.md" "$P1/index.md" "$(lore_index_path "$P1")"
+: > "$P1/$LEG"
+check "index path: only the legacy file prints it" "$P1/$LEG" "$(lore_index_path "$P1")"
+check "index path: verb prints INDEX_PATH" "INDEX_PATH=$P1/$LEG" "$(bash "$REPO_ROOT/lore/hooks/lore" index-path --vault "$P1" | grep '^INDEX_PATH=')"
+P2="$TMPROOT/ip2"; mkdir -p "$P2/sub"; : > "$P2/index.md"
+check "index path: index.md wins" "$P2/index.md" "$(lore_index_path "$P2")"
+mkdir -p "$TMPROOT/cs"; : > "$TMPROOT/cs/a"; : > "$TMPROOT/cs/A"
+if [ "$(ls "$TMPROOT/cs" | wc -l | tr -d ' ')" = 2 ]; then
+  : > "$P2/$LEG"
+  check "index path: both files, index.md wins" "$P2/index.md" "$(lore_index_path "$P2")"
+  lore_index_duplicate "$P2" && ok "index duplicate detected" || bad "index duplicate detected"
+fi
+FMI="$TMPROOT/fm-index.md"
+printf -- '---\nokf_version: "0.3"\nx-test: 1\n---\n# Index\n\n## Projects\n\n| Project | Status | Last updated |\n|---|---|---|\n| [a](/projects/a/status.md) | active | 2026-01-01 |\n' > "$FMI"
+head -4 "$FMI" > "$TMPROOT/fm.before"
+( . "$VC" >/dev/null 2>&1; index_set_row "$FMI" a active 2026-02-02 >/dev/null; index_set_row "$FMI" b active 2026-02-02 >/dev/null )
+head -4 "$FMI" > "$TMPROOT/fm.after"
+check "index_set_row keeps the frontmatter byte-identical" 0 "$(cmp -s "$TMPROOT/fm.before" "$TMPROOT/fm.after"; echo $?)"
+check "index_set_row updated the row" 1 "$(grep -c '| 2026-02-02 |' "$FMI" | sed 's/^2$/1/')"
+printf -- '---\nx-test: 1\n---\n# Index\n\n## Projects\n\n| P | S | U |\n|---|---|---|\n' > "$FMI"
+head -3 "$FMI" > "$TMPROOT/fm.before"
+printf 'proj\n' > "$TMPROOT/none"
+( . "$VC" >/dev/null 2>&1; index_set_local_row "$FMI" nolocal 2026-02-02 "$TMPROOT" >/dev/null 2>&1 )
+head -3 "$FMI" > "$TMPROOT/fm.after"
+check "index_set_local_row keeps the frontmatter byte-identical" 0 "$(cmp -s "$TMPROOT/fm.before" "$TMPROOT/fm.after"; echo $?)"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

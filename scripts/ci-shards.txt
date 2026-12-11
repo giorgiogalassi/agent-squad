@@ -19,6 +19,7 @@
 1 scripts/test-squad-branch.sh
 1 scripts/test-squad-graph.sh
 1 scripts/test-squad-incidents.sh
+1 scripts/test-squad-lint-index.sh
 1 scripts/test-squad-route.sh
 1 scripts/test-ste-sh.sh
 1 scripts/test-worktree-divergence.sh

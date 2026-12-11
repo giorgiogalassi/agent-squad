@@ -514,7 +514,7 @@ On the first `/seed`, Seed creates the vault mapping (and the vault, after askin
   `squad-stats.py collect --fix` rewrites older rows once) and promoted rules
   (`[global, from client-1]`) use it instead of `local`. `lore check` reports
   `LOCAL_LEAK=<file> <public name>` when a tracked file under `projects/`,
-  `squad-stats/` or `INDEX.md` holds the real name.
+  `squad-stats/` or `index.md` holds the real name.
 - Per-project `.squad/` state lives inside the vault at
   `<vault>/projects/<project-name>/.squad/`, not in the host project directory.
 - Optional per-project `context` in `lore-config.json`
@@ -579,7 +579,7 @@ vault files directly when needed.
 ```text
 ~/second-brain/                    (or $SECOND_BRAIN_PATH)
   lore-config.json                 Vault config. Written by Lore on first start.
-  INDEX.md                         Vault entry point. Read by all companions via Lore at session start.
+  index.md                         Vault entry point. Read by all companions via Lore at session start.
   preferences/
     development.md                 Global cross-tool preferences, tagged `[global]` / `[global, from <project>]`. Written by Lore via `lore prefer` (global rules only). Capped at 100 lines.
   projects/<name>/
@@ -670,7 +670,7 @@ and label-name caveats.
 When using the squad across trust domains (personal and work), use one
 vault per domain via `SECOND_BRAIN_PATH`, for example with direnv or a
 shell profile on the work machine. Do not share a vault between domains:
-INDEX.md and preferences are written on every session and would carry
+index.md and preferences are written on every session and would carry
 work context into a personal remote.
 
 ## Plugin manifest

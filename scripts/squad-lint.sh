@@ -2,7 +2,7 @@
 # squad-lint.sh — parity and contract lint for the claude/ and codex/ trees.
 #
 # Turns the exhortation in CLAUDE.md ("grep both trees before declaring
-# done") into a gate. Twenty-four checks, each independent and each able to fail
+# done") into a gate. Twenty-six checks, each independent and each able to fail
 # the run on its own:
 #
 #   1. path-resolution protocol presence in every skill and agent
@@ -96,6 +96,9 @@
 #      `lore-core` or `squad-progress.sh`. Allowed: claude/hooks/hooks.json (the hook
 #      registrations) and the worktree-orient eval, which runs the registered
 #      SessionStart hook. Escape: `lint:lore-call-ok` on the same line.
+#  26. legacy vault index name (#657): the upper-case spelling of the vault index file name
+#      appears only in the fallback helper, the migration, CHANGELOG.md, JOURNAL.md, this
+#      script and tests; everything else says index.md.
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -965,6 +968,23 @@ check_lore_hooks_ban_list() {
 }
 
 
+# 26. The legacy upper-case vault index name stays inside the fallback helper, the migration, the
+# changelog/journal, the lint itself and tests (#657): everything else says index.md.
+check_legacy_index_literal() {
+  local before="$VIOLATIONS" f lit
+  lit="INDEX"".md"
+  section "26. no legacy $lit literal outside the fallback helper, the migration, CHANGELOG.md and tests"
+  while IFS= read -r f; do
+    f="${f#./}"
+    case "$f" in
+      lore/hooks/lore-common.sh|lore/hooks/lore|CHANGELOG.md|JOURNAL.md|scripts/squad-lint.sh) continue ;;
+      lore/scripts/test-*|scripts/test-*) continue ;;
+    esac
+    fail "$f: holds the legacy $lit literal (use index.md, or lore_index_path for the fallback)"
+  done < <(grep -rIlF --exclude-dir=.git --exclude-dir=.claude --exclude-dir=node_modules -e "$lit" . 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no legacy $lit literal outside the allowlist"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -990,6 +1010,7 @@ check_lore_own_library
 check_lore_through_squad_lore
 check_tests_wired
 check_lore_hooks_ban_list
+check_legacy_index_literal
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

@@ -100,7 +100,7 @@ dl="$(printf '%s\n' "$out" | grep '^DECISIONS_')"
 check "decisions lines identical to decisions-lint.sh check" "$want" "$dl"
 txt="$(printf '%s\n' "$out" | bash "$VC" render)"
 has "render header" "### Vault health (clean)" "$txt"
-has "render index line" "INDEX.md: row says 2026-10-05, status.md says 2026-10-10" "$txt"
+has "render index line" "index.md: row says 2026-10-05, status.md says 2026-10-10" "$txt"
 has "render session line" "session.log: 2 start(s) without end (oldest 2026-10-21 sidecar)" "$txt"
 has "render fix hint" "run lore check --fix" "$txt"
 
@@ -278,7 +278,7 @@ printf 'DECISIONS_BULLETS=1\n' > "$V7/projects/clean/.decisions-lint"
 o="$(cd "$PROJ7" && SECOND_BRAIN_PATH="$V7" bash "$TMPROOT/lore/hooks/lore-orient.sh" </dev/null 2>/dev/null)"
 if command -v jq >/dev/null 2>&1; then ctx="$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext')"; else ctx="$o"; fi
 has "orientation prints the health block" "### Vault health (clean)" "$ctx"
-has "orientation INDEX line" "INDEX.md: row says 2026-10-05, status.md says 2026-10-10" "$ctx"
+has "orientation INDEX line" "index.md: row says 2026-10-05, status.md says 2026-10-10" "$ctx"
 has "orientation session line" "session.log: 1 start(s) without end" "$ctx"
 check "decisions bullets line printed once (saved findings folded in)" "1" "$(printf '%s\n' "$ctx" | grep -c "entries use '- \[YYYY-MM-DD\]' bullets")"
 # clean project: no block

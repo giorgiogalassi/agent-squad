@@ -41,7 +41,7 @@
 # vault-check.sh's close_session_starts; see close_session_log below.
 #
 # INDEX sync (#328): on every exit past the status precondition the project's
-# INDEX.md row (date, status) and the active project are updated through
+# index.md row (date, status) and the active project are updated through
 # vault-check.sh's index_set_row / index_set_active; see sync_index below.
 #
 # Worktree session with a dirty tree: the checkpoint line is
@@ -58,7 +58,7 @@
 [ -n "${SQUAD_LORE_HOOK:-}" ] && exit 0
 
 LOG=""
-# A refused --result wrote nothing to status.md, so the EXIT trap must not refresh INDEX.md
+# A refused --result wrote nothing to status.md, so the EXIT trap must not refresh index.md
 # (that would commit, and open a vault branch, for a no-op) (#712). Other bails (rebuild
 # "status unchanged", SessionEnd) still sync: the index row can be behind with status unchanged.
 NO_INDEX_SYNC=""
@@ -311,11 +311,11 @@ TMPC="$(mktemp)"; TMPB="$(mktemp)"
 # project's INDEX row takes
 # status.md's last-update date (lore_generated_local) and status, a missing row is added, and the
 # project becomes the active one. Same functions as `lore check --fix`
-# (vault-check.sh, sourced in a subshell: it sets -u). Only INDEX.md is
+# (vault-check.sh, sourced in a subshell: it sets -u). Only index.md is
 # committed, by pathspec, so unrelated vault changes are never swept in.
 sync_index() {
-  local idx upd st r1 r2 probe wr
-  idx="$(lore_vault_rroot "$VAULT" "$SQUAD_VAULT_LEVEL")/INDEX.md"
+  local idx upd st r1 r2 probe wr widx
+  idx="$(lore_index_path "$(lore_vault_rroot "$VAULT" "$SQUAD_VAULT_LEVEL")")"
   [ -f "$idx" ] && [ -f "$STATUS" ] && [ -f "$HOOK_DIR/vault-check.sh" ] || return 0
   upd="$(lore_generated_local "$STATUS")"; upd="${upd%% *}"
   [ -n "$upd" ] || return 0
@@ -326,10 +326,11 @@ sync_index() {
     r1="$( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_local_row "$probe" "$DISPLAY" "$upd" "$VAULT" 2>/dev/null )"
     rm -f "$probe"
     [ -n "$r1" ] || return 0
-    wr="$(lore_vault_wroot "$VAULT" "$SQUAD_VAULT_LEVEL" 2>/dev/null)" && [ -n "$wr" ] && [ -f "$wr/INDEX.md" ] || return 0
-    ( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_local_row "$wr/INDEX.md" "$DISPLAY" "$upd" "$VAULT" >/dev/null 2>&1 )
+    wr="$(lore_vault_wroot "$VAULT" "$SQUAD_VAULT_LEVEL" 2>/dev/null)" && [ -n "$wr" ] || return 0
+    widx="$(lore_index_path "$wr")"; [ -f "$widx" ] || return 0
+    ( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_local_row "$widx" "$DISPLAY" "$upd" "$VAULT" >/dev/null 2>&1 )
     git -C "$VAULT" rev-parse --git-dir >/dev/null 2>&1 || return 0
-    SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "lore: index $(lore_public_name "$VAULT" "$DISPLAY")" --paths INDEX.md >/dev/null 2>&1
+    SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "lore: index $(lore_public_name "$VAULT" "$DISPLAY")" --paths "${widx##*/}" >/dev/null 2>&1
     return 0
   fi
   st=active; grep -q '^tags:.*paused' "$STATUS" && st=paused
@@ -339,12 +340,12 @@ sync_index() {
   r2="$( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_active "$probe" "$DISPLAY" "$upd" 2>/dev/null )"
   rm -f "$probe"
   [ -n "$r1$r2" ] || return 0
-  # INDEX.md belongs to no project: its write root is the vault-level one (lore root --vault-level).
+  # index.md belongs to no project: its write root is the vault-level one (lore root --vault-level).
   wr="$(lore_vault_wroot "$VAULT" "$SQUAD_VAULT_LEVEL" 2>/dev/null)" && [ -n "$wr" ] || return 0
-  idx="$wr/INDEX.md"; [ -f "$idx" ] || return 0
+  idx="$(lore_index_path "$wr")"; [ -f "$idx" ] || return 0
   ( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_row "$idx" "$DISPLAY" "$st" "$upd" 1 >/dev/null 2>&1; index_set_active "$idx" "$DISPLAY" "$upd" >/dev/null 2>&1 )
   git -C "$VAULT" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "lore: index $DISPLAY" --paths INDEX.md >/dev/null 2>&1
+  SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "lore: index $DISPLAY" --paths "${idx##*/}" >/dev/null 2>&1
 }
 # Session end (#350, #427): start `lore push` detached after the local commit; it pushes
 # the vault's lore/* branches and opens or updates their PR without this hook waiting.

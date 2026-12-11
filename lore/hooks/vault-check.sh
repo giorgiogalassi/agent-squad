@@ -53,7 +53,8 @@
 #                                      per link (a warning, exit code unchanged). One lore_link_scan
 #                                      pass over every *.md outside dot-prefixed directories
 #                                      (.obsidian, .git, .claude/worktrees); report only.
-#   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or INDEX.md
+#   INDEX_DUPLICATE=<legacy name>      both index.md and a legacy upper-case index exist; index.md wins
+#   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or index.md
 #                                      holding the real name of a local-only project (#401)
 #   VAULT_CONFIG_INVALID=<file>        lore-config(.local).json that fails to parse;
 #                                      UNMAPPED is not reported while one is invalid
@@ -70,7 +71,7 @@ VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$VC_HOOK_DIR/lore-links.sh"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-KNOWN_ROOT_FILES=" CLAUDE.md INDEX.md lore-config.json lore-config.local.json "
+KNOWN_ROOT_FILES=" CLAUDE.md index.md $LORE_LEGACY_INDEX lore-config.json lore-config.local.json "
 STATUS_WORDS_MAX=300
 
 die() { echo "$1" >&2; exit "${2:-2}"; }
@@ -352,17 +353,21 @@ close_session_starts() {
 
 emit() { printf '%s=%s\n' "$1" "$2"; }
 
-# vc_vault_file <vault> <name> <relpath>: where a vault-level file (INDEX.md,
+# vc_vault_file <vault> <name> <relpath>: where a vault-level file (index.md,
 # lore-config*.json) is read (#460). The checkout may be behind origin in a PR-mode
 # vault, so the read owners come first: the vault-level session worktree, then the
 # project's, then the checkout. Prints the first that has the file; the checkout path
 # (maybe absent) when none does.
 vc_vault_file() {
-  local v="$1" n="$2" rel="$3" r
+  local v="$1" n="$2" rel="$3" r f
   for r in "$(lore_vault_rroot "$v" "$SQUAD_VAULT_LEVEL")" "$(lore_vault_rroot "$v" "$n")" "$v"; do
-    [ -f "$r/$rel" ] && { printf '%s' "$r/$rel"; return 0; }
+    if [ "$rel" = index.md ]; then
+      f="$(lore_index_path "$r")"; [ -f "$f" ] && { printf '%s' "$f"; return 0; }
+    else
+      [ -f "$r/$rel" ] && { printf '%s' "$r/$rel"; return 0; }
+    fi
   done
-  printf '%s' "$v/$rel"
+  if [ "$rel" = index.md ]; then lore_index_path "$v" | tr -d '\n'; else printf '%s' "$v/$rel"; fi
 }
 
 # check_project <vault> <name> <context> <fix:0|1>
@@ -370,7 +375,7 @@ check_project() {
   local vault="$1" name="$2" ctx="$3" fix="$4"
   # Project files are read where a PR-mode vault holds them (#453): the session worktree.
   local rr; rr="$(lore_vault_rroot "$vault" "$name")"
-  local proj="$rr/projects/$name" idx="$(vc_vault_file "$vault" "$name" INDEX.md)"
+  local proj="$rr/projects/$name" idx="$(vc_vault_file "$vault" "$name" index.md)"
   local status="$proj/status.md" log="$proj/$STATE_NAME/session.log" today out="" r line
   today="$(now_ts)"; today="${today%% *}"
   local fixed="" findings=""
@@ -398,13 +403,13 @@ check_project() {
         r="$(index_set_row "$idx" "$name" "$([ "$paused" = 1 ] && echo paused || echo active)" "${updated%% *}")"
       fi
       # A write that touched the INDEX also moves a wikilink Status: line to CommonMark.
-      [ -n "$r" ] && [ -n "$(index_heal_status "$idx")" ] && FIXED_FILES="${FIXED_FILES}INDEX.md${NL}"
+      [ -n "$r" ] && [ -n "$(index_heal_status "$idx")" ] && FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}"
       case "$r" in
-        healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}"; r="${r#healed}"; r="${r# }" ;;
+        healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}"; r="${r#healed}"; r="${r# }" ;;
       esac
       case "$r" in
-        date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}" ;;
-        added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}INDEX.md${NL}" ;;
+        date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}" ;;
+        added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}${idx##*/}${NL}" ;;
       esac
     fi
     if [ -f "$log" ]; then
@@ -440,7 +445,7 @@ check_project() {
     [ "$words" -gt "$STATUS_WORDS_MAX" ] && findings="${findings}STATUS_OVER_BUDGET=$words${NL}"
   fi
 
-  # INDEX.md
+  # index.md
   if [ ! -f "$idx" ]; then
     findings="${findings}INDEX_FILE=missing${NL}"
   else
@@ -478,7 +483,8 @@ check_project() {
 check_vault() {
   local vault="$1" out="" f b idx="" have=0 p n
   local known="$KNOWN_ROOT_FILES$(lore_root_files)"
-  local ivf; ivf="$(vc_vault_file "$vault" "" INDEX.md)"
+  local ivf; ivf="$(vc_vault_file "$vault" "" index.md)"
+  lore_index_duplicate "$vault" && out="${out}INDEX_DUPLICATE=$LORE_LEGACY_INDEX${NL}"
   [ -s "$ivf" ] && { have=1; idx="$(index_status_projects "$ivf")"; }
   for f in "$vault"/*; do
     [ -f "$f" ] || continue
@@ -674,7 +680,7 @@ check_wikilinks() {
 }
 
 # check_local_leak <vault> (#401): LOCAL_LEAK=<file> <public name> for each tracked
-# file under projects/, squad-stats/ or INDEX.md that contains the real name of a
+# file under projects/, squad-stats/ or index.md that contains the real name of a
 # local-only project (a substring match, case-insensitive). The finding names the file and
 # the public name, never the real name (also not inside the path). Names come from the projects of
 # lore-config.local.json and the folders of projects/ that the vault git-ignores.
@@ -697,7 +703,7 @@ check_local_leak() {
   printf '%s\n' "$locals" | while IFS= read -r n; do
     [ -n "$n" ] || continue
     pub="$(lore_public_name "$vault" "$n")"
-    git -C "$vault" grep -I -l -i -F -e "$n" -- projects squad-stats INDEX.md 2>/dev/null \
+    git -C "$vault" grep -I -l -i -F -e "$n" -- projects squad-stats ':(icase)index.md' 2>/dev/null \
       | while IFS= read -r f; do
           # A path that carries the name is printed with the public name instead.
           f="$(printf '%s' "$f" | REAL="$n" PUB="$pub" awk '{ s=$0; r=tolower(ENVIRON["REAL"]); o="";
@@ -719,9 +725,10 @@ render() {
       STATUS_STALE) echo "status.md: last update $v, older than 7 days" ;;
       STATUS_CHECKPOINT_NEWER) echo "status.md: Last checkpoint newer than the last update ($v)" ;;
       STATUS_OVER_BUDGET) echo "status.md: over budget ($v words); next rebuild compresses" ;;
-      INDEX_FILE) echo "INDEX.md: file is $v" ;;
-      INDEX_NO_ROW) echo "INDEX.md: no row for $v" ;;
-      INDEX_ROW_BEHIND) echo "INDEX.md: row says ${v%% < *}, status.md says ${v##* < }" ;;
+      INDEX_DUPLICATE) echo "index.md: legacy $v also exists; index.md wins (lore migrate okf removes it)" ;;
+      INDEX_FILE) echo "index.md: file is $v" ;;
+      INDEX_NO_ROW) echo "index.md: no row for $v" ;;
+      INDEX_ROW_BEHIND) echo "index.md: row says ${v%% < *}, status.md says ${v##* < }" ;;
       SESSION_UNCLOSED) echo "session.log: ${v%% oldest *} start(s) without end (oldest ${v##* oldest })" ;;
       JOURNAL_POINTER_MISSING) echo "decisions.md: context is repo and $v has no JOURNAL pointer (#330)" ;;
       VAULT_STRAY_ROOT) echo "vault root: stray file $v" ;;
@@ -734,7 +741,7 @@ render() {
       OKF_MIGRATE) echo "run \`$v\` to add the OKF keys" ;;
       OKF_KEY_UNPREFIXED) echo "${v%% *}: frontmatter key ${v#* } is neither an OKF key nor x-* (rename it x-${v#* })" ;;
       VAULT_CONFIG_INVALID) echo "$v is not valid JSON; project mappings in it are ignored (fix or restore it)" ;;
-      VAULT_PROJECT_NO_INDEX) echo "INDEX.md: project $v has a status.md and no row" ;;
+      VAULT_PROJECT_NO_INDEX) echo "index.md: project $v has a status.md and no row" ;;
       INDEX_ROW_HEALED) echo "fixed: INDEX had two rows for $v, merged into one CommonMark row" ;;
       FIXED_INDEX_ROW_DATE) echo "fixed: INDEX row date for $v" ;;
       FIXED_INDEX_ROW_ADDED) echo "fixed: INDEX row added for $v" ;;
