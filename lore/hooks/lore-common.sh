@@ -751,6 +751,7 @@ lore_vault_wt() {
     b="lore/${ex##*/lore-}"
     # Chosen by `lore carry --abort` (#713): the session worktree while it holds uncommitted
     # work, whatever its branch or a newer worktree says. Clean again: the choice lapses.
+    # Several dirty kept ones: the last (newest) wins; lore_vault_kept_wt applies the same rule.
     kf="$(lore_vault_carry_file "$v" keep)"
     if [ -n "$kf" ] && grep -qxF "$ex" "$kf" 2>/dev/null; then
       if [ -n "$(git -C "$ex" status --porcelain 2>/dev/null)" ]; then kept="$ex"; open_wt="$ex"; nopen=$((nopen+1)); continue; fi
@@ -1026,15 +1027,17 @@ lore_vault_wroot() {
 # lore_vault_kept_wt <vault> <project>: read-only. Print the worktree `lore carry --abort`
 # chose to stay the session worktree (#713) while it still exists and holds uncommitted
 # work; nothing otherwise. The read twin of the rule in lore_vault_wt (which also lets the
-# choice lapse once the worktree is clean).
+# choice lapse once the worktree is clean). Several dirty kept ones: the last (newest) wins,
+# as in lore_vault_wt.
 lore_vault_kept_wt() {
-  local kf ex
+  local kf ex out=""
   kf="$(lore_vault_carry_file "$1" keep)"
   [ -n "$kf" ] && [ -s "$kf" ] || return 0
   while IFS= read -r ex; do
     [ -n "$ex" ] && grep -qxF "$ex" "$kf" 2>/dev/null || continue
-    [ -n "$(git -C "$ex" status --porcelain 2>/dev/null)" ] && { printf '%s' "$ex"; return 0; }
+    [ -n "$(git -C "$ex" status --porcelain 2>/dev/null)" ] && out="$ex"
   done < <(lore_vault_wt_existing "$1" "$2" 2>/dev/null)
+  [ -z "$out" ] || printf '%s' "$out"
   return 0
 }
 

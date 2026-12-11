@@ -434,6 +434,12 @@ check "abort: again, nothing recorded: exit 0" 0 "$rc"
 has "abort: again is unchanged" "OUTCOME=unchanged" "$out"
 bash "$LORE" carry --vault "$V" --project p >/dev/null 2>&1; check "carry without --abort: exit 2" 2 "$?"
 
+# two keep-listed dirty worktrees: writer and reader pick the same one, the newest (#734)
+echo dirty >> "$N/seed.md"; echo "$N" >> "$(lore_vault_carry_file "$V" keep)"
+check "two kept: writer picks the newest" "$N" "$(lore_vault_wt "$V" p 2>/dev/null)"
+check "two kept: lore_vault_kept_wt agrees" "$N" "$(lore_vault_kept_wt "$V" p 2>/dev/null)"
+check "two kept: lore_vault_rroot agrees" "$N" "$(lore_vault_rroot "$V" p 2>/dev/null)"
+
 # abort removes a new worktree that is empty and untouched
 landed_setup zc5; V="$TMP/zc5"; A="$V/.claude/worktrees/lore-p-$D"; N="$V/.claude/worktrees/lore-p-$D-2"
 git -C "$V" worktree add -q -b "$BR-2" "$N" origin/main >/dev/null 2>&1
