@@ -20,7 +20,7 @@ arguments exactly as received:
 
 - `/lore start [--local]`  → lore start [--local]
 - `/lore prefer "<text>" [--global|--project|--decision]`  → lore prefer "<text>" [flag]
-- `/lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part] [--rule]`  → lore decide with the same arguments
+- `/lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]`  → lore decide with the same arguments
 - `/lore supersede "<title>"... [--by "<title>"|--by-new "<title>: <body>"]`  → lore supersede with the same arguments
 - `/lore audit [project]`  → lore audit [project]
 - `/lore check [--fix] [--all]`  → lore check with the same arguments

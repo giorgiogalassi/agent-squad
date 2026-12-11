@@ -35,7 +35,7 @@ deduce project from git, name and map it (`lore map`), migrate legacy `.squad/`,
 update INDEX;
 `lore recover` = explicit rebuild from git evidence, confirm, write;
 `lore prefer "<x>"` = record a preference, global or project-only;
-`lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part] [--rule]` = record a project decision;
+`lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]` = record a project decision;
 `lore supersede "<title>"...` = retire decisions.md entries;
 `lore audit [project]` = list entries the checkout no longer bears out, and batch items of merged issues.
 
@@ -60,7 +60,9 @@ mapping there; never into `lore-config.json` (`lore-map.sh set` enforces it).
 **`vault_auto_merge`** (optional key of `lore-config.json`): a JSON list of
 vault-relative path patterns that Lore may auto-merge. Suggested value, never
 written into a vault by Lore: `["projects/*/status.md",
-"projects/*/decisions.md", "digests/**", "squad-incidents.tsv"]`. Absent,
+"projects/*/decisions.md", "projects/*/decisions-archive.md", "digests/**",
+"squad-incidents.tsv"]` (the archive only receives moved decision text, so a
+commit that archives entries should not open a manual PR). Absent,
 empty, malformed or not a list: no auto-merge. It is read only from
 `origin/<default>:lore-config.json` (`git show`, no fetch), never from the
 working copy or a session branch. Patterns match the whole path (no basename
@@ -290,8 +292,12 @@ Reven, cap 15 active, never back-tagged). A reversing entry may add
 `Superseded by: [YYYY-MM-DD] <title>`. Both markers sit on the line
 directly under the entry heading. Partial supersession uses
 `Superseded in part by: [YYYY-MM-DD] <title>` on the older entry and
-`Supersedes in part: [YYYY-MM-DD] <title>` on the newer one: the older entry
-stays ACTIVE (it still loads in the decisions window); only a full
+`Supersedes in part: [YYYY-MM-DD] <title>` on the newer one, only when the
+new entry's body points at an external current-state file (`Current state:
+<vault path>`); otherwise the new entry restates the WHOLE current rule, not
+just the change, and supersedes in full (`--in-part --restates` writes
+`Supersedes:`), so a reader never merges a chain of entries. A partially
+superseded entry stays ACTIVE (it still loads in the decisions window); only a full
 `Superseded by:` line deactivates it, and the lint treats `Supersedes in part:`
 as a valid marker. A marker may add a scope note in trailing parentheses
 (`Supersedes in part: [YYYY-MM-DD] <title> (<scope>)`; ignored for matching)
@@ -299,11 +305,18 @@ and name several targets joined by ` and [YYYY-MM-DD] `
 (`Supersedes in part: [D1] <title 1> (<scope 1>) and [D2] <title 2> (<scope 2>)`);
 each target gets its own inverse marker, without the scope note.
 `lore decide` writes these forms: `--supersedes` is repeatable, a value may end
-in ` (<scope>)`, and `--in-part` selects `Supersedes in part:`. Never delete a
-superseded entry in place. Cap: 60 active entries (no `Superseded by:`
-line), checked at every `lore prefer` write; at the cap, move superseded entries to
-`projects/<n>/decisions-archive.md` (same format, never loaded by
-default). At the cap with nothing superseded, append anyway and print
+in ` (<scope>)`, and `--in-part` selects `Supersedes in part:` (exit 2 unless
+the body has `Current state: <vault path>` or `--restates` is given). Never
+delete a superseded entry in place. A full supersession moves the replaced entry
+to `projects/<n>/decisions-archive.md` (same format, never loaded by default,
+keeps its `Superseded by:` marker, not Lore-stamped) at once; over 60 active
+entries (no `Superseded by:` line), any leftover superseded entries move too.
+The two files link to each other: `Superseded entries:
+[decisions-archive](/projects/<n>/decisions-archive.md)` under the
+`# Decisions — <n>` heading and `Current rules:
+[decisions](/projects/<n>/decisions.md)` under the archive's heading, written
+by `lore decide`; `lore check` reports `DECISIONS_ARCHIVE_UNLINKED=<file>` and
+`DECISIONS_MARKER_TARGET_NOT_FOUND=<file>:<line>` for a marker naming no heading. At the cap with nothing superseded, append anyway and print
 `Lore: decisions.md over cap (N active) — supersede or archive manually.`
 A superseded entry named by a context ref stays loadable on explicit
 request.
@@ -317,23 +330,25 @@ without its project name: the provenance tag reads `from local`, never the
 project's own name (#401); `lore fold` also rewrites local-only names to
 `local` in event lines.
 
-## `lore decide "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part] [--rule]`
+## `lore decide "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]`
 
 The single write path for a project decision from any session
 (`lore prefer` project-only calls the same writer). Run it, do not
 hand-edit `decisions.md`:
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part] [--rule]
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]
 ```
 
 Read `OUTCOME`, `CHANGED`, `ENTRY`, `ARCHIVED` and any `DECISIONS_*` line.
 `--supersedes` may repeat (several targets, one `Supersedes:` line joined by
-` and `); `--in-part` writes `Supersedes in part:` and the older entries stay
-active. Exit 10 = a `--supersedes` names no entry or several (list
+` and `); `--in-part` writes `Supersedes in part:` (the older entries stay
+active) and needs `Current state: <vault path>` in the body, else `--restates`:
+the entry restates the whole rule and the full `Supersedes:` is written (exit 2
+otherwise). The new entry always holds the complete current rule. Exit 10 = a `--supersedes` names no entry or several (list
 candidates, ask, write nothing); 2 = usage; 20 = resolution or I/O failure. The script appends
 the entry in the Decision format below, applies both markers, moves fully
-superseded entries to `decisions-archive.md` over the 60-active cap, warns
+superseded entries to `decisions-archive.md` at once (fully superseded) and over the 60-active cap, warns
 (`DECISIONS_OVER_CAP`, `DECISIONS_OVER_RULE_CAP`) over the 60-active and
 15-rule caps, and commits the vault. Output: `Lore: decision recorded (project: <n>).`
 Checks live in `decisions-lint.sh`, also run at SessionEnd (inverse markers) and
@@ -376,6 +391,11 @@ missing → say so and stop).
 4. List each flagged entry with its title, the identifiers searched, the
    grep evidence (hit counts) and the suggested
    `lore supersede "<title>"` line.
+5. Run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/decisions-lint.sh audit
+   projects/<n>/decisions.md` and list each `DECISIONS_PARTIAL_CHAIN=<file>:<line>`
+   (an active entry superseded in part twice or more): consolidate it with one
+   `lore decide ... --in-part --restates --supersedes` entry that restates the
+   whole current rule.
 
 Never supersede automatically and write nothing: the user confirms, then
 runs `lore supersede`.
