@@ -47,6 +47,19 @@ fixture "$TMP/d"
 printf 'test-x.sh\n' > "$TMP/d/scripts/lint-allowlist-unwired-tests.txt"
 c24 "$TMP/d" | grep -q '\[FAIL\]' && ok "allowlist entry without a reason still fails" || bad "allowlist entry without a reason still fails"
 
+fixture "$TMP/h"
+printf '1 scripts/test-x.sh\n' > "$TMP/h/scripts/ci-shards.txt"
+c24 "$TMP/h" | grep -q '\[FAIL\]' && bad "script on one shard passes check 24" || ok "script on one shard passes check 24"
+
+fixture "$TMP/i"
+printf '1 scripts/test-x.sh\n2 scripts/test-x.sh\n' > "$TMP/i/scripts/ci-shards.txt"
+c24 "$TMP/i" | grep -q 'listed 2 times' && ok "script on two shards fails check 24" || bad "script on two shards fails check 24"
+
+fixture "$TMP/j"
+printf '# no shards\n1 scripts/test-gone.sh\n' > "$TMP/j/scripts/ci-shards.txt"
+c24 "$TMP/j" | grep -q 'test-x.sh' && ok "script on no shard fails check 24" || bad "script on no shard fails check 24"
+c24 "$TMP/j" | grep -q 'does not exist' && ok "shard entry for a missing file fails check 24" || bad "shard entry for a missing file fails check 24"
+
 c24 "$REPO_ROOT" | grep -q '\[FAIL\]' && bad "this repo passes check 24" || ok "this repo passes check 24"
 
 echo "passed=$PASS failed=$FAIL"

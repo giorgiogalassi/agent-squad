@@ -749,6 +749,22 @@ when the draft says `Breaking: yes`.
 Users then run `claude plugin update` to pick the new version up. The rule
 lives in `scripts/plugin-version-bump.sh`.
 
+## CI: sharded hook tests
+
+`.github/workflows/hook-tests.yml` runs the executable test harnesses (`scripts/` and
+`lore/scripts/`) as four shards on ubuntu and macOS. Each script is listed on exactly
+one shard in `scripts/ci-shards.txt` (balanced by measured macOS duration; squad-lint
+check 24 fails a script listed twice or not at all). Run a shard locally with
+`bash scripts/ci-run-shard.sh <n>`. A `changes` job runs the macOS shards only when
+the PR touches shell code, hooks, test scripts or workflows; docs-only and prompt-only
+PRs run the ubuntu shards (plus the lint on macOS). The workflow has no `paths:` filter
+on purpose, so required checks never stay pending.
+
+**Fallback when a macOS job is cancelled for runner capacity** ("not acquired by Runner
+of type hosted"): re-run the job once. If it is cancelled again, run the shard locally
+on macOS (`bash scripts/ci-run-shard.sh <n>`, using the shard number from the job name)
+and record the shard, the result and the commit SHA in a PR comment.
+
 ## Evals (tier 2)
 
 `claude/evals/` holds six advisory `claude plugin eval` cases that the bash

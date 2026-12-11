@@ -1,9 +1,11 @@
 name: Hook tests
 
-# Runs the executable harness for claude/hooks/worktree.sh
-# (scripts/test-worktree.sh) on both Linux and macOS runners. The agent-squad tests
-# (scripts/) and the Lore tests (lore/scripts/, plugin `lore`) run as two jobs, each on
-# both platforms.
+# Runs the executable test harnesses (scripts/ and lore/scripts/) on Linux and macOS,
+# split into 4 shards listed in scripts/ci-shards.txt (#737). A `changes` job decides
+# the matrix: macOS shards run only when the PR touches shell code or hooks; docs-
+# and prompt-only PRs run the ubuntu shards. There is deliberately no workflow-level
+# `paths:` filter: a workflow skipped by `paths:` leaves its required checks pending
+# forever, while a skipped matrix leg does not.
 #
 # Dual-platform execution is load-bearing here, not general hygiene:
 # NEW-18a is a Linux-only defect (BSD `stat -f %m` returns the mtime;
@@ -19,471 +21,43 @@ name: Hook tests
 
 on:
   pull_request:
-    paths:
-      - "claude/hooks/worktree.sh"
-      - "lore/scripts/test-path-resolve.sh"
-      - "scripts/test-worktree.sh"
-      - "scripts/test-gh-shim.sh"
-      - "scripts/test-squad-common.sh"
-      - "scripts/test-squad-labels.sh"
-      - "scripts/test-squad-pr-desc.sh"
-      - "scripts/test-squad-route.sh"
-      - "scripts/test-squad-session.sh"
-      - "claude/hooks/squad-session.sh"
-      - "claude/core/hooks/squad-route.sh"
-      - "scripts/test-squad-progress.sh"
-      - "claude/core/hooks/squad-run.sh"
-      - "claude/hooks/squad-pr-desc.sh"
-      - "claude/core/hooks/squad-labels.sh"
-      - "scripts/test-squad-branch.sh"
-      - "claude/hooks/squad-branch.sh"
-      - "lore/scripts/test-lore-orient.sh"
-      - "lore/scripts/test-lore-env.sh"
-      - "lore/scripts/test-lore-links.sh"
-      - "lore/hooks/lore-links.sh"
-      - "lore/scripts/test-lore-migrate-links.sh"
-      - "lore/hooks/lore-migrate-links.sh"
-      - "lore/scripts/test-lore-journal-pointer.sh"
-      - "lore/hooks/lore-journal-pointer.sh"
-      - "lore/hooks/lore-orient.sh"
-      - "scripts/test-squad-incidents.sh"
-      - "claude/hooks/squad-incidents.sh"
-      - "claude/core/hooks/squad-common.sh"
-      - "scripts/test-squad-denials.sh"
-      - "claude/hooks/squad-denials.sh"
-      - "lore/scripts/test-lore-checkpoint.sh"
-      - "lore/scripts/test-decisions-lint.sh"
-      - "scripts/test-batch-audit.sh"
-      - "claude/hooks/batch-audit.sh"
-      - "lore/scripts/test-vault-check.sh"
-      - "lore/hooks/vault-check.sh"
-      - "lore/scripts/test-lore-index.sh"
-      - "lore/scripts/test-lore-session.sh"
-      - "lore/scripts/test-lore-nudge.sh"
-      - "lore/scripts/test-lore-guard.sh"
-      - "lore/hooks/decisions-lint.sh"
-      - "lore/hooks/lore-nudge.sh"
-      - "lore/hooks/lore-decide.sh"
-      - "lore/hooks/lore-checkpoint.sh"
-      - "scripts/test-cody-checkpoint.sh"
-      - "claude/hooks/cody-checkpoint.sh"
-      - "scripts/test-chisel-config-validate.sh"
-      - "claude/modules/readiness/hooks/chisel-config-validate.py"
-      - "claude/modules/readiness/skills/chisel/SKILL.md"
-      - "scripts/gh-shim/**"
-      - "claude/hooks/squad-stats.py"
-      - "scripts/test-squad-stats.sh"
-      - "claude/hooks/squad-atlas.py"
-      - "claude/hooks/squad-retro.py"
-      - "claude/core/hooks/squad-graph.py"
-      - "claude/core/hooks/squad_pylib.py"
-      - "scripts/test-squad-graph.sh"
-      - "scripts/test-squad-atlas.sh"
-      - "scripts/fixtures/**"
-      - "scripts/plugin-version-bump.sh"
-      - "scripts/test-plugin-version-bump.sh"
-      - "scripts/plugin-version-guard.sh"
-      - "scripts/test-plugin-version-guard.sh"
-      - "scripts/plugin-release-tag.sh"
-      - "scripts/test-plugin-release-tag.sh"
-      - "scripts/test-safe-tmproot.sh"
-      - "scripts/lib/**"
-      - "scripts/squad-lint.sh"
-      - "lore/scripts/test-lore-map.sh"
-      - "scripts/test-eval-scaffold.sh"
-      - "scripts/eval-plugin-dir.sh"
-      - "claude/evals/lib/**"
-      - "scripts/test-squad-env.sh"
-      - "claude/core/hooks/squad-env.sh"
-      - "scripts/test-squad-lore.sh"
-      - "lore/scripts/test-lore-cli-verbs.sh"
-      - "lore/scripts/test-lore-stamp.sh"
-      - "lore/scripts/test-lore-okf-writers.sh"
-      - "lore/scripts/test-lore-generated-readers.sh"
-      - "lore/scripts/test-lore-frontmatter-check.sh"
-      - "lore/scripts/test-lore-migrate.sh"
-      - "lore/scripts/test-vault-state-only.sh"
-      - "lore/hooks/lore"
-      - "lore/hooks/lore-common.sh"
-      - "claude/core/hooks/squad-lore"
-      - "lore/**"
-      - "claude/.claude-plugin/plugin.json"
-      - ".claude-plugin/marketplace.json"
-      - "claude/modules/readiness/hooks/squad-readiness.sh"
-      - "scripts/test-squad-readiness.sh"
-      - "claude/hooks/squad-suite.sh"
-      - "scripts/test-squad-suite.sh"
-      - "scripts/test-prompt-audit.sh"
-      - "scripts/test-prompt-audit-report.sh"
-      - "scripts/test-prompt-audit-dups.sh"
-      - "scripts/test-prompt-audit-instr.sh"
-      - "scripts/test-prompt-audit-fix.sh"
-      - "scripts/test-prompt-audit-budget.sh"
-      - "claude/modules/prompt-audit/**"
-      - "claude/core/prompt-budget.json"
-      - "scripts/test-adr-stub.sh"
-      - "scripts/test-core-standalone.sh"
-      - "scripts/test-create-ticket.sh"
-      - "scripts/test-forge-premises.sh"
-      - "lore/scripts/test-lore-checkpoint-worktree.sh"
-      - "lore/scripts/test-lore-client.sh"
-      - "lore/scripts/test-lore-commit.sh"
-      - "lore/scripts/test-lore-fold.sh"
-      - "lore/scripts/test-lore-local-excludes.sh"
-      - "lore/scripts/test-lore-mapverb.sh"
-      - "lore/scripts/test-lore-push.sh"
-      - "lore/scripts/test-lore-redact.sh"
-      - "lore/scripts/test-lore-root.sh"
-      - "lore/scripts/test-lore-status-seed.sh"
-      - "lore/scripts/test-public-name.sh"
-      - "scripts/test-reader-agent.sh"
-      - "lore/scripts/test-repo-mode.sh"
-      - "scripts/test-reven-finding-ids.sh"
-      - "scripts/test-squad-fix-parse.sh"
-      - "scripts/test-squad-incident-capture.sh"
-      - "scripts/test-squad-validate.sh"
-      - "lore/scripts/test-state-dir.sh"
-      - "scripts/test-ste-sh.sh"
-      - "lore/scripts/test-vault-auto-merge.sh"
-      - "lore/scripts/test-vault-closed-pr.sh"
-      - "lore/scripts/test-vault-ff.sh"
-      - "scripts/test-worktree-divergence.sh"
-      - ".github/workflows/hook-tests.yml"
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide the matrix
+        id: m
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          # Shell code, hooks, test harnesses, fixtures and workflows.
+          if printf '%s\n' "$files" | grep -qE '\.sh$|^lore/hooks/|^lore/scripts/|^claude/hooks/|^claude/core/hooks/|^claude/modules/[^/]+/hooks/|^scripts/|^claude/evals/lib/|^\.github/workflows/'; then
+            echo 'matrix={"os":["ubuntu-latest","macos-latest"],"shard":[1,2,3,4]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"os":["ubuntu-latest"],"shard":[1,2,3,4]}' >> "$GITHUB_OUTPUT"
+          fi
+
   test-worktree:
+    needs: changes
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run scripts/test-worktree.sh
-        run: bash scripts/test-worktree.sh
-
-      - name: Run scripts/test-gh-shim.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-gh-shim.sh; else bash scripts/test-gh-shim.sh; fi
-
-      - name: Run scripts/test-squad-common.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-common.sh; else bash scripts/test-squad-common.sh; fi
-
-      - name: Run scripts/test-squad-labels.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-labels.sh; else bash scripts/test-squad-labels.sh; fi
-
-      - name: Run scripts/test-squad-pr-desc.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-pr-desc.sh; else bash scripts/test-squad-pr-desc.sh; fi
-
-      - name: Run scripts/test-squad-route.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-route.sh; else bash scripts/test-squad-route.sh; fi
-      - name: Run scripts/test-squad-session.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-session.sh; else bash scripts/test-squad-session.sh; fi
-      - name: Run scripts/test-squad-progress.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-progress.sh; else bash scripts/test-squad-progress.sh; fi
-
-      - name: Run scripts/test-squad-readiness.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-readiness.sh; else bash scripts/test-squad-readiness.sh; fi
-
-      - name: Run scripts/test-squad-suite.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-suite.sh; else bash scripts/test-squad-suite.sh; fi
-
-      - name: Run scripts/test-squad-branch.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-branch.sh; else bash scripts/test-squad-branch.sh; fi
-
-      - name: Run scripts/test-squad-incidents.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-incidents.sh; else bash scripts/test-squad-incidents.sh; fi
-
-      - name: Run scripts/test-batch-audit.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-batch-audit.sh; else bash scripts/test-batch-audit.sh; fi
-
-      - name: Run scripts/test-cody-checkpoint.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-cody-checkpoint.sh; else bash scripts/test-cody-checkpoint.sh; fi
-
-      - name: Run scripts/test-squad-stats.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-stats.sh; else bash scripts/test-squad-stats.sh; fi
-
-      - name: Run scripts/test-plugin-version-bump.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-plugin-version-bump.sh; else bash scripts/test-plugin-version-bump.sh; fi
-
-      - name: Run scripts/test-plugin-version-guard.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-plugin-version-guard.sh; else bash scripts/test-plugin-version-guard.sh; fi
-
-      - name: Run scripts/test-plugin-release-tag.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-plugin-release-tag.sh; else bash scripts/test-plugin-release-tag.sh; fi
-
-      - name: Run scripts/test-chisel-config-validate.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-chisel-config-validate.sh; else bash scripts/test-chisel-config-validate.sh; fi
-
-      - name: Run scripts/test-safe-tmproot.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-safe-tmproot.sh; else bash scripts/test-safe-tmproot.sh; fi
-      - name: Run scripts/test-squad-env.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-env.sh; else bash scripts/test-squad-env.sh; fi
-      - name: Run scripts/test-squad-lore.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-lore.sh; else bash scripts/test-squad-lore.sh; fi
-      - name: Run scripts/test-eval-scaffold.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-eval-scaffold.sh; else bash scripts/test-eval-scaffold.sh; fi
-
-      - name: Run scripts/test-squad-atlas.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-atlas.sh; else bash scripts/test-squad-atlas.sh; fi
-
-      - name: Run scripts/test-squad-graph.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-graph.sh; else bash scripts/test-squad-graph.sh; fi
-
-      - name: Run scripts/test-prompt-audit.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit.sh; else bash scripts/test-prompt-audit.sh; fi
-
-      - name: Run scripts/test-prompt-audit-report.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-report.sh; else bash scripts/test-prompt-audit-report.sh; fi
-
-      - name: Run scripts/test-prompt-audit-dups.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-dups.sh; else bash scripts/test-prompt-audit-dups.sh; fi
-
-      - name: Run scripts/test-prompt-audit-instr.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-instr.sh; else bash scripts/test-prompt-audit-instr.sh; fi
-
-      - name: Run scripts/test-prompt-audit-fix.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-fix.sh; else bash scripts/test-prompt-audit-fix.sh; fi
-
-      - name: Run scripts/test-prompt-audit-budget.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-prompt-audit-budget.sh; else bash scripts/test-prompt-audit-budget.sh; fi
-
-      - name: Run scripts/test-adr-stub.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-adr-stub.sh; else bash scripts/test-adr-stub.sh; fi
-
-      - name: Run scripts/test-core-standalone.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-core-standalone.sh; else bash scripts/test-core-standalone.sh; fi
-
-      - name: Run scripts/test-create-ticket.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-create-ticket.sh; else bash scripts/test-create-ticket.sh; fi
-
-      - name: Run scripts/test-forge-premises.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-forge-premises.sh; else bash scripts/test-forge-premises.sh; fi
-
-      - name: Run scripts/test-reader-agent.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-reader-agent.sh; else bash scripts/test-reader-agent.sh; fi
-
-      - name: Run scripts/test-reven-finding-ids.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-reven-finding-ids.sh; else bash scripts/test-reven-finding-ids.sh; fi
-
-      - name: Run scripts/test-squad-fix-parse.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-fix-parse.sh; else bash scripts/test-squad-fix-parse.sh; fi
-
-      - name: Run scripts/test-squad-incident-capture.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-incident-capture.sh; else bash scripts/test-squad-incident-capture.sh; fi
-
-      - name: Run scripts/test-squad-validate.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-validate.sh; else bash scripts/test-squad-validate.sh; fi
-
-      - name: Run scripts/test-ste-sh.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-ste-sh.sh; else bash scripts/test-ste-sh.sh; fi
-
-      - name: Run scripts/test-worktree-divergence.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-worktree-divergence.sh; else bash scripts/test-worktree-divergence.sh; fi
-
-  test-lore:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Run lore/scripts/test-path-resolve.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-path-resolve.sh; else bash lore/scripts/test-path-resolve.sh; fi
-
-      - name: Run lore/scripts/test-lore-links.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-links.sh; else bash lore/scripts/test-lore-links.sh; fi
-
-      - name: Run lore/scripts/test-lore-migrate-links.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-migrate-links.sh; else bash lore/scripts/test-lore-migrate-links.sh; fi
-
-      - name: Run lore/scripts/test-lore-orient.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-orient.sh; else bash lore/scripts/test-lore-orient.sh; fi
-
-      - name: Run lore/scripts/test-lore-journal-pointer.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-journal-pointer.sh; else bash lore/scripts/test-lore-journal-pointer.sh; fi
-
-      - name: Run scripts/test-squad-denials.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-denials.sh; else bash scripts/test-squad-denials.sh; fi
-
-      - name: Run lore/scripts/test-lore-checkpoint.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-checkpoint.sh; else bash lore/scripts/test-lore-checkpoint.sh; fi
-
-      - name: Run lore/scripts/test-decisions-lint.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-decisions-lint.sh; else bash lore/scripts/test-decisions-lint.sh; fi
-
-      - name: Run lore/scripts/test-vault-check.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-vault-check.sh; else bash lore/scripts/test-vault-check.sh; fi
-
-      - name: Run lore/scripts/test-lore-index.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-index.sh; else bash lore/scripts/test-lore-index.sh; fi
-
-      - name: Run lore/scripts/test-lore-session.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-session.sh; else bash lore/scripts/test-lore-session.sh; fi
-
-      - name: Run lore/scripts/test-lore-nudge.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-nudge.sh; else bash lore/scripts/test-lore-nudge.sh; fi
-
-      - name: Run lore/scripts/test-lore-guard.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-guard.sh; else bash lore/scripts/test-lore-guard.sh; fi
-
-      - name: Run lore/scripts/test-vault-pr.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-vault-pr.sh; else bash lore/scripts/test-vault-pr.sh; fi
-
-      - name: Run lore/scripts/test-lore-map.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-map.sh; else bash lore/scripts/test-lore-map.sh; fi
-
-      - name: Run lore/scripts/test-lore-cli-verbs.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-cli-verbs.sh; else bash lore/scripts/test-lore-cli-verbs.sh; fi
-
-      - name: Run lore/scripts/test-lore-stamp.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-stamp.sh; else bash lore/scripts/test-lore-stamp.sh; fi
-
-      - name: Run lore/scripts/test-lore-okf-writers.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-okf-writers.sh; else bash lore/scripts/test-lore-okf-writers.sh; fi
-
-      - name: Run lore/scripts/test-lore-generated-readers.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-generated-readers.sh; else bash lore/scripts/test-lore-generated-readers.sh; fi
-
-      - name: Run lore/scripts/test-vault-state-only.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-vault-state-only.sh; else bash lore/scripts/test-vault-state-only.sh; fi
-
-      - name: Run lore/scripts/test-lore-frontmatter-check.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-frontmatter-check.sh; else bash lore/scripts/test-lore-frontmatter-check.sh; fi
-
-      - name: Run lore/scripts/test-lore-migrate.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-migrate.sh; else bash lore/scripts/test-lore-migrate.sh; fi
-
-      - name: Run lore/scripts/test-lore-checkpoint-worktree.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-checkpoint-worktree.sh; else bash lore/scripts/test-lore-checkpoint-worktree.sh; fi
-
-      - name: Run lore/scripts/test-lore-client.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-client.sh; else bash lore/scripts/test-lore-client.sh; fi
-
-      - name: Run lore/scripts/test-lore-commit.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-commit.sh; else bash lore/scripts/test-lore-commit.sh; fi
-
-      - name: Run lore/scripts/test-lore-fold.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-fold.sh; else bash lore/scripts/test-lore-fold.sh; fi
-
-      - name: Run lore/scripts/test-lore-local-excludes.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-local-excludes.sh; else bash lore/scripts/test-lore-local-excludes.sh; fi
-
-      - name: Run lore/scripts/test-lore-mapverb.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-mapverb.sh; else bash lore/scripts/test-lore-mapverb.sh; fi
-
-      - name: Run lore/scripts/test-lore-push.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-push.sh; else bash lore/scripts/test-lore-push.sh; fi
-
-      - name: Run lore/scripts/test-lore-redact.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-redact.sh; else bash lore/scripts/test-lore-redact.sh; fi
-
-      - name: Run lore/scripts/test-lore-root.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-root.sh; else bash lore/scripts/test-lore-root.sh; fi
-
-      - name: Run lore/scripts/test-lore-status-seed.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-status-seed.sh; else bash lore/scripts/test-lore-status-seed.sh; fi
-
-      - name: Run lore/scripts/test-public-name.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-public-name.sh; else bash lore/scripts/test-public-name.sh; fi
-
-      - name: Run lore/scripts/test-repo-mode.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-repo-mode.sh; else bash lore/scripts/test-repo-mode.sh; fi
-
-      - name: Run lore/scripts/test-state-dir.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-state-dir.sh; else bash lore/scripts/test-state-dir.sh; fi
-
-      - name: Run lore/scripts/test-vault-auto-merge.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-vault-auto-merge.sh; else bash lore/scripts/test-vault-auto-merge.sh; fi
-
-      - name: Run lore/scripts/test-vault-closed-pr.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-vault-closed-pr.sh; else bash lore/scripts/test-vault-closed-pr.sh; fi
-
-      - name: Run lore/scripts/test-vault-ff.sh (bash 3.2 on macOS)
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-vault-ff.sh; else bash lore/scripts/test-vault-ff.sh; fi
+      - name: Run shard ${{ matrix.shard }} (scripts/ci-shards.txt)
+        run: bash scripts/ci-run-shard.sh ${{ matrix.shard }}
