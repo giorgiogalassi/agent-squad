@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.47.2 — 2026-12-11
+
+### Fixed
+
+- [#776] squad-suite: cover lore/scripts tests (#780; closes #776)
+
 ## 1.47.1 — 2026-12-10
 
 ### Fixed
