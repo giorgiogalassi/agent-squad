@@ -319,6 +319,10 @@ On close, write `.squad/forge/output.yaml` and print exactly:
 
   Output written to <SQUAD_DIR>/forge/output.yaml
 
+Then record the output as a `note` event (existing kind; Lore missing exits 20 with its fix message,
+so a failed call is reported, never skipped):
+`bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-lore event --vault "$SQUAD_VAULT_PATH" --project "$SQUAD_DISPLAY_NAME" --source forge --kind note --key forge-output --line "wrote <path>"`.
+
 ```yaml
 type: fix | feature
 complexity: low | medium | high

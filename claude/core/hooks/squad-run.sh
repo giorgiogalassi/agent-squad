@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # squad-run.sh -- the squad's ralph-run.md and cody-checkpoint.env state (#593). Contract:
 # SCRIPT_CONTRACT.md. Bash 3.2 compatible; no jq. Reaches the vault only through `squad_lore`
-# (`lore root`, `lore progress append`); it sources and runs nothing under lore/.
+# (`lore root`, `lore progress append`, `lore event`); it sources and runs nothing under lore/.
 #
 # Usage:
 #   squad-run.sh run-write --from <file>             replace ralph-run.md
@@ -13,7 +13,8 @@
 #   squad-run.sh env-write --from <file>             replace cody-checkpoint.env atomically
 #   squad-run.sh where --file run|env                print the current copy's path
 #
-# Working state is written directly under the STATE_DIR of `lore root` (the session worktree in a
+# run-write, run-status, run-row and run-rename also record a `progress` event (source ralph, key #<issue>
+# for rows; #599). Working state is written directly under the STATE_DIR of `lore root` (the session worktree in a
 # PR-mode vault) and never committed here: the next `lore fold` snapshot-commits it. Reads use
 # `lore root --read`; a file missing in the write root is first copied from there.
 # Emits: OUTCOME=applied|unchanged, CHANGED=yes|no (where: FILE=<path>; env-write: FILE=<target>).
@@ -85,6 +86,19 @@ stage() {
     else : > "$W/$1"; fi
   fi
 }
+# ev_emit <key> <line>: report a run-state change as a `progress` event (#599; no new kind), source
+# ralph, project = the resolved display name. A refused event is exit 20, never a silent drop (Lore
+# missing is already exit 20 from `lore root` above). EMIT=0 silences it for inner edits.
+EMIT=1
+ev_emit() {
+  [ "$EMIT" = 1 ] || return 0
+  # No second resolve (#622): the read root is <vault>/projects/<display-name>/<state-dir>.
+  local _p _args
+  _p="$(dirname "$RD")"
+  _args=(--vault "$(dirname "$(dirname "$_p")")" --project "$(basename "$_p")" --source ralph --kind progress --line "$2")
+  [ -n "$1" ] && _args+=(--key "$1")
+  squad_lore event "${_args[@]}" >/dev/null || squad_fail 20 "run state written, event not recorded"
+}
 done_changed() { squad_emit OUTCOME applied; squad_emit CHANGED yes; exit 0; }
 unchanged() { squad_emit OUTCOME unchanged; squad_emit CHANGED no; exit 0; }
 norm_id() { local i="${1#\[}"; i="${i%\]}"; i="${i#\#}"; printf '%s' "$i"; }
@@ -140,6 +154,7 @@ row_apply() {
   done
   if cmp -s "$T" "$CUR"; then rm -f "$T"; [ "$CUR" = "$W/$REL" ] || rm -f "$W/$REL"; unchanged; fi
   mv "$T" "$W/$REL" || squad_fail 20 "cannot write $REL"
+  ev_emit "#$ID" "row #$ID: ${SETS[*]}"
   done_changed
 }
 
@@ -161,6 +176,7 @@ case "$VERB" in
     REL="ralph-run.md"; CUR="$(current "$REL")"
     [ -f "$CUR" ] && cmp -s "$CUR" "$FROM" && unchanged
     mkdir -p "$(dirname "$W/$REL")" && cp "$FROM" "$W/$REL" || squad_fail 20 "cannot write $REL"
+    ev_emit "" "batch started: ralph-run.md written"
     done_changed ;;
 
   run-status)
@@ -172,6 +188,7 @@ case "$VERB" in
     stage "$REL" || squad_fail 20 "cannot stage $REL"
     T="$W/$REL.tmp.$$"
     sed "s|^Status:.*|Status: $(printf '%s' "$VALUE" | sed 's/[\\&|]/\\&/g')|" "$W/$REL" > "$T" && mv "$T" "$W/$REL" || squad_fail 20 "cannot write $REL"
+    ev_emit "" "batch status: $VALUE"
     done_changed ;;
 
   run-row) row_apply ;;
@@ -212,7 +229,7 @@ case "$VERB" in
     }
     run_set() {  # run_set <issue> <set>...: the run-row edit, in a subshell of this invocation
       local iss="$1"; shift
-      _o="$(ISSUE="$iss"; SETS=("$@"); row_apply)" || return $?
+      _o="$(ISSUE="$iss"; SETS=("$@"); EMIT=0; row_apply)" || return $?
       case "$_o" in *CHANGED=yes*) ANY=yes ;; esac
     }
     SETA=("Branch=$BRANCH" "Head=$NHEAD"); [ -n "$NBASE" ] && SETA+=("Base=$NBASE")
@@ -232,5 +249,6 @@ case "$VERB" in
     if [ "$ANY" != yes ]; then rm -f "$BK"; unchanged; fi
     _o="$(squad_lore progress append --issue "$ISSUE" --line "$DESC (base: ${NBASE:-$OLDBASE}, head: $NHEAD, reviewed: ${REVIEWED:--}). ralph-run.md row updated")" || { rc=$?; rollback; exit $rc; }
     rm -f "$BK"
+    ev_emit "#$ID" "$DESC"
     done_changed ;;
 esac

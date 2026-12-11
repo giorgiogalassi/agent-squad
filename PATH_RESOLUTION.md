@@ -140,17 +140,18 @@ only when a config (local, tracked or session worktree) maps it. An unmapped non
 directory keeps `PROJECT_ROOT` and `DISPLAY_NAME` empty.
 
 `TRACKER_MODE` is resolved by the script, never passed by the model:
-detached mode is a safety property (privacy, user-owned tickets). It is
-read from `chisel.mode` in
-`<vault>/projects/<name>/.squad/chisel-config.json` (always the vault,
-never `SQUAD_DIR`) and is `connected` only when the file exists, `jq`
-can read it, and the value is exactly `connected`. Any doubt (file
-missing, `mode` key missing, unrecognized value, `jq` unavailable)
-yields `detached` plus one stderr line. Note the deliberate difference
-from Chisel's own config flow, where a config without `mode` is treated
-as `connected` for backward compatibility: here a missing `mode` is
-`detached`, because this value gates writes to a tracker and must fail
-safe.
+detached mode is a safety property (privacy, user-owned tickets). Lore
+itself names no tracker file (#740). By convention a `<name>-config.json`
+in the state dir with `<name>.mode` set to `connected` makes the project
+connected, with no env var and no registration, so Lore's own hooks (which
+call `path-resolve.sh` directly) resolve it the same as `squad-lore`. A
+client may instead pass the file name as `LORE_MODE_FILE` and the jq path
+of the mode key as `LORE_MODE_KEY`; when both are set they win over the
+convention. The value is `connected` only when `jq` can read it and it is
+exactly `connected`. Any doubt (file missing, key missing, unrecognized
+value, `jq` unavailable) yields `detached`, plus one stderr line when a
+named file is named but unusable. A missing mode is `detached` here, because this
+value gates writes to a tracker and must fail safe.
 
 `TRACKER_MODE` is about squad tickets only: where Chisel and Ralph write.
 It does not say where the project's real issue and PR live. Reven reads

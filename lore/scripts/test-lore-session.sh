@@ -5,6 +5,7 @@
 # skills' start lines (with "branch:") still pair in vault-check.sh. Plain bash
 # 3.2; fixture vaults only; a fake claude is first on PATH.
 set -u
+export LORE_GUARD_OFF=1   # these tests replay identical payloads; the guard is tested in test-lore-guard.sh (#598)
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MK="$REPO_ROOT/scripts/fixtures/make-fixture.sh"
 . "$(dirname "$0")/../../scripts/lib/test-tmp.sh"

@@ -128,7 +128,9 @@ check "repo context with JOURNAL pointer" "" "$(bash "$VC" check --vault "$V1" -
 # ---- --all: projects with no INDEX row and stray root files
 V4="$TMPROOT/v4"; mkvault "$V4"
 for n in orphan-a orphan-b orphan-c; do mkdir -p "$V4/projects/$n"; printf '# Status\nLast updated: 2026-10-25 10:00 by claude-code\n' > "$V4/projects/$n/status.md"; done
-printf 'loose\n' > "$V4/insights-fix-plan.md"; printf 'x\n' > "$V4/squad-incidents.tsv"
+printf 'loose\n' > "$V4/insights-fix-plan.md"; printf 'x\n' > "$V4/squad-incidents.tsv"; printf 'x\n' > "$V4/unknown-state.tsv"
+export XDG_DATA_HOME="$TMPROOT/xdg"; mkdir -p "$XDG_DATA_HOME/lore/root-files.d"
+printf 'squad-incidents.tsv\n' > "$XDG_DATA_HOME/lore/root-files.d/test-plugin"
 out="$(bash "$VC" check --vault "$V4" --all)"
 for n in orphan-a orphan-b orphan-c; do has "--all lists $n" "VAULT_PROJECT_NO_INDEX=$n" "$out"; done
 git -C "$V4" init -q >/dev/null 2>&1; printf 'projects/orphan-b/\n' >> "$V4/.git/info/exclude"
@@ -137,7 +139,8 @@ lacks "--all skips a local-only project (#351)" "VAULT_PROJECT_NO_INDEX=orphan-b
 for n in orphan-a orphan-c; do has "--all still lists shared $n" "VAULT_PROJECT_NO_INDEX=$n" "$outx"; done
 rm -rf "$V4/.git"
 has "--all lists stray root file" "VAULT_STRAY_ROOT=insights-fix-plan.md" "$out"
-lacks "--all ignores known root files" "VAULT_STRAY_ROOT=squad-incidents.tsv" "$out"
+lacks "--all ignores a root file registered in root-files.d" "VAULT_STRAY_ROOT=squad-incidents.tsv" "$out"
+has "--all still flags an unregistered stray .tsv" "VAULT_STRAY_ROOT=unknown-state.tsv" "$out"
 lacks "--all ignores CLAUDE.md" "VAULT_STRAY_ROOT=CLAUDE.md" "$out"
 out1="$(bash "$VC" check --vault "$V4" --project clean)"
 lacks "no --all: no vault-wide pass" "VAULT_STRAY_ROOT" "$out1"
@@ -310,11 +313,25 @@ best_ms() {
   done
   echo "$best"
 }
+# In CI (CI=true) the shared runner adds variance (418 ms and 473 ms seen on macOS
+# against a 400 ms budget, #716). There each budget is widened by 3x a baseline timed
+# in the same job: a no-op vault check on an empty fixture, best of 3, no injected
+# delay. Locally the budget stays as is.
+BASELINE_MS=0
+if [ "$HAVE_CLOCK" -eq 1 ] && [ "${CI:-}" = true ]; then
+  VB="$TMPROOT/vbase"; mkvault "$VB"
+  BASELINE_MS=$(TEST_BUDGET_DELAY_S=0 best_ms bash "$VC" check --vault "$VB" --project clean)
+  case "$BASELINE_MS" in ''|fail|*[!0-9]*) BASELINE_MS=0;; esac
+  echo "# CI baseline (no-op vault check, empty fixture): ${BASELINE_MS} ms"
+fi
+effective_budget() { echo $(($1 + 3 * BASELINE_MS)); }
 budget() { # budget <label> <budget_ms> <cmd...>
-  local label="$1" BUDGET_MS="$2"; shift 2
+  local label="$1" base="$2"; shift 2
   if [ "$HAVE_CLOCK" -eq 0 ]; then echo "skip - $label timing (python3 not found)"; return; fi
+  local BUDGET_MS; BUDGET_MS=$(effective_budget "$base")
   local ms; ms=$(best_ms "$@")
   if [ "$ms" = fail ]; then bad "$label command exited non-zero"; return; fi
+  echo "# $label: measured ${ms} ms, budget ${BUDGET_MS} ms (base ${base} ms + 3 x baseline ${BASELINE_MS} ms)"
   if [ "$ms" -lt "$BUDGET_MS" ]; then ok "$label under ${BUDGET_MS} ms (best of 3: ${ms} ms)"; else bad "$label took ${ms} ms (best of 3, budget ${BUDGET_MS} ms)"; fi
 }
 budget "400-file vault check" "$CHECK_BUDGET_MS" bash "$VC" check --vault "$V9" --project clean --vault-wide
@@ -326,6 +343,14 @@ printf '{"projects":{"%s":"clean"}}\n' "$PROJ9" > "$V9/lore-config.json"
 printf '[2026-10-21 11:55] [sidecar] start — A\n' > "$V9/projects/clean/.squad/session.log"
 orient9() { (cd "$PROJ9" && SECOND_BRAIN_PATH="$V9" bash "$TMPROOT/lore/hooks/lore-orient.sh" </dev/null); }
 budget "400-file full orientation" "$ORIENT_BUDGET_MS" orient9
+
+# The assertion must still fail on a real slowdown: a command taking 2x the effective
+# check budget has to exceed it (#716).
+if [ "$HAVE_CLOCK" -eq 1 ]; then
+  EB=$(effective_budget "$CHECK_BUDGET_MS")
+  slow_ms=$(best_ms sleep "$(python3 -c "print($EB * 2 / 1000)")")
+  if [ "$slow_ms" != fail ] && [ "$slow_ms" -ge "$EB" ]; then ok "timing assertion fails on a 2x slowdown (${slow_ms} ms vs budget ${EB} ms)"; else bad "timing assertion did not fail on a 2x slowdown (${slow_ms} ms vs budget ${EB} ms)"; fi
+fi
 
 # ---- unmapped project folders (#355)
 V5="$TMPROOT/v5"; mkvault "$V5"
@@ -353,45 +378,6 @@ printf '{"projects":{}}\n' > "$V6/lore-config.local.json"; printf '{ bad\n' > "$
 out="$(bash "$VC" check --vault "$V6" --all)"
 has "invalid tracked config is reported" "VAULT_CONFIG_INVALID=lore-config.json" "$out"
 lacks "invalid tracked config: no false unmapped" "VAULT_PROJECT_UNMAPPED=alpha" "$out"
-
-# ---- architecture.md drift (#404)
-V10="$TMPROOT/v10"; mkvault "$V10"
-R10="$TMPROOT/repo10"; mkdir -p "$R10"; git -C "$R10" init -q >/dev/null 2>&1
-mkdir -p "$V10/projects/clean/.squad"; ARCH10="$V10/projects/clean/.squad/architecture.md"
-printf '# arch\n' > "$ARCH10"; touch -t 202607010000 "$ARCH10"
-gc10() { # gc10 <date> <n>: a commit changing package.json
-  printf '{"n":%s}\n' "$2" > "$R10/package.json"; git -C "$R10" add package.json
-  GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git -C "$R10" -c user.name=t -c user.email=t@t commit -q -m "c$2"
-}
-printf 'a\n' > "$R10/readme"; git -C "$R10" add readme
-GIT_AUTHOR_DATE="2026-06-01T12:00:00" GIT_COMMITTER_DATE="2026-06-01T12:00:00" git -C "$R10" -c user.name=t -c user.email=t@t commit -q -m base
-gc10 2026-06-15T12:00:00 0
-out="$(bash "$VC" check --vault "$V10" --project clean --repo "$R10")"
-lacks "drift: package.json change before architecture.md is not counted" "ARCHITECTURE_DRIFT" "$out"
-for i in 1 2 3; do gc10 "2026-08-0${i}T12:00:00" "$i"; done
-out="$(bash "$VC" check --vault "$V10" --project clean --repo "$R10")"
-lacks "drift: 3 commits stay under the default of 30" "ARCHITECTURE_DRIFT" "$out"
-printf '{"chisel":{"mode":"detached","architecture_drift":{"days":60,"commits":2}}}\n' > "$V10/projects/clean/.squad/chisel-config.json"
-out="$(bash "$VC" check --vault "$V10" --project clean --repo "$R10")"
-has "drift: package.json changed after architecture.md" "ARCHITECTURE_DRIFT=117,3" "$out"
-check "drift: not computed without --repo" "" "$(bash "$VC" check --vault "$V10" --project clean)"
-has "drift: rendered" "architecture.md is 117 days old with 3 structural commits since; re-run /seed" "$(printf '%s\n' "VAULT_SCOPE=clean" "ARCHITECTURE_DRIFT=117,3" | bash "$VC" render)"
-printf '{"chisel":{"mode":"detached","architecture_drift":{"days":200,"commits":2}}}\n' > "$V10/projects/clean/.squad/chisel-config.json"
-lacks "drift: age under the configured days" "ARCHITECTURE_DRIFT" "$(bash "$VC" check --vault "$V10" --project clean --repo "$R10")"
-printf '{"chisel":{"mode":"detached","architecture_drift":{"days":60,"commits":2}}}\n' > "$V10/projects/clean/.squad/chisel-config.json"
-touch -t 202610250000 "$ARCH10"   # a fresh /seed rewrote it
-lacks "drift: gone after a fresh /seed" "ARCHITECTURE_DRIFT" "$(bash "$VC" check --vault "$V10" --project clean --repo "$R10")"
-
-# B1: age is the git commit date, not the mtime (a fresh clone resets mtimes).
-V11="$TMPROOT/v11"; mkvault "$V11"; git -C "$V11" init -q >/dev/null 2>&1
-mkdir -p "$V11/projects/clean/.squad"; ARCH11="$V11/projects/clean/.squad/architecture.md"
-printf '# arch\n' > "$ARCH11"; git -C "$V11" add projects/clean/.squad/architecture.md
-GIT_AUTHOR_DATE="2026-07-01T12:00:00" GIT_COMMITTER_DATE="2026-07-01T12:00:00" git -C "$V11" -c user.name=t -c user.email=t@t commit -q -m arch
-printf '{"chisel":{"mode":"detached","architecture_drift":{"days":60,"commits":2}}}\n' > "$V11/projects/clean/.squad/chisel-config.json"
-touch "$ARCH11"   # fresh clone: mtime is now, commit date is old
-has "drift: committed file ages by commit date, not mtime" "ARCHITECTURE_DRIFT=" "$(bash "$VC" check --vault "$V11" --project clean --repo "$R10")"
-printf '# arch v2\n' > "$ARCH11"   # uncommitted rewrite (fresh /seed): mtime is newer
-lacks "drift: dirty file uses its newer mtime" "ARCHITECTURE_DRIFT" "$(bash "$VC" check --vault "$V11" --project clean --repo "$R10")"
 
 # #685: WIKILINK_LEFTOVER warns on wikilinks outside code; exit code unchanged.
 V12="$TMPROOT/v12"; mkvault "$V12"

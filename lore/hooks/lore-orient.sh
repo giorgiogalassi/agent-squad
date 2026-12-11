@@ -20,6 +20,11 @@ HOOK_INPUT=""
 if [ ! -t 0 ]; then
   IFS= read -r -t 2 -d '' HOOK_INPUT || true
 fi
+# Once per firing (#598): a second registered copy with the same stdin exits silent.
+if [ -n "$HOOK_INPUT" ] && [ -f "$(dirname "${BASH_SOURCE[0]:-$0}")/lore-common.sh" ]; then
+  . "$(dirname "${BASH_SOURCE[0]:-$0}")/lore-common.sh" >/dev/null 2>&1
+  lore_guard orient "$HOOK_INPUT" || exit 0
+fi
 HOOK_SOURCE=""; HOOK_CWD=""; HOOK_SESSION=""
 if [ -n "$HOOK_INPUT" ]; then
   _hk() {
@@ -405,7 +410,7 @@ if [ -n "$WT_TOP" ] && [ "$WT_TOP" != "$ROOT" ] && [ -f "$WT_TOP/.git" ]; then
     OUTPUT="${OUTPUT}Each prompt a hook fetches origin and fast-forwards when safe; start each round's report with head before -> after and the base head.${NL}"
     case "$WT_BRANCH" in
       main|master|develop|release/*|hotfix/*)
-        OUTPUT="${OUTPUT}WARNING: $WT_BRANCH is a shared integration branch; Cody refuses to commit on it.${NL}" ;;
+        OUTPUT="${OUTPUT}WARNING: $WT_BRANCH is a shared integration branch; do not commit on it.${NL}" ;;
     esac
     _bref=""
     for _c in "$WT_BASE" "origin/$WT_BASE"; do
@@ -459,23 +464,6 @@ if [ -n "$WT_TOP" ] && [ "$WT_TOP" != "$ROOT" ] && [ -f "$WT_TOP/.git" ]; then
         fi
       done < <(cd "$WT_TOP" && lore_squad_optional worktree.sh env "$WT_TOP" 2>/dev/null)
     fi
-    # Per-session resources (#281). Owner = worktree name: stable across
-    # resume and compaction (session ids change), so the claim is idempotent;
-    # released by worktree.sh hook-remove, never at SessionEnd (resume).
-    _wtn="$(lore_squad_optional squad-session.sh owner --worktree "$WT_TOP" 2>/dev/null | sed -n 's/^OWNER=//p')"
-    [ -n "$_wtn" ] || _wtn="$(basename "$WT_TOP")"
-    _port="$(lore_squad_optional squad-session.sh port --owner "$_wtn" --worktrees "$(dirname "$WT_TOP")" 2>/dev/null | sed -n 's/^PORT=//p')"
-    _prof="$(lore_squad_optional squad-session.sh profile --owner "$_wtn" --scratch "$(git rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null | sed -n 's/^PROFILE_DIR=//p')"
-    if [ -n "$_port" ]; then
-      OUTPUT="${OUTPUT}Port: $_port (serve your dev server on it; also exported as SQUAD_PORT)${NL}"
-      if [ -n "${CLAUDE_ENV_FILE:-}" ] && ! grep -qx "export SQUAD_PORT=$_port" "$CLAUDE_ENV_FILE" 2>/dev/null; then
-        printf 'export SQUAD_PORT=%s\n' "$_port" >> "$CLAUDE_ENV_FILE" 2>/dev/null
-      fi
-    else
-      OUTPUT="${OUTPUT}Port: none free in 3100..3149; pick a free port yourself and say which.${NL}"
-    fi
-    [ -n "$_prof" ] && OUTPUT="${OUTPUT}Browser profile dir: $_prof${NL}Browser rule: use a headless Playwright context with that profile by default. Use the shared MCP browser only after \`bash ${_ss} browser-lock acquire --owner $_wtn\` succeeds (re-acquire before each browser pass, release when done); exit 10 means held, fall back to your own context, never wait.${NL}"
-    OUTPUT="${OUTPUT}Remote test data: name every remote entity you create or mutate in your report and restore it afterwards; do not touch entities another session may be using.${NL}"
     # Starting HEAD for SessionEnd (commits in THIS session, not the branch).
     if [ -n "$HOOK_SESSION" ]; then
       record_start_head "$PROJ"
@@ -551,51 +539,6 @@ if [ -f "$STATE/progress.txt" ]; then
   OUTPUT="${OUTPUT}progress.txt (tail):${NL}$(tail -n 5 "$STATE/progress.txt")${NL}"
 fi
 
-# Stale ralph-run.md rows (#479): a batch branch renamed or squashed after Ralph leaves
-# its row naming a branch that exists nowhere. One line per such row (at most 5), naming
-# the likely new branch: one whose name starts with the issue key, else one with the same
-# tree as the row's Reviewed commit. Ralph's States: pending|running|resolved|escalated|
-# skipped|needs-review. skipped rows are ignored; resolved rows (normally squash-merged
-# with the branch deleted) are reported only when a likely new branch is found; the
-# "no likely new branch" line is kept for rows still in flight.
-if [ -f "$STATE/ralph-run.md" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  _stale=""; _sn=0
-  _refs="$(git -C "$ROOT" for-each-ref --format='%(refname:short) %(tree)' refs/heads refs/remotes/origin 2>/dev/null)"
-  while IFS='|' read -r _iss _br _rev _st; do
-    [ "$_sn" -ge 5 ] && break
-    [ "$_st" = skipped ] && continue
-    [ -n "$_br" ] && [ "$_br" != "-" ] || continue
-    git -C "$ROOT" rev-parse --verify -q "refs/heads/$_br" >/dev/null 2>&1 && continue
-    git -C "$ROOT" rev-parse --verify -q "refs/remotes/origin/$_br" >/dev/null 2>&1 && continue
-    _key="${_iss#\#}"; _cand=""; _why=""
-    while read -r _r _t; do
-      _r="${_r#origin/}"; [ "$_r" = "$_br" ] && continue
-      case "$_r" in "$_key"|"$_key"-*|"$_key"_*|"$_key"/*) _cand="$_r"; _why="name starts with $_key"; break ;; esac
-    done <<< "$_refs"
-    if [ -z "$_cand" ] && [ -n "$_rev" ] && [ "$_rev" != "-" ]; then
-      _tree="$(git -C "$ROOT" rev-parse --verify -q "$_rev^{tree}" 2>/dev/null)"
-      if [ -n "$_tree" ]; then
-        while read -r _r _t; do
-          [ "$_t" = "$_tree" ] && { _cand="${_r#origin/}"; _why="same tree as reviewed $_rev"; break; }
-        done <<< "$_refs"
-      fi
-    fi
-    [ -z "$_cand" ] && case "$_st" in pending|running|escalated|needs-review) ;; *) continue ;; esac
-    if [ -n "$_cand" ]; then
-      _stale="${_stale}ralph-run.md row $_iss names branch $_br, which exists neither locally nor on origin; likely renamed to $_cand ($_why). Record it: squad-progress.sh run-rename --issue $_iss --branch $_cand${NL}"
-    else
-      _stale="${_stale}ralph-run.md row $_iss names branch $_br, which exists neither locally nor on origin; no likely new branch found. Record it: squad-progress.sh run-rename --issue $_iss --branch <new>${NL}"
-    fi
-    _sn=$((_sn + 1))
-  done < <(awk -F'|' '
-    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-    /^\|/ { if (!idx) { for (i = 2; i < NF; i++) { h = trim($i); if (h == "Branch") b = i; if (h == "Reviewed") r = i; if (h == "State") t = i; if (h == "Issue") idx = i }
-             next }
-             if ($0 ~ /^\|[-| ]+\|[ \t]*$/) next
-             print trim($2) "|" trim($b) "|" trim($r) "|" trim($t) }' "$STATE/ralph-run.md")
-  [ -n "$_stale" ] && OUTPUT="${OUTPUT}Stale batch branches:${NL}${_stale}"
-fi
-
 if [ -f "$STATE/session.log" ]; then
   OUTPUT="${OUTPUT}session.log (tail):${NL}$( [ -n "$SQUAD_COMMON_OK" ] && { tail -n 5 "$STATE/session.log" | lore_fence_render log -; } || echo "(session.log withheld: lore-common.sh missing, cannot fence third-party text)" )${NL}"
 fi
@@ -632,15 +575,6 @@ if [ -x "$HOOK_DIR/vault-check.sh" ]; then
 fi
 if [ -z "$HEALTH" ] && [ ! -x "$HOOK_DIR/vault-check.sh" ] && [ -f "$STATUS" ] && [ "$(wc -w < "$STATUS" | tr -d ' ')" -gt 300 ]; then
   SIGNALS="${SIGNALS}status.md over budget; next rebuild compresses${NL}"
-fi
-# Recurring squad incidents (one awk pass inside the store script). Silent
-# when the script or store is missing.
-_si="$(lore_squad_path squad-incidents.sh)" || _si=""
-if [ -n "$_si" ]; then
-  _rec="$(bash "$_si" summary 2>/dev/null | sed -n 's/^RECURRING=//p')"
-  case "$_rec" in ''|*[!0-9]*|0) ;; *)
-    SIGNALS="${SIGNALS}${_rec} recurring squad incidents: run $_si summary${NL}" ;;
-  esac
 fi
 # Decisions lint findings left by the last SessionEnd (read-only here; the
 # human text comes from decisions-lint.sh render, shared with `lore check`).

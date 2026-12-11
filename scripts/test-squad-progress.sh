@@ -8,6 +8,7 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(dirname "$0")/lib/test-tmp.sh"
 test_tmp_init test-squad-progress
+export LORE_GUARD_OFF=1   # the pr and direct loops replay one identical hook payload; the once-per-firing guard (#598) is tested in test-lore-guard.sh
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL - $1"; }
@@ -406,6 +407,15 @@ sr run-status --value done; check "run-status without ralph-run.md: exit 10" 10 
 sr run-write --from "$TMPROOT/run.md"; sr run-row --issue 5 --set Status=done
 check "run-row --issue 5 (no #): unknown column Status is exit 10" 10 "$RC"
 sr run-row --issue 5 --set State=done; check "run-row bare issue id: applied" "OUTCOME=applied" "$(printf '%s\n' "$OUT" | sed -n 1p)"
+# 11b (#599): run-state changes are `progress` events from source ralph, key #<issue>.
+IBX="$V/projects/proj/.squad/inbox"
+evgrep() { grep -l "$1" "$IBX"/*.ev 2>/dev/null | wc -l | tr -d ' '; }
+check "run-row: progress event, key #5" 1 "$(grep -l '^KEY=#5$' "$IBX"/*.ev | xargs grep -l '^KIND=progress$' | xargs grep -l '^SOURCE=ralph$' | wc -l | tr -d ' ')"
+check "run-write: batch start event" 1 "$(evgrep '^LINE=batch started')"
+sr run-status --value finished; check "run-status: batch status event" 1 "$(evgrep '^LINE=batch status: finished')"
+sr run-row --issue 5 --set State=done; check "run-row repeat (unchanged): no second event" 1 "$(grep -l '^KEY=#5$' "$IBX"/*.ev | wc -l | tr -d ' ')"
+SECOND_BRAIN_PATH="$V" bash "$TMPROOT/hooks/lore" fold --vault "$V" >/dev/null 2>&1
+check "run-row event reaches events.log after fold" 1 "$(grep -c '\[ralph\] \[progress\] #5 row #5' "$V/projects/proj/.squad/events.log")"
 printf 'A=1\n' > "$TMPROOT/e.env"
 sr env-write --from "$TMPROOT/e.env"; check "env-write: applied" "0 OUTCOME=applied CHANGED=yes" "$RC $(printf '%s' "$OUT" | grep -v '^FILE=' | tr '\n' ' ' | sed 's/ $//')"
 EF="$(printf '%s\n' "$OUT" | sed -n 's/^FILE=//p')"

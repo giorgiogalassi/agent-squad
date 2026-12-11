@@ -18,6 +18,7 @@ PROJ="$TMPROOT/proj"
 git init -q "$PROJ"
 VAULT="$TMPROOT/vault"
 CFG="$VAULT/projects/proj/.squad/chisel-config.json"
+export LORE_MODE_FILE=chisel-config.json LORE_MODE_KEY=chisel.mode  # set by squad-lore in agent-squad
 mkdir -p "$(dirname "$CFG")"
 
 # Shim dir with every tool the script needs except jq.
@@ -70,6 +71,19 @@ if command -v jq >/dev/null 2>&1; then
   check "connected -> connected, silent" connected 0
 else
   bad "connected case needs jq on PATH"
+fi
+
+# #740 regression: real sessions call path-resolve.sh with no LORE_MODE_* exported.
+if command -v jq >/dev/null 2>&1; then
+  echo '{"chisel":{"mode":"connected"}}' > "$CFG"
+  M="$(cd "$PROJ" && env -u LORE_MODE_FILE -u LORE_MODE_KEY SECOND_BRAIN_PATH="$VAULT" "$BASH" "$PR" 2>/dev/null | sed -n 's/^TRACKER_MODE=//p')"
+  [ "$M" = connected ] && ok "#740: no LORE_MODE_* env, <name>-config.json connected -> connected" || bad "#740: no env connected -> [$M]"
+  echo '{"chisel":{"mode":"detached"}}' > "$CFG"
+  M="$(cd "$PROJ" && env -u LORE_MODE_FILE -u LORE_MODE_KEY SECOND_BRAIN_PATH="$VAULT" "$BASH" "$PR" 2>/dev/null | sed -n 's/^TRACKER_MODE=//p')"
+  [ "$M" = detached ] && ok "#740: no env, detached -> detached" || bad "#740: no env detached -> [$M]"
+  rm -f "$CFG"
+  M="$(cd "$PROJ" && env -u LORE_MODE_FILE -u LORE_MODE_KEY SECOND_BRAIN_PATH="$VAULT" "$BASH" "$PR" 2>/dev/null | sed -n 's/^TRACKER_MODE=//p')"
+  [ "$M" = detached ] && ok "#740: no env, no config -> detached" || bad "#740: no env no config -> [$M]"
 fi
 
 # ---- lore-config.local.json (#355): untracked mappings merged over lore-config.json

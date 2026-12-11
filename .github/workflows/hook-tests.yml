@@ -49,7 +49,8 @@ on:
       - "scripts/test-squad-incidents.sh"
       - "claude/hooks/squad-incidents.sh"
       - "claude/core/hooks/squad-common.sh"
-      - "lore/scripts/test-lore-incidents.sh"
+      - "scripts/test-squad-denials.sh"
+      - "claude/hooks/squad-denials.sh"
       - "lore/scripts/test-lore-checkpoint.sh"
       - "lore/scripts/test-decisions-lint.sh"
       - "scripts/test-batch-audit.sh"
@@ -59,6 +60,7 @@ on:
       - "lore/scripts/test-lore-index.sh"
       - "lore/scripts/test-lore-session.sh"
       - "lore/scripts/test-lore-nudge.sh"
+      - "lore/scripts/test-lore-guard.sh"
       - "lore/hooks/decisions-lint.sh"
       - "lore/hooks/lore-nudge.sh"
       - "lore/hooks/lore-decide.sh"
@@ -82,6 +84,8 @@ on:
       - "scripts/test-plugin-version-bump.sh"
       - "scripts/plugin-version-guard.sh"
       - "scripts/test-plugin-version-guard.sh"
+      - "scripts/plugin-release-tag.sh"
+      - "scripts/test-plugin-release-tag.sh"
       - "scripts/test-safe-tmproot.sh"
       - "scripts/lib/**"
       - "scripts/squad-lint.sh"
@@ -225,6 +229,10 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-plugin-version-guard.sh; else bash scripts/test-plugin-version-guard.sh; fi
 
+      - name: Run scripts/test-plugin-release-tag.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-plugin-release-tag.sh; else bash scripts/test-plugin-release-tag.sh; fi
+
       - name: Run scripts/test-chisel-config-validate.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-chisel-config-validate.sh; else bash scripts/test-chisel-config-validate.sh; fi
@@ -348,9 +356,9 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-journal-pointer.sh; else bash lore/scripts/test-lore-journal-pointer.sh; fi
 
-      - name: Run lore/scripts/test-lore-incidents.sh (bash 3.2 on macOS)
+      - name: Run scripts/test-squad-denials.sh (bash 3.2 on macOS)
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-incidents.sh; else bash lore/scripts/test-lore-incidents.sh; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash scripts/test-squad-denials.sh; else bash scripts/test-squad-denials.sh; fi
 
       - name: Run lore/scripts/test-lore-checkpoint.sh (bash 3.2 on macOS)
         run: |
@@ -375,6 +383,10 @@ jobs:
       - name: Run lore/scripts/test-lore-nudge.sh (bash 3.2 on macOS)
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-nudge.sh; else bash lore/scripts/test-lore-nudge.sh; fi
+
+      - name: Run lore/scripts/test-lore-guard.sh (bash 3.2 on macOS)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash lore/scripts/test-lore-guard.sh; else bash lore/scripts/test-lore-guard.sh; fi
 
       - name: Run lore/scripts/test-vault-pr.sh (bash 3.2 on macOS)
         run: |

@@ -5,14 +5,14 @@
 # lore_squad_optional, which does nothing when the squad script is not installed.
 #
 # Functions that EXIT the calling script:   lore_fail
-# Functions that RETURN a code (no exit):   lore_resolve, lore_emit, lore_incident,
+# Functions that RETURN a code (no exit):   lore_resolve, lore_emit,
 #                                           lore_local_only, lore_public_name,
 #                                           lore_vault_pr_mode, lore_vault_wt,
 #                                           lore_vault_commit, lore_vault_finish
 # Return codes: lore_resolve 0/20; lore_emit 0/2.
 #
 # Duplicated from squad-common.sh (a copy on each side, #590): lore_fail, lore_emit,
-# lore_resolve, lore_incident. Every other function below moved out of squad-common.sh.
+# lore_resolve. Every other function below moved out of squad-common.sh.
 # Environment variables keep their SQUAD_ names (SQUAD_FETCH_TIMEOUT, SQUAD_VAULT_PUSHED,
 # SQUAD_FIRST_PARTY, ...): they are part of the tested interface.
 
@@ -20,10 +20,8 @@
 LORE_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # lore_squad_path <script>: print the path of a squad script installed beside the plugin
-# (claude/hooks/<script>, or claude/core/hooks/<script> for squad-progress.sh) and return 0;
-# return 1 when it is not there (Lore used alone).
-# The single place Lore looks outside its own directory; allowlisted by squad-lint.sh
-# check 22 for squad-incidents.sh, squad-progress.sh and squad-session.sh. D11 removes it.
+# (claude/hooks/<script> or claude/core/hooks/<script>) and return 0; return 1 when it is
+# not there (Lore used alone). The single place Lore looks outside its own directory.
 lore_squad_path() {
   local d p
   for d in hooks core/hooks; do
@@ -50,6 +48,45 @@ lore_squad_has_skill() {
   [ -d "$LORE_HOOKS_DIR/../../skills/$1" ] # lint:lore-own-ok
 }
 
+# lore_guard <action> <payload>: once-per-firing guard for the hook entry points (#598).
+# Returns 0 when this copy may run the action, 1 when another copy already took it.
+# Two registered copies of one Lore hook (e.g. lore and an old agent-squad) receive the same
+# stdin; the first one to create <guard-dir>/<key> wins, the other returns 1 and the caller
+# exits 0 with no stdout. The claim is a noclobber redirect (O_EXCL, done by bash itself, like
+# the vault lock of #719), not `mkdir`: the uutils mkdir that Ubuntu 26.04 ships returned 0 to
+# both of two racing copies on CI (#769). key = <action>-<cksum of the full payload>-<transcript byte size at
+# firing>; the action keeps lore-env.sh and lore-orient.sh (same SessionStart payload) apart,
+# and the size makes consecutive Stop turns (a growing transcript) distinct. session_id is not
+# a key part of its own (it is only inside the payload checksum), but its presence is checked: a
+# payload with neither transcript_path nor session_id cannot tell one firing from the next, so it
+# bypasses the guard. An empty payload and LORE_GUARD_OFF=1 never guard either. Entries older
+# than 24 hours (marker files, and dirs left by the mkdir guard) are removed here, on every call. Not used by the `lore checkpoint --note` CLI. Never
+# fails the hook: any error to create the guard root lets the action run.
+lore_guard() {
+  local action="$1" payload="${2:-}" root tp size sum key
+  [ -z "${LORE_GUARD_OFF:-}" ] || return 0
+  [ -n "$payload" ] || return 0
+  command -v cksum >/dev/null 2>&1 || return 0
+  root="${LORE_GUARD_DIR:-${TMPDIR:-/tmp}/lore-guard}"   # LORE_GUARD_DIR: test override
+  mkdir -p "$root" 2>/dev/null || return 0
+  find "$root" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  if command -v jq >/dev/null 2>&1; then
+    tp="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null)"
+  else
+    tp="$(printf '%s' "$payload" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  fi
+  # A payload with neither a transcript path nor a session id cannot tell one firing from the
+  # next (its key would repeat for 24 hours): never guard it, run the action.
+  if [ -z "$tp" ]; then
+    case "$payload" in *'"session_id"'*) ;; *) return 0 ;; esac
+  fi
+  size=0
+  [ -n "$tp" ] && [ -f "$tp" ] && size="$(wc -c < "$tp" 2>/dev/null | tr -d ' ')"
+  sum="$(printf '%s' "$payload" | cksum | tr -s ' ' '-')"
+  key="$action-$sum-${size:-0}"
+  ( set -C; : > "$root/$key" ) 2>/dev/null
+}
+
 # lore_fail <code> <reason>: one stderr line, then exit <code>.
 lore_fail() {
   local code="$1"; shift
@@ -57,16 +94,6 @@ lore_fail() {
   reason="$(printf '%s' "$*" | tr '\n' ' ')"
   printf '%s\n' "$reason" >&2
   exit "$code"
-}
-
-# lore_incident <component> <exit> <reason> [kind]: record an incident through
-# squad-incidents.sh when installed; silent, never fails, a no-op without it.
-lore_incident() {
-  lore_squad_optional squad-incidents.sh record --source script \
-    --kind "${4:-failure}" --component "${1:-}" --exit "${2:-}" --reason "${3:-}" \
-    --project "${DISPLAY_NAME:-}" --session "${CLAUDE_SESSION_ID:-}" \
-    >/dev/null 2>&1 || true
-  return 0
 }
 
 # lore_resolve: run path-resolve.sh and export VAULT_PATH, PROJECT_ROOT, DISPLAY_NAME,
@@ -122,11 +149,9 @@ lore_state_name() {
 # Local-only state (#455): written into the vault checkout or a session worktree,
 # never committed. `projects/*/` patterns are relative to the repo root and
 # `*` stops at `/`. Everything else under projects/<n>/ (progress.txt,
-# ralph-run.md, session.log, status.md, decisions.md, <state>/graph-timeline.jsonl,
-# knowledge files) is committed working state and must stay trackable.
+# session.log, status.md, decisions.md, <state>/*, knowledge files) is committed working state and must stay trackable.
 # The single list; <state> stands for the state directory name.
-SQUAD_LOCAL_ONLY_PATTERNS='projects/*/.lore-checkpoint.log
-projects/*/.cody-checkpoint.log
+SQUAD_LOCAL_ONLY_PATTERNS='projects/*/.*.log
 projects/*/.decisions-lint
 projects/*/<state>/inbox/
 projects/*/<state>/sessions/
@@ -246,7 +271,7 @@ lore_vault_auto_merge_pats() {
 # ref as is), never from the working copy or a branch, so a branch cannot widen its own
 # list. Absent, empty, malformed or not a list: no list. Non-string entries are ignored.
 # Default value to document, never written into a vault by Lore:
-#   ["projects/*/status.md", "projects/*/decisions.md", "digests/**", "squad-incidents.tsv"]
+#   ["projects/*/status.md", "projects/*/decisions.md", "digests/**", "*.tsv"]
 # Matching: a pattern is anchored to the whole vault-relative path (no basename match).
 # "*" matches within one path segment and never crosses "/"; "**" as a whole segment
 # matches one or more whole segments ("digests/**" matches digests/x.md and
@@ -572,7 +597,7 @@ EOF_LEFT
        && GIT_INDEX_FILE="$idx2" git -C "$new" apply --cached --3way "$patch" >/dev/null 2>&1 \
        && tree="$(GIT_INDEX_FILE="$idx2" git -C "$new" write-tree 2>/dev/null)" && [ -n "$tree" ]; then
       if lore_vault_carry_write "$new" "$tree" "$td/paths"; then
-        lore_vault_carry_forget "$v" "$old"
+        lore_vault_carry_drop "$v" "$old"
         git -C "$old" reset -q --hard HEAD >/dev/null 2>&1
         while IFS= read -r -d '' f; do rm -f -- "$old/$f"; done < "$td/untracked"
         rm -rf "$td"
@@ -638,8 +663,8 @@ lore_vault_carry_record() {
   return 0
 }
 
-# lore_vault_carry_forget <vault> <old>: drop <old> from the pending record.
-lore_vault_carry_forget() {
+# lore_vault_carry_drop <vault> <old>: drop <old> from the pending record.
+lore_vault_carry_drop() {
   local f; f="$(lore_vault_carry_file "$1" pending)" || return 0
   [ -f "$f" ] || return 0
   if awk -F '\t' -v o="$2" '$1 != o' "$f" > "$f.$$" 2>/dev/null; then mv "$f.$$" "$f" 2>/dev/null; else rm -f "$f.$$"; fi
@@ -1238,7 +1263,23 @@ lore_emit() {
 # can claim a first-party name. Lines with no `[source]` prefix count as first-party
 # and stay in place: the squad's own writers and older vault lines carry none, and
 # fencing them would hide the squad's state.
-SQUAD_FIRST_PARTY="${SQUAD_FIRST_PARTY:-agent-squad lore claude-code cody ralph reven archy atlas chisel forge retro seed}"
+# Default: lore and claude-code, plus every name listed in a file of the drop-in directory
+# ${XDG_DATA_HOME:-$HOME/.local/share}/lore/first-party.d/ (one registration file per plugin).
+# lore_root_files: vault root files other plugins own (not stray), from the drop-in directory
+# ${XDG_DATA_HOME:-$HOME/.local/share}/lore/root-files.d/ (names, whitespace-separated). Output is space-padded.
+lore_root_files() {
+  local d="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/root-files.d" f
+  printf ' '
+  for f in "$d"/*; do [ -f "$f" ] && printf '%s ' "$(tr '\n' ' ' < "$f" 2>/dev/null)"; done
+  return 0
+}
+lore_first_party() {
+  local d="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/first-party.d" f
+  printf 'lore claude-code'
+  for f in "$d"/*; do [ -f "$f" ] && printf ' %s' "$(tr '\n' ' ' < "$f" 2>/dev/null)"; done
+  return 0
+}
+SQUAD_FIRST_PARTY="${SQUAD_FIRST_PARTY:-$(lore_first_party)}"
 lore_fence_render() {
   awk -v mode="$1" -v fp="$SQUAD_FIRST_PARTY" '
     function src(l,  m, p) {

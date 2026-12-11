@@ -43,7 +43,7 @@ render() {
     v="${v//\\\\/\\}" # undo the awk esc() doubling of backslashes
     case "$k" in
       DECISIONS_FILE) echo "decisions.md: file is $v" ;;
-      DECISIONS_BULLETS) echo "decisions.md: $v entries use '- [YYYY-MM-DD]' bullets, invisible to the Forge/Ralph decisions window; convert to '## [YYYY-MM-DD]' headings" ;;
+      DECISIONS_BULLETS) echo "decisions.md: $v entries use '- [YYYY-MM-DD]' bullets, invisible to the decisions window; convert to '## [YYYY-MM-DD]' headings" ;;
       DECISIONS_MISSING_INVERSE) echo "decisions.md: $v lacks the inverse marker; lore decide --supersedes or the next SessionEnd adds it" ;;
       DECISIONS_TARGET_NOT_FOUND) echo "decisions.md: $v matches no entry" ;;
       DECISIONS_CITES_WITHOUT_MARKER) echo "decisions.md: entry $v without a Supersedes marker; run lore decide --supersedes or edit" ;;

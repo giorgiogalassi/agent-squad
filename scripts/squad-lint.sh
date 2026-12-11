@@ -937,6 +937,20 @@ check_tests_wired() {
   [ "$VIOLATIONS" -eq "$before" ] && ok "every scripts/test-*.sh is wired or allowlisted"
 }
 
+# ---------------------------------------------------------------------
+# Check 25: lore/hooks names no agent-squad concept (#740).
+# Lore is a separate plugin; its hooks carry no squad file or agent names.
+# ---------------------------------------------------------------------
+check_lore_hooks_ban_list() {
+  local before="$VIOLATIONS" f hit
+  section "25. lore/hooks names no ralph-run, cody, forge, chisel, archy, squad-incidents or squad-session"
+  while IFS= read -r f; do
+    hit="$(grep -inE 'ralph-run|cody|forge|chisel|archy|squad-incidents|squad-session' "$f" 2>/dev/null | head -n 1)"
+    [ -n "$hit" ] && fail "$f: names a squad concept (${hit%%:*}: move it to agent-squad or use a generic term)"
+  done < <(find lore/hooks -type f 2>/dev/null | sort)
+  [ "$VIOLATIONS" -eq "$before" ] && ok "no file under lore/hooks names a squad concept"
+}
+
 
 check_path_resolution_protocol
 check_parity
@@ -962,6 +976,7 @@ check_no_removed_ready_refs
 check_lore_own_library
 check_lore_through_squad_lore
 check_tests_wired
+check_lore_hooks_ban_list
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then
