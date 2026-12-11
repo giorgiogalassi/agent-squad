@@ -417,9 +417,12 @@ check "fix: other exit 10 still fails with 10" 10 "$rc"
 
 # FIXED_* only after the commit succeeded (#806): a refused commit prints none of them.
 VN="$TMPROOT/vfp"; mkfixvault "$VN"
-out="$(STUB_COMMIT=other bash "$VC" check --fix --vault "$VN" --project clean 2>/dev/null)"; rc=$?
+out="$(STUB_COMMIT=other bash "$VC" check --fix --vault "$VN" --project clean 2>"$TMPROOT/vfp.err")"; rc=$?
 check "fix: refused commit exits non-zero" 10 "$rc"
 lacks "fix: refused commit prints no FIXED_ line" "FIXED_" "$out"
+# The stdout buffer must not swallow the error: the reason is on stderr, stdout stays empty.
+has "fix: refused commit reason is on stderr" "vault commit not made" "$(cat "$TMPROOT/vfp.err")"
+check "fix: refused commit leaves stdout empty" "" "$out"
 
 # --fix in a PR-mode vault with open session worktrees (#806), real `lore commit`: each fix is
 # written and committed in the worktree of its own scope; unrelated untracked files stay put.
