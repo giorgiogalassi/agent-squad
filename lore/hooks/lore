@@ -1107,7 +1107,12 @@ case "$VERB" in
   progress) exec bash "$HOOK_DIR/lore-progress.sh" "$@" ;;
   checkpoint) cmd_checkpoint "$@" ;;
   decide)  exec bash "$HOOK_DIR/lore-decide.sh" "$@" ;;
-  check)   exec bash "$HOOK_DIR/vault-check.sh" "$@" ;;
+  # `lore check [--fix|--all|...]` runs vault-check.sh's `check`; `lore check render` and the
+  # legacy `lore check check ...` pass through, so no double verb reaches the script (#804).
+  check)   case "${1:-}" in
+             check|render) exec bash "$HOOK_DIR/vault-check.sh" "$@" ;;
+             *) exec bash "$HOOK_DIR/vault-check.sh" check "$@" ;;
+           esac ;;
   status-seed) exec bash "$HOOK_DIR/lore-status-seed.sh" "$@" ;;
   journal-pointer) exec bash "$HOOK_DIR/lore-journal-pointer.sh" "$@" ;;
   index-path) cmd_index_path "$@" ;;
