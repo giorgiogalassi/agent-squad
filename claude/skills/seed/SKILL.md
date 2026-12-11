@@ -271,7 +271,7 @@ file does not exist, create `<vault>/index.md`:
 ---
 okf_version: "0.3"
 title: Second Brain Index
-description: Entry point for the second-brain vault: active project, project status rows and preferences.
+description: "Entry point for the second-brain vault: active project, project status rows and preferences."
 license: LicenseRef-Proprietary
 tags: [index]
 ---

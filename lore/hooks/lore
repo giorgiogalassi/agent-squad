@@ -897,6 +897,15 @@ migrate_index_rows() {
   awk '/^## / { insec = ($0 == "## Projects") } insec && substr($0, 1, 1) == "|" { gsub(/[[:space:]]+/, " "); print }' "$1" | sort -u
 }
 
+# migrate_fm_quote <value>: the value as a YAML scalar. A plain value containing ": "
+# is double-quoted with \ and " escaped, so the checker does not read it as colon-space-in-plain-value (#805).
+migrate_fm_quote() {
+  case "$1" in  # already-quoted values (okf_version) and flow lists never contain ": "
+    *": "*) printf '"%s"\n' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
 # migrate_index_build <src> <out>: <src> with the missing bundle keys added to its frontmatter (a
 # new block when it has none); prints one "add-key <key>" line per key added.
 migrate_index_build() {
@@ -915,7 +924,7 @@ migrate_index_build() {
       license) v="LicenseRef-Proprietary" ;;
       tags) v="[index]" ;;
     esac
-    new="${new}${k}: ${v}"$'\n'
+    new="${new}${k}: $(migrate_fm_quote "$v")"$'\n'
     echo "add-key $k"
   done
   { echo "---"; printf '%s' "$new"; cat "$out.fm"; echo "---"; cat "$out.body"; } > "$out"
