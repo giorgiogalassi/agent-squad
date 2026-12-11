@@ -265,13 +265,15 @@ lint() { # lint <check|fix> <file> <newkeys>
     next
   }
   pass == 2 && out != "" {
+    isa = ($0 ~ /^<a id="[^"]*"><\/a>$/)
     if (pend != "") {
-      if ($0 ~ /^<a id="[^"]*"><\/a>$/) print > out
+      if (isa) print > out
       printf "%s", pend > out
-      if ($0 !~ /^<a id="[^"]*"><\/a>$/) print > out
-      pend = ""; next
-    }
-    print > out
+      if (!isa) print > out
+      pend = ""
+      if (isa) next
+    } else print > out
+    # Count every heading, including one that consumed a pending insert.
     if ($0 ~ /^## \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/) { hn++; pend = ins[hn] }
   }
   END { if (pass == 2 && out != "" && pend != "") printf "%s", pend > out }

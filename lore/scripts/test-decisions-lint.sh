@@ -364,5 +364,19 @@ DECISIONS_PARTIAL_CHAIN=decisions.md:24" "$r"
 has "audit render hints at consolidation" "consolidate" "$(printf '%s\n' "$r" | bash "$LINT" render)"
 check "check does not run the audit" "0" "$(bash "$LINT" check "$DEC" | grep -c PARTIAL_CHAIN)"
 
+# fix with consecutive headings: the empty-body entry must still be counted.
+cat > "$DEC" <<'EOF'
+## [2026-05-01] Old
+## [2026-05-02] Mid
+Body.
+
+## [2026-05-03] New
+Supersedes: [2026-05-01] Old and [2026-05-02] Mid
+N.
+EOF
+bash "$LINT" fix "$DEC" >/dev/null
+check "fix handles consecutive headings (no missing inverse)" "0" "$(bash "$LINT" check "$DEC" | grep -c DECISIONS_MISSING_INVERSE)"
+check "fix keeps the marker off the superseding entry" "0" "$(awk '/^## \[2026-05-03\]/{f=1} f&&/^Superseded by:/' "$DEC" | wc -l | tr -d ' ')"
+
 echo "---"; echo "passed: $PASS  failed: $FAIL"
 [ "$FAIL" -eq 0 ]
