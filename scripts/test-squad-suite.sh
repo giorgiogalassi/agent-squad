@@ -106,6 +106,40 @@ OUT="$(env -i PATH="$PATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 TMPDIR="$TMP"
 check "base export works without a git identity" 0 "$rc"
 bash "$S" run --base main --repo "$R2" --timeout x >/dev/null 2>&1; check "bad timeout is exit 2" 2 "$?"
 
+# 5b. plugin suite dirs (lore/scripts): discovered by default, prefixed names, base comparison
+R3="$TMP/repo3"; mkdir -p "$R3/scripts" "$R3/lore/scripts"
+g3() { git -C "$R3" -c user.email=t@t -c user.name=t "$@"; }
+git -C "$R3" init -q
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R3/scripts/test-a.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R3/scripts/test-same.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R3/lore/scripts/test-same.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R3/lore/scripts/test-lorefix.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$R3/lore/scripts/test-lorered.sh"
+g3 add -A >/dev/null; g3 commit -q -m base; g3 branch -M main
+g3 checkout -q -b feat
+printf '#!/usr/bin/env bash\nexit 1\n' > "$R3/lore/scripts/test-lorefix.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$R3/lore/scripts/test-lorenew.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$R3/scripts/test-same.sh"
+printf 'x\n' > "$R3/lore/scripts/helper.sh"
+g3 add -A >/dev/null; g3 commit -q -m change
+OUT="$(bash "$S" run --base main --repo "$R3" --cache-dir "$TMP/cache4" 2>/dev/null)"
+check "default suite covers scripts and lore/scripts" 6 "$(key TESTS_RUN)"
+check "lore failures are prefixed, same-named tests stay distinct" "test-same.sh,lore/scripts/test-lorefix.sh,lore/scripts/test-lorenew.sh,lore/scripts/test-lorered.sh" "$(key FAILED_TESTS)"
+check "lore new failures (base-passing and missing)" "test-same.sh,lore/scripts/test-lorefix.sh,lore/scripts/test-lorenew.sh" "$(key NEW_FAILURES)"
+check "lore base failure is pre-existing" lore/scripts/test-lorered.sh "$(key PRE_EXISTING)"
+check "lore base verdict cached under the prefixed name" "lore/scripts/test-lorefix.sh pass" "$(grep lorefix "$TMP/cache4/$(key BASE_SHA).txt")"
+OUT="$(bash "$S" run --base main --repo "$R3" --cache-dir "$TMP/cache4" --only lore/scripts/test-lorefix.sh 2>/dev/null)"
+check "--only accepts a prefixed name" lore/scripts/test-lorefix.sh "$(key FAILED_TESTS)"
+OUT="$(bash "$S" run --base main --repo "$R3" --cache-dir "$TMP/cache4" --only test-same.sh 2>/dev/null)"
+check "--only bare name means scripts/" 1 "$(key TESTS_RUN)"
+OUT="$(bash "$S" run --base main --repo "$R3" --cache-dir "$TMP/cache4" --changed-since main 2>/dev/null)"
+check "--changed-since reports unmatched lore files" "lore/scripts/helper.sh" "$(key UNMATCHED_CHANGED)"
+check "--changed-since runs changed lore and scripts tests" 3 "$(key TESTS_RUN)"
+OUT="$(bash "$S" run --base main --repo "$R3" --cache-dir "$TMP/cache4" --suite-dir scripts 2>/dev/null)"
+check "--suite-dir limits the suite" 2 "$(key TESTS_RUN)"
+OUT="$(bash "$S" run --base main --repo "$R3" --cache-dir "$TMP/cache4" --suite-dir lore/scripts 2>/dev/null)"
+check "--suite-dir alone names its tests bare" "test-lorefix.sh,test-lorenew.sh,test-lorered.sh" "$(key FAILED_TESTS)"
+
 # 6. usage and preconditions
 bash "$S" run --repo "$R" >/dev/null 2>&1; check "missing --base is exit 2" 2 "$?"
 bash "$S" run --base nope --repo "$R" >/dev/null 2>&1; check "bad base is exit 10" 10 "$?"

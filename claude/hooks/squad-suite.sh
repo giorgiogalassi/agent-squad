@@ -4,11 +4,15 @@
 # SCRIPT_CONTRACT.md. Bash 3.2 compatible; no jq, no gh.
 #
 # Usage:
-#   squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel>] [--pattern <glob>]
+#   squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel[,rel]>] [--pattern <glob>]
 #                      [--cache-dir <dir>] [--timeout <s>] [--only <a.sh,b.sh>]
 #                      [--changed-since <ref>]
 #
-# run: runs every <repo>/<suite-dir>/<pattern> (default scripts/test-*.sh) with bash,
+# run: runs every <repo>/<suite-dir>/<pattern> (default: scripts/test-*.sh plus
+#   <plugin>/scripts/test-*.sh of every top-level plugin dir, e.g. lore/scripts) with bash,
+#   Test names: bare (test-x.sh) for the first suite dir (scripts), repo-relative
+#   (lore/scripts/test-x.sh) for the others, so a name is never ambiguous; --only and
+#   every list key use these names.
 #   in <repo> as it is checked out (the branch under review). A test that fails is
 #   re-run once on the branch; passing the second time is FLAKY, not a failure.
 #   Each remaining failure is then run on the base: the base is exported with
@@ -41,9 +45,9 @@
 
 . "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
-[ "${1:-}" = run ] || squad_fail 2 "usage: squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel>] [--pattern <glob>] [--cache-dir <dir>] [--timeout <s>] [--only <list>] [--changed-since <ref>]"
+[ "${1:-}" = run ] || squad_fail 2 "usage: squad-suite.sh run --base <ref> [--repo <dir>] [--suite-dir <rel[,rel]>] [--pattern <glob>] [--cache-dir <dir>] [--timeout <s>] [--only <list>] [--changed-since <ref>]"
 shift
-BASE=""; REPO="."; SUITE="scripts"; PATTERN="test-*.sh"; CACHE=""; TMO=600; ONLY=""; SINCE=""
+BASE=""; REPO="."; SUITE=""; PATTERN="test-*.sh"; CACHE=""; TMO=600; ONLY=""; SINCE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --base|--repo|--suite-dir|--pattern|--cache-dir|--timeout|--only|--changed-since)
@@ -68,12 +72,34 @@ REPO="$(cd "$REPO" 2>/dev/null && pwd -P)" || squad_fail 10 "repo directory not 
 git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 || squad_fail 10 "not a git repository: $REPO"
 BASE_SHA="$(git -C "$REPO" rev-parse --verify --quiet "$BASE^{commit}")" || squad_fail 10 "base ref does not resolve: $BASE"
 [ -n "$BASE_SHA" ] || squad_fail 10 "base ref does not resolve: $BASE"
-[ -d "$REPO/$SUITE" ] || squad_fail 10 "suite directory not found: $SUITE"
+# suite dirs: --suite-dir (comma list, each must exist) or scripts + every <plugin>/scripts
+SUITES=""
+if [ -n "$SUITE" ]; then
+  for d in $(printf '%s' "$SUITE" | tr ',' ' '); do
+    d="${d%/}"
+    [ -d "$REPO/$d" ] || squad_fail 10 "suite directory not found: $d"
+    SUITES="$SUITES $d"
+  done
+else
+  [ -d "$REPO/scripts" ] && SUITES=" scripts"
+  for d in "$REPO"/*/scripts; do
+    [ -d "$d" ] && SUITES="$SUITES ${d#"$REPO"/}"
+  done
+  [ -n "$SUITES" ] || squad_fail 10 "suite directory not found: scripts"
+fi
+set -- $SUITES; SUITE1="$1"
+
+# tname <suite-dir> <file>: bare for the first suite dir, repo-relative otherwise.
+# tpath <name>: the repo-relative path of a test name.
+tname() { if [ "$1" = "$SUITE1" ]; then printf '%s' "$2"; else printf '%s/%s' "$1" "$2"; fi; }
+tpath() { case "$1" in */*) printf '%s' "$1" ;; *) printf '%s/%s' "$SUITE1" "$1" ;; esac; }
 
 NARROWED=no; UNMATCHED=""
 TESTS=""
-for f in "$REPO/$SUITE"/$PATTERN; do
-  [ -f "$f" ] && TESTS="$TESTS ${f##*/}"
+for d in $SUITES; do
+  for f in "$REPO/$d"/$PATTERN; do
+    [ -f "$f" ] && TESTS="$TESTS $(tname "$d" "${f##*/}")"
+  done
 done
 if [ -n "$ONLY" ] || [ -n "$SINCE" ]; then
   NARROWED=yes
@@ -81,9 +107,17 @@ if [ -n "$ONLY" ] || [ -n "$SINCE" ]; then
   if [ -n "$SINCE" ]; then
     git -C "$REPO" rev-parse --verify --quiet "$SINCE^{commit}" >/dev/null || squad_fail 10 "ref does not resolve: $SINCE"
     for c in $(git -C "$REPO" diff --name-only "$SINCE"..HEAD 2>/dev/null); do
-      b="${c##*/}"; b="${b%.*}"
-      WANT="$WANT ${c##*/} test-$b.sh "
-      [ -f "$REPO/$SUITE/test-$b.sh" ] || case " $TESTS " in *" ${c##*/} "*) true ;; *) false ;; esac || UNMATCHED="${UNMATCHED:+$UNMATCHED,}$c"
+      b="${c##*/}"; b="${b%.*}"; found=no
+      for d in $SUITES; do
+        WANT="$WANT $(tname "$d" "test-$b.sh") "
+        [ -f "$REPO/$d/test-$b.sh" ] && found=yes
+        case "$c" in "$d"/*) [ "${c#"$d"/}" = "${c##*/}" ] && WANT="$WANT $(tname "$d" "${c##*/}") " ;; esac
+      done
+      if [ "$found" = no ]; then
+        hit=no
+        for d in $SUITES; do case " $TESTS " in *" $(tname "$d" "${c##*/}") "*) [ "$c" = "$d/${c##*/}" ] && hit=yes ;; esac; done
+        [ "$hit" = yes ] || UNMATCHED="${UNMATCHED:+$UNMATCHED,}$c"
+      fi
     done
   fi
   SEL=""
@@ -92,7 +126,7 @@ if [ -n "$ONLY" ] || [ -n "$SINCE" ]; then
 fi
 # a narrowed run may legitimately select nothing: report it (NARROWED=yes, TESTS_RUN=0),
 # never exit 10, so the caller cannot skip it silently
-[ -n "$TESTS" ] || [ "$NARROWED" = yes ] || squad_fail 10 "no tests match $SUITE/$PATTERN"
+[ -n "$TESTS" ] || [ "$NARROWED" = yes ] || squad_fail 10 "no tests match $PATTERN in:$SUITES"
 
 if [ -z "$CACHE" ]; then
   GC="$(squad_git_common_dir "$REPO")"
@@ -119,9 +153,9 @@ run_test() {
       $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 0.5); kill "KILL", -$pid; waitpid($pid, 0); exit 124 };
       alarm $t; waitpid($pid, 0); my $s = $?; alarm 0;
       kill "KILL", -$pid; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)
-    ' "$TMO" bash "$SUITE/$2" >"$WORK/out.log" 2>&1)
+    ' "$TMO" bash "$(tpath "$2")" >"$WORK/out.log" 2>&1)
   else
-    (cd "$1" && bash "$SUITE/$2" </dev/null >"$WORK/out.log" 2>&1)
+    (cd "$1" && bash "$(tpath "$2")" </dev/null >"$WORK/out.log" 2>&1)
   fi
 }
 
@@ -143,7 +177,7 @@ done
 
 cache_get() {  # cache_get <test> -> pass|fail|missing|"" (unknown)
   [ -n "$CFILE" ] && [ -f "$CFILE" ] || return 0
-  sed -n "s/^$1 //p" "$CFILE" | tail -n 1
+  awk -v k="$1" 'index($0, k " ") == 1 { v = substr($0, length(k) + 2) } END { if (v != "") print v }' "$CFILE"
 }
 
 PRE=""; NEW=""
@@ -161,7 +195,7 @@ for t in $FAILED; do
         && git update-ref HEAD "$(git write-tree | xargs git commit-tree -m base)") >/dev/null 2>&1 \
         || squad_fail 20 "cannot initialise the base export as a git repository"
     fi
-    if [ ! -f "$BASE_TMP/$SUITE/$t" ]; then v=missing
+    if [ ! -f "$BASE_TMP/$(tpath "$t")" ]; then v=missing
     elif run_test "$BASE_TMP" "$t"; then v=pass
     else
       run_test "$BASE_TMP" "$t"; brc=$?  # one retry: never cache a transient fail

@@ -525,9 +525,8 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
 
 0. **Full suite.** Before every review, run the repo's bash suite on the
    branch, in the issue's working directory, against the base. Skip
-   silently when the repo has no
-   `scripts/test-*.sh`, or when the script exits 10 (no tests match: no
-   note, no `Full suite:` line):
+   silently when the script exits 10 (no tests match: no note, no
+   `Full suite:` line):
    ```bash
    bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-suite.sh run --base <BASE_REF>
    ```
