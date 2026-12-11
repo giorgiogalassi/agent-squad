@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.0.1 — 2026-12-11
+
+### Fixed
+
+- [#720] Lore lock: no-overwrite restore in the stale-break path (#785; closes #720)
+
 ## 1.0.0 — 2026-12-10
 
 ### Added
