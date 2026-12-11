@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.1.2 — 2026-12-11
+
+### Fixed
+
+- [#734] Lore: reader and writer pick the same kept worktree (#792; closes #734)
+
 ## 1.1.1 — 2026-12-11
 
 ### Fixed

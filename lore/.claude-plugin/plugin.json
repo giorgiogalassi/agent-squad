@@ -1,6 +1,6 @@
 {
   "name": "lore",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Lore: the second brain for Claude Code. A project vault of decisions, status and preferences, with SessionStart orientation, Stop nudge and SessionEnd checkpoint hooks.",
   "author": { "name": "giorgiogalassi" },
   "repository": "https://github.com/giorgiogalassi/agent-squad",
