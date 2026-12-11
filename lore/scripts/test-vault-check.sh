@@ -415,5 +415,16 @@ VN="$TMPROOT/vfo"; mkfixvault "$VN"
 STUB_COMMIT=other bash "$VC" check --fix --vault "$VN" --project clean >/dev/null 2>&1; rc=$?
 check "fix: other exit 10 still fails with 10" 10 "$rc"
 
+# ---- `lore check` CLI forwards to vault-check.sh's check subcommand (#804); fixture vault only
+LORE_CLI="$TMPROOT/lore/hooks/lore"
+out="$(SECOND_BRAIN_PATH="$V2" bash "$LORE_CLI" check --all --vault "$V2" 2>&1)"
+has "lore check --all prints findings" "STATUS_STALE=2026-10-10" "$out"
+lacks "lore check --all does not print usage" "usage:" "$out"
+out="$(SECOND_BRAIN_PATH="$V2" bash "$LORE_CLI" check --vault "$V2" --project clean 2>&1)"
+has "lore check (no --all) reaches check" "VAULT_SCOPE=clean" "$out"
+out="$(SECOND_BRAIN_PATH="$V2" bash "$LORE_CLI" check check --vault "$V2" --project clean 2>&1)"
+has "lore check check still works" "VAULT_SCOPE=clean" "$out"
+check "lore check render passes through" "" "$(printf '' | SECOND_BRAIN_PATH="$V2" bash "$LORE_CLI" check render 2>&1)"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
