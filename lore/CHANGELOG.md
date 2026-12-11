@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.1.1 — 2026-12-11
+
+### Fixed
+
+- [#725] Lore: commit after an auto-merged squash (#791; closes #725)
+
 ## 1.1.0 — 2026-12-11
 
 ### Added
