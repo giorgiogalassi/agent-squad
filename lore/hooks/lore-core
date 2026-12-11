@@ -69,6 +69,14 @@ lock_is_stale() {
   return 1
 }
 
+# lock_test_gate: tests only. Touch $LORE_TEST_RESTORE_GATE.reached, then wait (max 10s) for $LORE_TEST_RESTORE_GATE.go.
+lock_test_gate() {
+  [ -n "${LORE_TEST_RESTORE_GATE:-}" ] || return 0
+  : > "$LORE_TEST_RESTORE_GATE.reached"
+  local n=0
+  while [ ! -e "$LORE_TEST_RESTORE_GATE.go" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+}
+
 # lock_acquire <lock> <wait-seconds>: 0 held, 1 timed out. The lock is taken by
 # creating the file with noclobber (O_EXCL): exclusive in the kernel, unlike
 # mkdir under uutils coreutils, where two racing mkdir calls can both succeed
@@ -93,9 +101,13 @@ lock_acquire() {
           echo "lore: broke stale vault lock (${seen:-no owner})" >&2
           rm -rf "$gone"
         else
-          [ -n "${LORE_TEST_RESTORE_DELAY:-}" ] && sleep "$LORE_TEST_RESTORE_DELAY"
-          # ln never overwrites a lock created since; a legacy directory cannot be linked.
-          if [ -d "$gone" ]; then [ -e "$lock" ] || mv "$gone" "$lock" 2>/dev/null; else ln "$gone" "$lock" 2>/dev/null; fi
+          # ln never overwrites a lock created since; a legacy directory cannot be linked, so it keeps a check.
+          # LORE_TEST_RESTORE_GATE (tests only) pauses right before the act, after any check: the gap a check-then-move would have.
+          if [ -d "$gone" ]; then
+            if [ ! -e "$lock" ]; then lock_test_gate; mv "$gone" "$lock" 2>/dev/null; fi
+          else
+            lock_test_gate; ln "$gone" "$lock" 2>/dev/null
+          fi
           [ -e "$gone" ] && rm -rf "$gone"
         fi
       fi
