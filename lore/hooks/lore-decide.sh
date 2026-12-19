@@ -20,6 +20,11 @@
 # decisions-archive.md at once (both files link to each other); the caps only warn
 # (DECISIONS_OVER_CAP, DECISIONS_OVER_RULE_CAP). Commits the vault.
 #
+# Target (#820): TARGET=projects/<slug>/decisions.md and TARGET_SOURCE=flag|mapped-cwd come first,
+# before any write; NOTE=cwd maps to <A> when --project names another project. A --project that is
+# not mapped (and has no projects/<slug>/) exits 2 with `lore: unknown project: <slug>` and the
+# closest slugs; no --project from an unmapped directory (the vault root) exits 2. `second-brain`
+# is always a valid --project.
 # Stdout: OUTCOME=applied|unchanged  CHANGED=yes|no  ENTRY=[date] title
 #         ARCHIVED=<n>  plus any DECISIONS_* finding of decisions-lint.sh.
 # Exit: 0 ok, 2 usage, 10 precondition (a supersedes target missing/ambiguous),
@@ -52,8 +57,22 @@ fi
 case "$TEXT$PROJECT" in *$'\n'*) lore_fail 2 "newlines are not allowed in arguments" ;; esac
 
 lore_resolve || exit 20
-NAME="${PROJECT:-${DISPLAY_NAME:-}}"
-[ -n "$NAME" ] || lore_fail 20 "no project name resolved"
+# Target (#820): print it before anything is written; refuse an unknown or missing one.
+if [ -n "$PROJECT" ]; then
+  NAME="$PROJECT"; TSRC="flag"
+  if [ "$NAME" != second-brain ] && ! lore_known_projects "$VAULT_PATH" | grep -qxF -- "$NAME"; then
+    _near="$(lore_closest_projects "$NAME" "$VAULT_PATH" | paste -sd, - | sed 's/,/, /g')"
+    lore_fail 2 "lore: unknown project: $NAME${_near:+ (closest mapped: $_near)}"
+  fi
+else
+  NAME="${DISPLAY_NAME:-}"; TSRC="mapped-cwd"
+  [ -n "$NAME" ] || lore_fail 2 "lore: no mapped project for this directory (the vault root is not a project); pass --project <slug> (--project second-brain for a decision about the vault itself)"
+fi
+lore_emit TARGET "projects/$NAME/decisions.md"
+lore_emit TARGET_SOURCE "$TSRC"
+if [ -n "$PROJECT" ] && [ -n "${DISPLAY_NAME:-}" ] && [ "$DISPLAY_NAME" != "$PROJECT" ]; then
+  lore_emit NOTE "cwd maps to $DISPLAY_NAME"
+fi
 FILE="$VAULT_PATH/projects/$NAME/decisions.md"
 mkdir -p "$(dirname "$FILE")" || lore_fail 20 "cannot create $(dirname "$FILE")"
 

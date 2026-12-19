@@ -340,7 +340,12 @@ hand-edit `decisions.md`:
 bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]
 ```
 
-Read `OUTCOME`, `CHANGED`, `ENTRY`, `ARCHIVED` and any `DECISIONS_*` line.
+Read `TARGET`, `TARGET_SOURCE`, `NOTE`, `OUTCOME`, `CHANGED`, `ENTRY`, `ARCHIVED` and any `DECISIONS_*` line.
+The target is printed before the write (#820): show the user `TARGET` and, when present, the `NOTE`
+(`cwd maps to <A>`: the decision went to the `--project` one). Exit 2 with `unknown project` = the slug
+is not mapped; offer the closest slugs from stderr and write nothing. Exit 2 from the vault root = no
+project was given: ask the user which project the decision is about (`second-brain` only when it is
+about the vault itself) and re-run with `--project <slug>`. `lore prefer` project-only follows the same rules.
 `--supersedes` may repeat (several targets, one `Supersedes:` line joined by
 ` and `); `--in-part` writes `Supersedes in part:` (the older entries stay
 active) and needs `Current state: <vault path>` in the body, else `--restates`:

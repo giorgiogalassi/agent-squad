@@ -248,6 +248,12 @@ verbs (`summary`, `resolve`) follow the contract above.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
+  `decide` (#820) prints the target before it writes: `TARGET=projects/<slug>/decisions.md`,
+  `TARGET_SOURCE=flag|mapped-cwd` and, when `--project` names another project than the one the cwd
+  maps to, `NOTE=cwd maps to <A>`. Exit 2 (nothing written, nothing committed): `--project` names no
+  mapped project (`lore: unknown project: <slug>` plus the closest slugs on stderr), or no
+  `--project` was given and the cwd maps to no project (the vault root); `--project second-brain` is
+  always accepted. A caller that runs from the vault root passes `--project`.
 
 These verbs are the only squad-to-Lore interface: squad code calls `lore <verb>` (through the
 shim), never a file under `lore/hooks/` by path. `lore --help` and an unknown verb (exit 2)
