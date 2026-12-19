@@ -7,7 +7,7 @@
 # keys only, no OUTCOME=/CHANGED=; an empty stdout means clean.
 #
 # Usage:
-#   vault-check.sh check [--fix] [--all] [--descriptions] [--vault-wide] [--vault <dir>]
+#   vault-check.sh check [--fix] [--all] [--descriptions] [--links] [--vault-wide] [--vault <dir>]
 #                        [--project <name>] [--context repo] [--repo <dir>]
 #   vault-check.sh render                  (KEY=value on stdin -> text block)
 #
@@ -57,6 +57,10 @@
 #                                      orientation runs neither, so it stays quiet); a warning: <n> hot notes of projects/,
 #                                      preferences/, knowledge/ or index.md have no OKF `description`
 #                                      (lore_note_needs_description); never fails; lore notes --propose
+#   BROKEN_LINK=<file>:<line> <target>  (#821) only with --all or --links: a CommonMark link to a .md note
+#                                      that does not resolve in the vault, outside fenced and inline code
+#                                      (lore_link_table, the table the lore view index reads); a warning,
+#                                      never fails the exit code
 #   INDEX_DUPLICATE=<legacy name>      both index.md and a legacy upper-case index exist; index.md wins
 #   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or index.md
 #                                      holding the real name of a local-only project (#401)
@@ -549,6 +553,10 @@ EOF2
     local nd; nd="$(check_descriptions "$vault")"
     [ -n "$nd" ] && out="${out}${nd}${NL}"
   fi
+  if [ "$VC_LINKS" = 1 ]; then
+    local bl; bl="$(check_broken_links "$vault")"
+    [ -n "$bl" ] && out="${out}${bl}${NL}"
+  fi
   out="${out}$(check_local_leak "$vault")"
   if [ -n "$out" ]; then emit VAULT_SCOPE vault; printf '%s' "$out"; fi
 }
@@ -691,6 +699,17 @@ check_wikilinks() {
     lore_link_scan "${fl[@]}" | awk -F'\t' '{ f = $1; sub(/^\.\//, "", f); print "WIKILINK_LEFTOVER=" f ":" $2 }' )
 }
 
+# check_broken_links <vault> (#821): BROKEN_LINK=<file>:<line> <target> per CommonMark link to a
+# .md note that does not resolve inside the vault (lore_link_resolve), outside fenced and inline
+# code. The same lore_link_table the `lore view` index reads, so the two agree. A warning.
+check_broken_links() {
+  local vault="$1" t
+  t="$(mktemp "${TMPDIR:-/tmp}/vault-check.XXXXXX")" || return 0
+  lore_note_files "$vault" "" --all > "$t"
+  lore_link_table "$vault" "$t" | awk -F'\t' '$4 == "" { print "BROKEN_LINK=" $1 ":" $2 " " $3 }'
+  rm -f "$t"
+}
+
 # check_descriptions <vault> (#822): NOTE_DESCRIPTION_MISSING=<n> <first file>, one line for the
 # whole vault (a warning, never a failure). Notes that need a description are chosen by
 # lore_note_needs_description (hot notes of projects/, preferences/, knowledge/ and the index).
@@ -768,6 +787,7 @@ render() {
       VAULT_STRAY_ROOT) echo "vault root: stray file $v" ;;
       VAULT_PROJECT_UNMAPPED) echo "projects/$v exists but no lore-config.json or lore-config.local.json entry maps a checkout to it (run /seed, or map it in lore-config.local.json for a local-only project)" ;;
       LOCAL_LEAK) echo "tracked file ${v% *} contains the real name of a local-only project (public name ${v##* }): remove it and rewrite stats rows with: squad-stats.py collect --fix" ;;
+      BROKEN_LINK) echo "${v%% *}: link to ${v#* } does not resolve in the vault" ;;
       WIKILINK_LEFTOVER) echo "$v: wikilink outside code; use a CommonMark link" ;;
       FRONTMATTER_INVALID)
         case "$v" in
@@ -797,18 +817,20 @@ TAB=$'\t'
 FIXED_FILES=""  # lines "<scope><TAB><vault-relative path>"; scope = project name or $SQUAD_VAULT_LEVEL
 VC_REPO=""
 VC_DESC=0
+VC_LINKS=0
 main() {
   local cmd="${1:-}"; shift || true
   case "$cmd" in
     render) render; return 0 ;;
     check) ;;
-    *) die "usage: vault-check.sh check [--fix] [--all] [--descriptions] [--vault-wide] [--vault <dir>] [--project <name>] [--context repo] [--repo <dir>] | render" ;;
+    *) die "usage: vault-check.sh check [--fix] [--all] [--descriptions] [--links] [--vault-wide] [--vault <dir>] [--project <name>] [--context repo] [--repo <dir>] | render" ;;
   esac
   local fix=0 all=0 vwide=0 vault="" name="" ctx=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --fix) fix=1 ;;
-      --all) all=1; VC_DESC=1 ;;
+      --all) all=1; VC_DESC=1; VC_LINKS=1 ;;
+      --links) VC_LINKS=1 ;;
       --descriptions) VC_DESC=1 ;;
       --vault-wide) vwide=1 ;;
       --vault) vault="${2:-}"; shift ;;
@@ -843,17 +865,19 @@ main() {
     done
     check_vault "$vault"
   else
-    # --descriptions alone is a vault-wide scan: it needs no project.
-    if [ -n "$name" ] || [ "$VC_DESC" != 1 ] || [ "$vwide" = 1 ]; then
+    # --descriptions or --links alone is a vault-wide scan: it needs no project.
+    if [ -n "$name" ] || [ "$VC_DESC$VC_LINKS" = 00 ] || [ "$vwide" = 1 ]; then
       [ -n "$name" ] || die "vault-check.sh: no project resolved (use --project or run inside a mapped project)" 2
       check_project "$vault" "$name" "$ctx" "$fix"
     fi
     if [ "$vwide" = 1 ]; then
       check_vault "$vault"
-    elif [ "$VC_DESC" = 1 ]; then
-      # --descriptions alone: the vault-wide description scan only (#822), not the rest of check_vault.
-      local nd; nd="$(check_descriptions "$vault")"
-      [ -n "$nd" ] && { emit VAULT_SCOPE vault; printf '%s\n' "$nd"; }
+    elif [ "$VC_DESC$VC_LINKS" != 00 ]; then
+      # --descriptions / --links alone: those vault-wide scans only (#822, #821), not the rest of check_vault.
+      local nd="" bl=""
+      [ "$VC_DESC" = 1 ] && nd="$(check_descriptions "$vault")"
+      [ "$VC_LINKS" = 1 ] && bl="$(check_broken_links "$vault")"
+      [ -n "$nd$bl" ] && { emit VAULT_SCOPE vault; [ -z "$nd" ] || printf '%s\n' "$nd"; [ -z "$bl" ] || printf '%s\n' "$bl"; }
     fi
   fi
   # Commit only the files --fix wrote, one `lore commit` per scope (#806): the INDEX

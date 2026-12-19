@@ -43,28 +43,10 @@ resolve_vault() {
 # --- notes ----------------------------------------------------------------------------
 
 # edges <vault> <tmp>: write <tmp>/edges, one `<from>\t<to>` line per distinct link between two
-# vault notes (vault-relative paths). Links are read from every note, cold ones included.
+# vault notes (vault-relative paths). Links are read from every note, cold ones included, with
+# lore_link_table (lore-links.sh): the table `lore check` and `lore view` read (#821).
 edges() {
-  local vault="$1" t="$2" rel f raw d tgt res
-  : > "$t/raw"
-  while IFS= read -r rel; do
-    f="$vault/$rel"
-    grep -o -E '\[[^]]*\]\([^)]*\)|\[\[[^]]+\]\]' "$f" 2>/dev/null | while IFS= read -r raw; do
-      lore_link_parse "$raw" | while IFS="$(printf '\t')" read -r tgt _ _; do
-        tgt="${tgt%%#*}"; tgt="${tgt%%\?*}"
-        [ -n "$tgt" ] && printf '%s\t%s\t%s\n' "$(dirname "$rel")" "$tgt" "$rel"
-      done
-    done >> "$t/raw"
-  done < "$t/all"
-  # Resolve each distinct (directory, target) pair once.
-  : > "$t/res"
-  cut -f1,2 "$t/raw" | LC_ALL=C sort -u | while IFS="$(printf '\t')" read -r d tgt; do
-    res="$(lore_link_resolve "$vault" "$vault/$d/_" "$tgt" 2>/dev/null)" || continue
-    res="${res#"$(cd "$vault" && pwd -P)"/}"
-    printf '%s\t%s\t%s\n' "$d" "$tgt" "$res"
-  done > "$t/res"
-  awk -F'\t' 'NR == FNR { r[$1 "\t" $2] = $3; next }
-    { k = $1 "\t" $2; if ((k in r) && r[k] != $3) print $3 "\t" r[k] }' "$t/res" "$t/raw" | LC_ALL=C sort -u > "$t/edges"
+  lore_link_table "$1" "$2/all" | awk -F'\t' '$4 != "" && $4 != $1 { print $1 "\t" $4 }' | LC_ALL=C sort -u > "$2/edges"
 }
 
 # propose_text <file>: the first sentence of the note's text, at most 20 words; the title when
