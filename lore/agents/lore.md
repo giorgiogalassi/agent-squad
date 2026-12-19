@@ -479,6 +479,29 @@ lines: `BREAK_WORKER` (saved / unsaved with what is left / unknown = did not ans
 `Safe to close: yes|no` from `BREAK_SAFE`. A worker `unknown` is never closed and never assumed saved.
 Exit 0 = done, 2 = usage, 20 = vault not resolved: report and stop.
 
+## `lore notes [<project>] [--all] [--propose]` and `lore read <file>#<section>`
+
+Read the vault in layers (#822), from the least text to the most. Both verbs only read.
+
+1. `lore notes <project>`: one `NOTE=<path>|<description>|<links out>|<links in>` line per note, no
+   note text. `lore notes` alone: one `NOTE_PROJECT=` line per project. Cold notes (digests, briefs,
+   `archive/`, decision archives, `.squad/prd/archive`, `.squad/adr`) are left out; `--all` adds them.
+2. Links and find (#821): not shipped yet. Until then go to step 3 from the listing.
+3. `lore read <file>#<anchor-or-heading>`: only that section, up to the next heading of the same or a
+   higher level. An unknown anchor exits 2 and prints the anchors that exist as `ANCHOR=` lines.
+   `lore read <decisions.md> --rules`: only the active `[rule]` entries.
+4. A whole file, only when the section is not enough.
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore notes [<project>] [--all]
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore read "<file>#<anchor>"
+```
+
+`lore notes --propose` prints `NOTE_PROPOSE=<path>|<text>` for every hot note without a `description`;
+it writes nothing. Show the proposals to the user; a description is added to the frontmatter only on
+their yes. `lore check --all` reports the notes without one (`NOTE_DESCRIPTION_MISSING`, a warning).
+Exit 0 = done, 2 = usage or unknown anchor, 10 = no such file, 20 = vault not resolved: report and stop.
+
 ## `lore recover`
 
 Reconstructs status.md from evidence (it is a cache of durable

@@ -231,6 +231,19 @@ verbs (`summary`, `resolve`) follow the contract above.
   `lore-runner.sh` is not a public verb: only Lore scripts call it, and it is the only Lore file that runs tmux.
   `lore-checkpoint.sh` with any argument other than `--note` or `--result` exits 2 and writes nothing (a
   probe such as `--help` must not run the SessionEnd hook).
+- `notes [<project>] [--all] [--propose] [--vault <dir>]` and `read <file>[#<anchor>] [--rules] [--vault <dir>]`
+  (#822): read the vault in layers; run `lore-notes.sh`. Both only read. `notes <project>` prints one
+  `NOTE=<path>|<description>|<links out>|<links in>` line per note (no note text), then
+  `NOTES_TOTAL=<shown>|<cold hidden>`; `notes` alone prints `NOTE_PROJECT=<project>|<shown>|<cold hidden>|<description>`
+  per project; `notes --propose` prints `NOTE_PROPOSE=<path>|<text>` per hot note that needs a
+  description and has none, and writes nothing. The cold tier (digests, briefs, `archive/`, decision
+  archives, `.squad/prd/archive`, `.squad/adr`) is decided by `lore_note_is_cold` in `lore-common.sh`, the one filter
+  for every verb that lists notes; `--all` includes it. `notes` and `read` emit no `OUTCOME` or `CHANGED`
+  (they change nothing). Exception for `read`: stdout is the text of the note section (or of the active
+  `[rule]` entries with `--rules`), not KEY=value lines. An unknown anchor exits 2 and prints
+  `ANCHOR=<id>|<level>|<heading>` lines on stdout, one per anchor that exists. Exit 0, 2 usage or unknown
+  anchor, 10 no such file, 20 vault resolution failed. `vault-check.sh check` adds the warning
+  `NOTE_DESCRIPTION_MISSING=<n> <first file>` with `--all` or `--descriptions`; it never changes the exit code.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed

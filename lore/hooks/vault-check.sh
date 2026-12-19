@@ -7,7 +7,7 @@
 # keys only, no OUTCOME=/CHANGED=; an empty stdout means clean.
 #
 # Usage:
-#   vault-check.sh check [--fix] [--all] [--vault-wide] [--vault <dir>]
+#   vault-check.sh check [--fix] [--all] [--descriptions] [--vault-wide] [--vault <dir>]
 #                        [--project <name>] [--context repo] [--repo <dir>]
 #   vault-check.sh render                  (KEY=value on stdin -> text block)
 #
@@ -53,6 +53,10 @@
 #                                      per link (a warning, exit code unchanged). One lore_link_scan
 #                                      pass over every *.md outside dot-prefixed directories
 #                                      (.obsidian, .git, .claude/worktrees); report only.
+#   NOTE_DESCRIPTION_MISSING=<n> <first file>   (#822) only with --all or --descriptions (the
+#                                      orientation runs neither, so it stays quiet); a warning: <n> hot notes of projects/,
+#                                      preferences/, knowledge/ or index.md have no OKF `description`
+#                                      (lore_note_needs_description); never fails; lore notes --propose
 #   INDEX_DUPLICATE=<legacy name>      both index.md and a legacy upper-case index exist; index.md wins
 #   LOCAL_LEAK=<file> <public>         tracked file under projects/, squad-stats/ or index.md
 #                                      holding the real name of a local-only project (#401)
@@ -541,6 +545,10 @@ EOF2
   case "$fm" in *OKF_TYPE_MISSING=*) out="${out}OKF_MIGRATE=lore migrate okf${NL}" ;; esac
   local wl; wl="$(check_wikilinks "$vault")"
   [ -n "$wl" ] && out="${out}${wl}${NL}"
+  if [ "$VC_DESC" = 1 ]; then
+    local nd; nd="$(check_descriptions "$vault")"
+    [ -n "$nd" ] && out="${out}${nd}${NL}"
+  fi
   out="${out}$(check_local_leak "$vault")"
   if [ -n "$out" ]; then emit VAULT_SCOPE vault; printf '%s' "$out"; fi
 }
@@ -683,6 +691,28 @@ check_wikilinks() {
     lore_link_scan "${fl[@]}" | awk -F'\t' '{ f = $1; sub(/^\.\//, "", f); print "WIKILINK_LEFTOVER=" f ":" $2 }' )
 }
 
+# check_descriptions <vault> (#822): NOTE_DESCRIPTION_MISSING=<n> <first file>, one line for the
+# whole vault (a warning, never a failure). Notes that need a description are chosen by
+# lore_note_needs_description (hot notes of projects/, preferences/, knowledge/ and the index).
+# One awk pass over all of them; `lore notes --propose` lists the notes with a proposal.
+check_descriptions() {
+  local vault="$1" rel fl=()
+  while IFS= read -r rel; do
+    lore_note_needs_description "$rel" && fl[${#fl[@]}]="$vault/$rel"
+  done < <(lore_note_files "$vault")
+  [ "${#fl[@]}" -gt 0 ] || return 0
+  # The listed files, a marker line, then one row per file with a description (an empty file
+  # has no row): a listed file with no described row is missing one.
+  { printf '%s\n' "${fl[@]}"; printf '@@\n'; lore_note_descriptions "${fl[@]}"; } | awk -F'\t' -v v="$vault/" '
+    $0 == "@@" { ph = 1; next }
+    !ph { L[++nl] = $0; next }
+    $2 != "" { has[$1] = 1 }
+    END {
+      for (i = 1; i <= nl; i++) if (!(L[i] in has)) { n++; if (first == "") { first = L[i]; sub("^" v, "", first) } }
+      if (n) print "NOTE_DESCRIPTION_MISSING=" n " " first
+    }'
+}
+
 # check_local_leak <vault> (#401): LOCAL_LEAK=<file> <public name> for each tracked
 # file under projects/, squad-stats/ or index.md that contains the real name of a
 # local-only project (a substring match, case-insensitive). The finding names the file and
@@ -746,6 +776,7 @@ render() {
         esac ;;
       FRONTMATTER_UNCHECKED) echo "${v%% *}: frontmatter construct ${v#* } is not checked (outside the Lore subset)" ;;
       OKF_TYPE_MISSING) echo "$v: Lore-owned file has frontmatter and no type (run lore stamp)" ;;
+      NOTE_DESCRIPTION_MISSING) echo "${v%% *} notes have no description (first: ${v#* }); run lore notes --propose for proposals" ;;
       OKF_MIGRATE) echo "run \`$v\` to add the OKF keys" ;;
       OKF_KEY_UNPREFIXED) echo "${v%% *}: frontmatter key ${v#* } is neither an OKF key nor x-* (rename it x-${v#* })" ;;
       VAULT_CONFIG_INVALID) echo "$v is not valid JSON; project mappings in it are ignored (fix or restore it)" ;;
@@ -765,18 +796,20 @@ NL=$'\n'
 TAB=$'\t'
 FIXED_FILES=""  # lines "<scope><TAB><vault-relative path>"; scope = project name or $SQUAD_VAULT_LEVEL
 VC_REPO=""
+VC_DESC=0
 main() {
   local cmd="${1:-}"; shift || true
   case "$cmd" in
     render) render; return 0 ;;
     check) ;;
-    *) die "usage: vault-check.sh check [--fix] [--all] [--vault-wide] [--vault <dir>] [--project <name>] [--context repo] [--repo <dir>] | render" ;;
+    *) die "usage: vault-check.sh check [--fix] [--all] [--descriptions] [--vault-wide] [--vault <dir>] [--project <name>] [--context repo] [--repo <dir>] | render" ;;
   esac
   local fix=0 all=0 vwide=0 vault="" name="" ctx=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --fix) fix=1 ;;
-      --all) all=1 ;;
+      --all) all=1; VC_DESC=1 ;;
+      --descriptions) VC_DESC=1 ;;
       --vault-wide) vwide=1 ;;
       --vault) vault="${2:-}"; shift ;;
       --project) name="${2:-}"; shift ;;
@@ -810,9 +843,18 @@ main() {
     done
     check_vault "$vault"
   else
-    [ -n "$name" ] || die "vault-check.sh: no project resolved (use --project or run inside a mapped project)" 2
-    check_project "$vault" "$name" "$ctx" "$fix"
-    [ "$vwide" = 1 ] && check_vault "$vault"
+    # --descriptions alone is a vault-wide scan: it needs no project.
+    if [ -n "$name" ] || [ "$VC_DESC" != 1 ] || [ "$vwide" = 1 ]; then
+      [ -n "$name" ] || die "vault-check.sh: no project resolved (use --project or run inside a mapped project)" 2
+      check_project "$vault" "$name" "$ctx" "$fix"
+    fi
+    if [ "$vwide" = 1 ]; then
+      check_vault "$vault"
+    elif [ "$VC_DESC" = 1 ]; then
+      # --descriptions alone: the vault-wide description scan only (#822), not the rest of check_vault.
+      local nd; nd="$(check_descriptions "$vault")"
+      [ -n "$nd" ] && { emit VAULT_SCOPE vault; printf '%s\n' "$nd"; }
+    fi
   fi
   # Commit only the files --fix wrote, one `lore commit` per scope (#806): the INDEX
   # goes to the vault-level scope, a project's files to that project's own scope, so
