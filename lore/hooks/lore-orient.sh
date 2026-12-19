@@ -525,7 +525,7 @@ while IFS= read -r _l; do
     "worktree "*) _wt="${_l#worktree }" ;;
     "branch "*)
       if [ -n "$_wt" ] && [ "$_wt" != "$ROOT" ] && [ -d "$_wt" ]; then
-        _c="$(git -C "$_wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+        _c="$(lore_wt_dirty_count "$_wt")"
         if [ "${_c:-0}" -gt 0 ] && [ "$_n" -lt 5 ]; then
           DIRTY_WT="${DIRTY_WT}uncommitted work on ${_l#branch refs/heads/}: $_c files ($_wt)${NL}"
           _n=$((_n + 1))

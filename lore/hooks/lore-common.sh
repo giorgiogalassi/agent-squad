@@ -441,6 +441,37 @@ EOL
   return 1
 }
 
+# lore_pr_state <repo> <branch>: print the state of the PR that carries <branch>'s tip, the
+# one implementation behind the closed-PR check, the orientation's worktree scan and
+# `lore tidy` (#816). One of: OPEN (any open PR of the name), MERGED or CLOSED (a finished
+# PR whose head is the branch's tip or contains it), AHEAD (a finished PR exists but the
+# branch has commits after it: new work, never settled), NONE (no PR), UNKNOWN (no gh,
+# offline, timeout or any error: never treated as settled). Always returns 0.
+lore_pr_state() {
+  local v="$1" b="$2" st oids s
+  command -v gh >/dev/null 2>&1 || { echo UNKNOWN; return 0; }
+  st="$(lore_vault_bounded_gh "$v" pr list --head "$b" --state all --json state,headRefOid --jq '.[]|"\(.state) \(.headRefOid)"')" || { echo UNKNOWN; return 0; }
+  [ -n "$st" ] || { echo NONE; return 0; }
+  case "
+$st
+" in *"
+OPEN "*) echo OPEN; return 0 ;; esac
+  for s in MERGED CLOSED; do
+    oids="$(printf '%s\n' "$st" | sed -n "s/^$s //p")"
+    [ -n "$oids" ] || continue
+    lore_vault_tip_in_heads "$v" "$b" "$oids" && { echo "$s"; return 0; }
+  done
+  echo AHEAD
+}
+
+# lore_wt_dirty_count <dir>: number of uncommitted paths (tracked changes and untracked
+# files) in the worktree <dir>; 0 when clean or not a repository. The one dirty check
+# shared by the orientation's open-worktree line and `lore tidy`, which never removes a
+# worktree where it is above 0.
+lore_wt_dirty_count() {
+  git -C "$1" status --porcelain 2>/dev/null | wc -l | tr -d ' '
+}
+
 # lore_vault_pr_closed <vault> <branch>: 0 when the branch's tip belongs to a PR closed
 # without merging and no PR of the name is open (#467, #472): those commits were
 # rejected, so a session must not carry them into a new PR. Decided by the tip, not the
@@ -455,17 +486,7 @@ ${_SQUAD_PR_CLOSED:-}
 " in *"
 $b
 "*) return 0 ;; esac
-  command -v gh >/dev/null 2>&1 || return 1
-  # One bounded call (SQUAD_FETCH_TIMEOUT, default 8 s): a slow or hung network counts
-  # as "not known closed", so SessionStart never waits on it for long.
-  st="$(lore_vault_bounded_gh "$v" pr list --head "$b" --state all --json state,headRefOid --jq '.[]|"\(.state) \(.headRefOid)"')" || return 1
-  case "
-$st
-" in *"
-OPEN "*) return 1 ;; *"
-CLOSED "*) ;; *) return 1 ;; esac
-  oids="$(printf '%s\n' "$st" | sed -n 's/^CLOSED //p')"
-  lore_vault_tip_in_heads "$v" "$b" "$oids" || return 1
+  [ "$(lore_pr_state "$v" "$b")" = CLOSED ] || return 1
   _SQUAD_PR_CLOSED="${_SQUAD_PR_CLOSED:-}${_SQUAD_PR_CLOSED:+
 }$b"
   # One notice per branch tip: later calls (every write, every SessionEnd) are silent.

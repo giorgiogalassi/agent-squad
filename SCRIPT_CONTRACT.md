@@ -209,6 +209,13 @@ verbs (`summary`, `resolve`) follow the contract above.
   Stdout is empty. Exit 0 written and committed, 2 empty or missing `<match>`/`<line>`, 10 refused with
   one stderr line and nothing written (zero or several matches, with the count; no vault, mapping or
   `status.md`; vault checkout off its default branch), 20 written but the stamp or commit failed.
+- `tidy [--vault <dir>] [--merge [<repo>#]<n>]...` (#816): cleanup without a checkpoint; runs `lore-tidy.sh`.
+  Writes nothing to `status.md`, `decisions.md` or `session.log`. Stdout: `TIDY_PR=`, `TIDY_MERGED=`,
+  `TIDY_WT=`, `TIDY_BRANCH=`, `TIDY_UNCOMMITTED=`, `TIDY_NEEDS=`, `TIDY_NOTE=` detail lines and one
+  `TIDY_ROW=<repo>|ready|waiting|removed|uncommitted|needs` per repo, then `OUTCOME=applied|unchanged`
+  and `CHANGED=yes|no`. Removes worktrees and deletes branches only when the PR is merged or closed
+  (by tip) and the worktree is clean; merges only a named, approved, green, mergeable PR. Exit 0, 2 usage,
+  20 vault resolution failed.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
