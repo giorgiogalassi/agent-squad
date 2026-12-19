@@ -45,6 +45,9 @@ printf '# ADR\n[status](/projects/p/status.md)\n' > "$V/projects/p/.squad/adr/00
 printf '# Digest\n[status](/projects/p/status.md)\n' > "$V/digests/d.md"
 printf '# Index\n[p](/projects/p/status.md)\n' > "$V/index.md"
 printf '# Zebra word\n' > "$V/knowledge/z.md"
+# hostile fixtures: a script-scheme link and a file name with a quote and an angle bracket
+printf '# Evil\n[js](javascript:alert(1)) [data](data:text/html,x) [ok](https://example.com/a) [mail](mailto:a@b.c)\n[hostile](/knowledge/a"b<i>.md)\n' > "$V/knowledge/evil.md"
+printf '# Hostile name\n' > "$V/knowledge/a\"b<i>.md"
 
 vw() { bash "$LORE" "$@" --vault "$V" 2>&1; }
 
@@ -121,7 +124,7 @@ printf '# Zebra word\n[x](/knowledge/z.md)\n' > "$V/projects/q/zlink.md"; sleep 
 has "touched note rebuilds" "LINK_IN=projects/q/zlink.md" "$(vw links knowledge/z.md)"
 
 # 6. the page: offline, cold flag from the bash function, nothing written in the vault
-before="$(cd "$V" && find . -type f | LC_ALL=C sort | xargs cksum | cksum)"
+before="$(cd "$V" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 cksum | cksum)"
 out="$(vw view --no-open --out "$TMP/page.html")"
 has "view prints the page" "VIEW_PAGE=$TMP/page.html" "$out"
 has "view counts broken links" "VIEW_BROKEN=1" "$out"
@@ -131,7 +134,40 @@ check "page: no import or fetch" "0" "$(grep -c -E '@import|fetch\(|XMLHttpReque
 has "page: embeds the index" '"id": "projects/p/status.md"' "$page"
 has "page: cold flag set by the shared function" '"id": "digests/d.md", "cold": true' "$page"
 has "page: hot note is not cold" '"id": "projects/p/status.md", "cold": false' "$page"
-after="$(cd "$V" && find . -type f | LC_ALL=C sort | xargs cksum | cksum)"
+# the template's own functions run in node against the real embedded index (no DOM needed)
+if command -v node >/dev/null 2>&1; then
+  cat > "$TMP/inert.js" <<'JS'
+const fs = require('fs'), vm = require('vm');
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const D = JSON.parse(/const D = (\{[\s\S]*?\});\n/.exec(html)?.[1] || html.match(/const D = (.*);/)[1].replace(/<\\\//g, '</'));
+const src = html.slice(html.indexOf('const esc ='), html.indexOf('function select('));
+const byId = {}, bad = {}; D.nodes.forEach(n => { byId[n.id] = n; bad[n.id] = []; });
+D.broken.forEach(([a, r]) => bad[a].push(r));
+const ctx = vm.createContext({ byId, bad });
+vm.runInContext(src + ';this.md = md; this.esc = esc; this.encPath = encPath;', ctx);
+const evil = D.nodes.find(n => n.id.endsWith('evil.md')).id;
+const out = ctx.md(evil, D.texts[evil]);
+console.log('JS_LIVE=' + /<a [^>]*href="javascript:/i.test(out));
+console.log('DATA_LIVE=' + /<a [^>]*href="data:/i.test(out));
+console.log('HTTPS_LIVE=' + /<a href="https:\/\/example.com\/a"/.test(out));
+console.log('MAIL_LIVE=' + /<a href="mailto:/.test(out));
+console.log('LABEL_KEPT=' + out.includes('>js') + out.includes('js ') );
+const hostile = D.nodes.find(n => n.id.includes('<i>')).id;
+const e = ctx.esc(hostile);
+console.log('ESC_INERT=' + (!/["<>]/.test(e)));
+console.log('PATH_INERT=' + (!/["<>]/.test(ctx.encPath(hostile))));
+console.log('MD_INERT=' + (!/<i>/.test(out)));
+JS
+  nr="$(node "$TMP/inert.js" "$TMP/page.html" 2>&1)"
+  has "page: javascript: link is not an anchor" "JS_LIVE=false" "$nr"
+  has "page: data: link is not an anchor" "DATA_LIVE=false" "$nr"
+  has "page: https link stays live" "HTTPS_LIVE=true" "$nr"
+  has "page: mailto link stays live" "MAIL_LIVE=true" "$nr"
+  has "page: hostile id escaped" "ESC_INERT=true" "$nr"
+  has "page: hostile id url-encoded" "PATH_INERT=true" "$nr"
+  has "page: hostile link target inert" "MD_INERT=true" "$nr"
+fi
+after="$(cd "$V" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 cksum | cksum)"
 check "the vault is never written" "$before" "$after"
 case "$LORE_VIEW_DIR" in "$V"*) bad "cache inside the vault" ;; *) ok "cache outside the vault" ;; esac
 hasnt "no own cold list in the viewer code" "archive" "$(cat "$REPO_ROOT/lore/hooks/lore-view-page.py")"

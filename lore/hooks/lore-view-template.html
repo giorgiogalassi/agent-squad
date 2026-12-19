@@ -65,7 +65,7 @@ const color = n => `hsl(${hue(n.group)},60%,${n.type === 'status' ? 66 : n.type 
 // filters
 const F = document.getElementById('filters');
 F.innerHTML = `<label title="digests, briefs, archives, decision archives, ADRs"><input type="checkbox" value="@cold" ${showCold ? 'checked' : ''}>cold notes</label><br>` +
-  TYPES.map(t => `<label><input type="checkbox" value="${t}" ${shown.has(t) ? 'checked' : ''}>${t}</label>`).join('');
+  TYPES.map(t => `<label><input type="checkbox" value="${esc(t)}" ${shown.has(t) ? 'checked' : ''}>${esc(t)}</label>`).join('');
 F.onchange = e => { if (e.target.value === '@cold') showCold = e.target.checked; else e.target.checked ? shown.add(e.target.value) : shown.delete(e.target.value); refresh(); };
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
   if (b.dataset.m) { mode = b.dataset.m; } else { depth = +b.dataset.d; }
@@ -90,11 +90,12 @@ function renderList() {
   const L = document.getElementById('list');
   const hits = D.nodes.filter(n => shown.has(n.type) && (showCold || !n.cold) && (!q || (n.title + ' ' + n.id + ' ' + n.group + ' ' + n.tags).toLowerCase().includes(q)))
     .sort((a, b) => a.id.localeCompare(b.id)).slice(0, 400);
-  L.innerHTML = hits.map(n => `<div data-id="${n.id}" class="${n.id === sel ? 'sel' : ''}" title="${n.id}">${esc(n.title)} <small>${n.id}</small></div>`).join('');
+  L.innerHTML = hits.map(n => `<div data-id="${esc(n.id)}" class="${n.id === sel ? 'sel' : ''}" title="${esc(n.id)}">${esc(n.title)} <small>${esc(n.id)}</small></div>`).join('');
   L.onclick = e => { const d = e.target.closest('div[data-id]'); if (d) select(d.dataset.id); };
 }
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const encPath = p => String(p).split('/').map(encodeURIComponent).join('/');
 function resolve(from, raw) {
   const t = raw.split('#')[0]; if (!t.endsWith('.md')) return null;
   const parts = (t.startsWith('/') ? t.slice(1) : from.split('/').slice(0, -1).concat(t).join('/')).split('/');
@@ -106,13 +107,14 @@ function md(id, txt) {
   let fence = false;
   const linkify = s => s.replace(/\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (m, label, href) => {
     const raw = href.replace(/&amp;/g, '&');
-    if (/^[a-z]+:/i.test(raw)) return `<a href="${href}" target="_blank" rel="noopener">${label}</a>`;
+    // Only http(s) and mailto become live anchors; any other scheme (javascript:, data:, ...) is plain text.
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return /^(https?|mailto):/i.test(raw) ? `<a href="${href}" target="_blank" rel="noopener">${label}</a>` : label;
     const r = resolve(id, raw);
     if (raw.startsWith('#') || !r) return label;
     // The index decides: a link is broken when the index lists it as broken for this note.
     const t = raw.split('#')[0].split('?')[0];
     if (bad[id].includes(t)) return `<a class="bad" title="broken: ${href}">${label}</a>`;
-    return byId[r] ? `<a data-go="${r}">${label}</a>` : label;
+    return byId[r] ? `<a data-go="${esc(r)}">${label}</a>` : label;
   });
   return txt.split('\n').map(line => {
     if (/^\s*(```|~~~)/.test(line)) { fence = !fence; return '<p><code>' + esc(line) + '</code></p>'; }
@@ -124,11 +126,11 @@ function md(id, txt) {
 }
 function select(id) {
   sel = id; const n = byId[id];
-  const li = arr => arr.length ? arr.map(x => `<li><a data-go="${x}">${esc(byId[x].title)}</a></li>`).join('') : '<li class="muted">none</li>';
+  const li = arr => arr.length ? arr.map(x => `<li><a data-go="${esc(x)}">${esc(byId[x].title)}</a></li>`).join('') : '<li class="muted">none</li>';
   document.getElementById('nb').innerHTML =
-    `<h1>${esc(n.title)}</h1><div class="muted">${id}</div>
-     <div style="margin:6px 0"><span class="chip" style="background:${color(n)};color:#111">${n.group}</span><span class="chip" style="border:1px solid var(--line)">${n.type}</span>
-     <a href="vscode://file${D.vault}/${id}">open in VS Code ↗</a></div>
+    `<h1>${esc(n.title)}</h1><div class="muted">${esc(id)}</div>
+     <div style="margin:6px 0"><span class="chip" style="background:${color(n)};color:#111">${esc(n.group)}</span><span class="chip" style="border:1px solid var(--line)">${esc(n.type)}</span>
+     <a href="vscode://file${esc(encPath(D.vault))}/${esc(encPath(id))}">open in VS Code ↗</a></div>
      <div class="links"><div><b>Links to (${out[id].length})</b><ul>${li(out[id])}</ul></div>
      <div><b>Backlinks (${back[id].length})</b><ul>${li(back[id])}</ul></div></div>
      ${bad[id].length ? `<div style="color:var(--bad)"><b>Broken links (${bad[id].length})</b><ul>${bad[id].map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
