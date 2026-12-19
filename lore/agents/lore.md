@@ -35,7 +35,7 @@ deduce project from git, name and map it (`lore map`), migrate legacy `.squad/`,
 update INDEX;
 `lore recover` = explicit rebuild from git evidence, confirm, write;
 `lore prefer "<x>"` = record a preference, global or project-only;
-`lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]` = record a project decision;
+`lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule] [--project <slug>]` = record a project decision;
 `lore supersede "<title>"...` = retire decisions.md entries;
 `lore audit [project]` = list entries the checkout no longer bears out, and batch items of merged issues.
 
@@ -330,17 +330,22 @@ without its project name: the provenance tag reads `from local`, never the
 project's own name (#401); `lore fold` also rewrites local-only names to
 `local` in event lines.
 
-## `lore decide "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]`
+## `lore decide "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule] [--project <slug>]`
 
 The single write path for a project decision from any session
 (`lore prefer` project-only calls the same writer). Run it, do not
 hand-edit `decisions.md`:
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore-decide.sh "<title>: <body>" [--supersedes "<YYYY-MM-DD> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule] [--project <slug>]
 ```
 
-Read `OUTCOME`, `CHANGED`, `ENTRY`, `ARCHIVED` and any `DECISIONS_*` line.
+Read `TARGET`, `TARGET_SOURCE`, `NOTE`, `OUTCOME`, `CHANGED`, `ENTRY`, `ARCHIVED` and any `DECISIONS_*` line.
+The target is printed before the write (#820): show the user `TARGET` and, when present, the `NOTE`
+(`cwd maps to <A>`: the decision went to the `--project` one). Exit 2 with `unknown project` = the slug
+is not known; offer the closest slugs from stderr and write nothing. Exit 2 from the vault root = no
+project was given: ask the user which project the decision is about (`second-brain` only when it is
+about the vault itself) and re-run with `--project <slug>`. `lore prefer` project-only follows the same rules.
 `--supersedes` may repeat (several targets, one `Supersedes:` line joined by
 ` and `); `--in-part` writes `Supersedes in part:` (the older entries stay
 active) and needs `Current state: <vault path>` in the body, else `--restates`:

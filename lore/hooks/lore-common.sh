@@ -185,6 +185,32 @@ lore_local_only() {
   git -C "$1" check-ignore -q "projects/$2/status.md" >/dev/null 2>&1
 }
 
+# lore_known_projects <vault>: the project slugs a decision may target (#820), one per line,
+# sorted: the names `projects` maps in lore-config.local.json and lore-config.json, plus every
+# existing projects/<slug>/ directory (a project whose mapping lives in a session worktree).
+lore_known_projects() {
+  local v="$1" f d
+  {
+    for f in "$v/lore-config.local.json" "$v/lore-config.json"; do
+      [ -f "$f" ] && command -v jq >/dev/null 2>&1 && jq -r '.projects // {} | .[]' "$f" 2>/dev/null
+    done
+    for d in "$v"/projects/*/; do [ -d "$d" ] && basename "$d"; done
+  } | grep -v '^$' | sort -u
+  return 0
+}
+
+# lore_closest_projects <slug> <vault>: up to 3 known slugs nearest to <slug> (substring match
+# first, then the longest common prefix), one per line.
+lore_closest_projects() {
+  lore_known_projects "$2" | awk -v w="$1" '
+    { n=$0; s=0
+      if (index(n, w) || index(w, n)) s=1000
+      m=(length(n)<length(w))?length(n):length(w)
+      for (i=1;i<=m;i++) { if (substr(n,i,1)==substr(w,i,1)) s++; else break }
+      printf "%06d %s\n", 999999-s, n }' | sort | head -n 3 | sed 's/^[0-9]* //'
+  return 0
+}
+
 # lore_shared_projects <vault>: project names on stdin, the non-local-only ones on
 # stdout; one git call, since a fork per project breaks the vault-check time budget.
 lore_shared_projects() {

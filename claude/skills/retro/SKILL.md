@@ -110,6 +110,8 @@ The report (Markdown, under `.squad/retro/<date>.md`) holds, in order:
    /lore decide "<title>: <body>" --rule
    ```
 
+   (From the vault root add `--project <slug>`: `lore decide` refuses to guess the project there.)
+
    each marked `unvalidated` in the report until #403 tunes the kinds;
    or, when the pattern is cross-project in wording, as
    `/lore prefer "<rule>"`. The script writes the candidate; you do not
