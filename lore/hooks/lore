@@ -20,6 +20,7 @@
 #   lore checkpoint --note <line>                lore-checkpoint.sh --note
 #   lore checkpoint --result <match> <line>      lore-checkpoint.sh --result (#700)
 #   lore tidy [--vault <dir>] [--merge [<repo>#]<n>]...   lore-tidy.sh (#816)
+#   lore break [--vault <dir>] [--timeout <s>] [--close] [--resume <project>=<text>]...   lore-break.sh (#817)
 #   lore decide|check|status-seed|journal-pointer|pr ...   lore-decide.sh, vault-check.sh,
 #                                                lore-status-seed.sh, lore-journal-pointer.sh,
 #                                                vault-pr.sh (arguments passed through verbatim)
@@ -1092,7 +1093,7 @@ cmd_index_path() {
   lore_emit INDEX_PATH "$(lore_index_path "$vault")"
 }
 
-LORE_USAGE="usage: lore <commit|root|carry|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|index-path|pr|tidy> ..."
+LORE_USAGE="usage: lore <commit|root|carry|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|index-path|pr|tidy|break> ..."
 VERB="${1:-}"; [ $# -gt 0 ] && shift
 case "$VERB" in
   commit|root|carry) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
@@ -1119,6 +1120,7 @@ case "$VERB" in
   index-path) cmd_index_path "$@" ;;
   pr)      exec bash "$HOOK_DIR/vault-pr.sh" "$@" ;;
   tidy)    exec bash "$HOOK_DIR/lore-tidy.sh" "$@" ;;
+  break)   exec bash "$HOOK_DIR/lore-break.sh" "$@" ;;
   --help|-h|help) echo "$LORE_USAGE"; exit 0 ;;
   *) lore_fail 2 "$LORE_USAGE" ;;
 esac

@@ -2,7 +2,7 @@
 name: lore
 description: >
   Slash-command entrypoint for the Lore second-brain agent. Triggers:
-  /lore start (first contact, migration, re-mapping), /lore prefer "<decision>", /lore decide, /lore supersede, /lore audit, /lore check, /lore recover, /lore tidy.
+  /lore start (first contact, migration, re-mapping), /lore prefer "<decision>", /lore decide, /lore supersede, /lore audit, /lore check, /lore recover, /lore tidy, /lore break.
   This skill exists so Lore's subcommands work as slash-commands; it
   delegates immediately to the Lore agent and does no work itself.
   Do NOT use for planning, implementation, architecture, or code review.
@@ -26,10 +26,11 @@ arguments exactly as received:
 - `/lore check [--fix] [--all]`  → lore check with the same arguments
 - `/lore recover`          → lore recover
 - `/lore tidy [--merge [<repo>#]<n>]...`  → lore tidy with the same arguments (cleanup, no checkpoint)
+- `/lore break [--close] [--resume <project>=<text>]...`  → lore break; pass the user's own words verbatim with it, the agent reads them for short break vs end of day
 
 Never interpret, summarize, or pre-process the subcommand; never read or
 write the vault yourself. All behavior, confirmation rules, and output
-belong to the agent. No recognized subcommand → list the eight above and
+belong to the agent. No recognized subcommand → list the nine above and
 stop.
 
 Lore returns any write that needs an explicit yes (Tier 2) as a proposal.

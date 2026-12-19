@@ -216,6 +216,21 @@ verbs (`summary`, `resolve`) follow the contract above.
   and `CHANGED=yes|no`. Removes worktrees and deletes branches only when the PR is merged or closed
   (by tip) and the worktree is clean; merges only a named, approved, green, mergeable PR. Exit 0, 2 usage,
   20 vault resolution failed.
+- `break [--vault <dir>] [--timeout <s>] [--close] [--resume <project>=<text>]... [--merge [<repo>#]<n>]...` (#817):
+  the user is leaving; runs `lore-break.sh`. Asks every worker session (through the runner interface,
+  `lore-runner.sh list|ask|stop`, tmux until #815) to save and answer within `--timeout` (default 60 s);
+  an unanswered or attached session is `unknown` and never closed. Runs `lore tidy` (settled state only),
+  writes one `checkpoint` event `break <YYYY-MM-DD HH:MM>: <text>` per `--resume` project (none when that
+  minute's line exists), folds and pushes. With `--close` (end of day) a worker that answered SAVED is
+  stopped. Stdout: `BREAK_WORKER=<session>|saved|unsaved|unknown|<detail>|open|closed`,
+  `BREAK_CHECKPOINT=<project>|written|skipped|failed|<reason>`, the `TIDY_*` lines, `BREAK_VAULT=<uncommitted
+  files>|<unpushed commits>`, `BREAK_NEEDS=<what is left>`, `BREAK_SAFE=yes|no`, then `OUTCOME=applied|unchanged`
+  and `CHANGED=yes|no`. `BREAK_SAFE=yes` only when the vault (checkout and worktrees) has no uncommitted file,
+  no commit on a local branch that no remote has, and no worker is unsaved or unknown. A direct-mode vault's
+  default branch is not pushed by Lore, so its commits show as unpushed. Exit 0, 2 usage, 20 vault resolution failed.
+  `lore-runner.sh` is not a public verb: only Lore scripts call it, and it is the only Lore file that runs tmux.
+  `lore-checkpoint.sh` with any argument other than `--note` or `--result` exits 2 and writes nothing (a
+  probe such as `--help` must not run the SessionEnd hook).
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
