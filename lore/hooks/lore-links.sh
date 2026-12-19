@@ -3,6 +3,7 @@
 #   lore_link_parse   <text>                       TARGET<TAB>TEXT<TAB>FORM per link
 #   lore_link_resolve <vault> <from-file> <target> absolute path inside the vault
 #   lore_link_scan    <file>...                    FILE<TAB>LINE<TAB>RAW per wikilink
+#   lore_link_extract <file>...                    FILE<TAB>LINE<TAB>TARGET per CommonMark note link (#821)
 # Reused by orient, checkpoint, vault-check and the wikilink converter (#681).
 
 # Matches [[p]], [[p|t]], [[p\|t]] (group 1) or [t](target) / [t](<target>) (groups 2, 3).
@@ -80,12 +81,10 @@ lore_link_resolve() {
   printf '%s\n' "$cand"
 }
 
-lore_link_scan() {
-  local f fl=()
-  for f in "$@"; do [ -f "$f" ] && fl[${#fl[@]}]="$f"; done
-  [ "${#fl[@]}" -gt 0 ] || return 0
-  awk '
-    FNR == 1 { fence = ""; ch = "" }
+# The code-aware prefix shared by every scan: sets `line` to the text outside fenced code blocks
+# and inline code spans, and skips the lines inside a fence. One definition (#821).
+_LORE_AWK_PROSE='
+    FNR == 1 { fence = "" }
     {
       line = $0
       if (match(line, /^ ? ? ?(```+|~~~+)/)) {
@@ -95,9 +94,62 @@ lore_link_scan() {
       }
       if (fence != "") next
       gsub(/`[^`]*`/, "", line)
+    }'
+
+lore_link_scan() {
+  local f fl=()
+  for f in "$@"; do [ -f "$f" ] && fl[${#fl[@]}]="$f"; done
+  [ "${#fl[@]}" -gt 0 ] || return 0
+  awk "$_LORE_AWK_PROSE"'
+    {
       while (match(line, /\[\[[^]]+\]\]/)) {
         printf "%s\t%d\t%s\n", FILENAME, FNR, substr(line, RSTART, RLENGTH)
         line = substr(line, RSTART + RLENGTH)
       }
     }' "${fl[@]}"
+}
+
+# lore_link_extract <file>...: FILE<TAB>LINE<TAB>TARGET per CommonMark link to a note, outside
+# fenced code blocks and inline code spans (a link in code is an example, not a link). TARGET is
+# the link target without fragment or query, as written (root-relative or relative); only targets
+# ending in .md are listed. Anchors and URL schemes are skipped, as in lore_link_parse. The one
+# extractor for `lore check` (BROKEN_LINK), `lore notes` and the `lore view` index (#821).
+lore_link_extract() {
+  local f fl=()
+  for f in "$@"; do [ -f "$f" ] && fl[${#fl[@]}]="$f"; done
+  [ "${#fl[@]}" -gt 0 ] || return 0
+  awk "$_LORE_AWK_PROSE"'
+    {
+      while (match(line, /\[[^]]*\]\((<[^>]*>|[^) \t]*)[^)]*\)/)) {
+        m = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+        t = m; sub(/^\[[^]]*\]\(/, "", t)
+        if (substr(t, 1, 1) == "<") { sub(/^</, "", t); sub(/>.*$/, "", t) }
+        else sub(/[ \t)].*$/, "", t)
+        if (t == "" || substr(t, 1, 1) == "#" || t ~ /^[A-Za-z][A-Za-z0-9+.-]*:/) continue
+        sub(/#.*$/, "", t); sub(/\?.*$/, "", t)
+        if (t ~ /\.md$/) printf "%s\t%d\t%s\n", FILENAME, FNR, t
+      }
+    }' "${fl[@]}"
+}
+
+# lore_link_table <vault> <list>: FROM<TAB>LINE<TAB>TARGET<TAB>RESOLVED per CommonMark note link
+# (lore_link_extract) of the notes named in <list> (a file of vault-relative paths, one per line).
+# FROM and RESOLVED are vault-relative; RESOLVED is empty for a broken link (lore_link_resolve
+# fails). Each distinct (directory, target) pair is resolved once. The one table behind
+# `lore check` (BROKEN_LINK), `lore notes` (link counts) and the `lore view` index (#821).
+lore_link_table() {
+  local vault="$1" list="$2" vp t rel d tgt res fl=() tab=$'\t'
+  vp="$(cd "$vault" 2>/dev/null && pwd -P)" || return 1
+  t="$(mktemp -d "${TMPDIR:-/tmp}/lore-links.XXXXXX")" || return 1
+  while IFS= read -r rel; do fl[${#fl[@]}]="$vault/$rel"; done < "$list"
+  [ "${#fl[@]}" -gt 0 ] || { rm -rf "$t"; return 0; }
+  lore_link_extract "${fl[@]}" | awk -F'\t' -v p="$vault/" 'BEGIN { OFS = "\t" }
+    { f = substr($1, length(p) + 1); d = f; if (!sub(/\/[^\/]*$/, "", d)) d = "."; print f, $2, $3, d }' > "$t/raw"
+  cut -f3,4 "$t/raw" | LC_ALL=C sort -u | while IFS="$tab" read -r tgt d; do
+    res="$(lore_link_resolve "$vault" "$vault/$d/_" "$tgt" 2>/dev/null)" || res=""
+    printf '%s\t%s\t%s\n' "$d" "$tgt" "${res#"$vp"/}"
+  done > "$t/res"
+  awk -F'\t' 'BEGIN { OFS = "\t" } NR == FNR { r[$1 "\t" $2] = $3; next }
+    { print $1, $2, $3, r[$4 "\t" $3] }' "$t/res" "$t/raw"
+  rm -rf "$t"
 }
