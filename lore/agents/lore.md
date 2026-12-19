@@ -485,7 +485,7 @@ Read the vault in layers (#822), from the least text to the most. Both verbs onl
 
 1. `lore notes <project>`: one `NOTE=<path>|<description>|<links out>|<links in>` line per note, no
    note text. `lore notes` alone: one `NOTE_PROJECT=` line per project. Cold notes (digests, briefs,
-   `archive/`, decision archives, `.squad/prd/archive`) are left out; `--all` adds them.
+   `archive/`, decision archives, `.squad/prd/archive`, `.squad/adr`) are left out; `--all` adds them.
 2. Links and find (#821): not shipped yet. Until then go to step 3 from the listing.
 3. `lore read <file>#<anchor-or-heading>`: only that section, up to the next heading of the same or a
    higher level. An unknown anchor exits 2 and prints the anchors that exist as `ANCHOR=` lines.

@@ -1574,10 +1574,11 @@ _lore_link_line() {
 
 # lore_note_is_cold <vault-relative path>: return 0 for a cold note, 1 for a hot one. Cold:
 # digests/, briefs/, any `archive/` directory (knowledge/archive, .squad/prd/archive, ...),
-# and a decision archive file (decisions-archive.md, decision-archive*.md).
+# a decision archive file (decisions-archive.md, decision-archive*.md), and the architecture
+# decision records of a project (<project>/.squad/adr/).
 lore_note_is_cold() {
   case "$1" in
-    digests/*|briefs/*|archive/*|*/archive/*|*/decisions-archive.md|decisions-archive.md|*/decision-archive*.md|decision-archive*.md) return 0 ;;
+    digests/*|briefs/*|archive/*|*/archive/*|*/.squad/adr/*|*/decisions-archive.md|decisions-archive.md|*/decision-archive*.md|decision-archive*.md) return 0 ;;
   esac
   return 1
 }

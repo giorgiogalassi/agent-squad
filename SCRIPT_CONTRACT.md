@@ -237,7 +237,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   `NOTES_TOTAL=<shown>|<cold hidden>`; `notes` alone prints `NOTE_PROJECT=<project>|<shown>|<cold hidden>|<description>`
   per project; `notes --propose` prints `NOTE_PROPOSE=<path>|<text>` per hot note that needs a
   description and has none, and writes nothing. The cold tier (digests, briefs, `archive/`, decision
-  archives, `.squad/prd/archive`) is decided by `lore_note_is_cold` in `lore-common.sh`, the one filter
+  archives, `.squad/prd/archive`, `.squad/adr`) is decided by `lore_note_is_cold` in `lore-common.sh`, the one filter
   for every verb that lists notes; `--all` includes it. `notes` and `read` emit no `OUTCOME` or `CHANGED`
   (they change nothing). Exception for `read`: stdout is the text of the note section (or of the active
   `[rule]` entries with `--rules`), not KEY=value lines. An unknown anchor exits 2 and prints

@@ -61,6 +61,7 @@ echo "cold archive text" > "$V/projects/p/archive/old.md"
 echo "cold prd text" > "$V/projects/p/.squad/prd/archive/prd.md"
 echo "arch" > "$V/projects/p/.squad/architecture.md"
 echo "old decisions" > "$V/projects/p/decisions-archive.md"
+mkdir -p "$V/projects/p/.squad/adr"; echo "adr text" > "$V/projects/p/.squad/adr/0001-x.md"
 echo "digest" > "$V/digests/d.md"; echo "brief" > "$V/briefs/b.md"
 echo "kn" > "$V/knowledge/archive/k.md"
 printf -- '---\ndescription: >\n  A folded\n  description.\n---\nBody\n' > "$V/projects/q/status.md"
@@ -88,16 +89,18 @@ check "no project line for a bad project" "2" "$(bash "$LORE" notes nope --vault
 # 5. cold tier
 hasnt "cold archive hidden" "archive/old.md" "$out"
 hasnt "cold prd archive hidden" "prd/archive/prd.md" "$out"
+hasnt "adr hidden" "adr/0001-x.md" "$out"
 hasnt "decisions-archive hidden" "decisions-archive.md" "$out"
 has "hot .squad note shown" "projects/p/.squad/architecture.md" "$out"
-has "total counts hidden notes" "NOTES_TOTAL=4|3" "$out"
+has "total counts hidden notes" "NOTES_TOTAL=4|4" "$out"
 all="$(n p --all)"
 has "--all shows archive" "projects/p/archive/old.md" "$all"
 has "--all shows prd archive" "projects/p/.squad/prd/archive/prd.md" "$all"
+has "--all shows adr" "projects/p/.squad/adr/0001-x.md" "$all"
 has "--all shows decisions-archive" "projects/p/decisions-archive.md" "$all"
-has "--all total" "NOTES_TOTAL=7|0" "$all"
+has "--all total" "NOTES_TOTAL=8|0" "$all"
 . "$REPO_ROOT/lore/hooks/lore-common.sh"
-for c in digests/x.md briefs/x.md projects/a/archive/x.md knowledge/archive/x.md projects/a/.squad/prd/archive/x.md projects/a/decisions-archive.md; do
+for c in digests/x.md briefs/x.md projects/a/archive/x.md knowledge/archive/x.md projects/a/.squad/prd/archive/x.md projects/a/decisions-archive.md projects/a/.squad/adr/0001-x.md; do
   lore_note_is_cold "$c" && ok "cold: $c" || bad "cold: $c"
 done
 for c in projects/a/status.md projects/a/.squad/prd/x.md knowledge/x.md index.md projects/archived/x.md; do
@@ -109,10 +112,10 @@ has "shared function --all keeps digests" "digests/d.md" "$(lore_note_files "$V"
 
 # bare notes: one line per project
 bare="$(n)"
-has "bare lists a project with counts and its description" "NOTE_PROJECT=p|4|3|Where p stands: the matcher is next." "$bare"
+has "bare lists a project with counts and its description" "NOTE_PROJECT=p|4|4|Where p stands: the matcher is next." "$bare"
 has "bare lists the other project, folded description" "NOTE_PROJECT=q|1|0|A folded description." "$bare"
 check "bare is one line per project" "2" "$(printf '%s\n' "$bare" | grep -c '^NOTE_PROJECT=')"
-has "bare --all folds the cold ones in" "NOTE_PROJECT=p|7|0|" "$(n --all)"
+has "bare --all folds the cold ones in" "NOTE_PROJECT=p|8|0|" "$(n --all)"
 
 # 4. section reads
 sec="$(r "projects/p/notes.md#alpha")"
