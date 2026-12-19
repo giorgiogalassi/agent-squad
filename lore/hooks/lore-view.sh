@@ -100,7 +100,8 @@ build_index() {
         case "$group" in digests) type=digest ;; briefs) type=brief ;; preferences) type=preference ;; knowledge) type=knowledge ;; routines) type=routine ;; *) type=note ;; esac ;;
       *) group="(root)"; type=note ;;
     esac
-    [ "$cold" = 1 ] && case "$rel" in */archive/*|archive/*|*archive*.md) type=archive ;; esac
+    # display label only: cold is decided by lore_note_is_cold; untyped cold notes share one label
+    if [ "$cold" = 1 ]; then case "$type" in note|project-file) type=cold ;; esac; fi
     printf '%s\t%s\t%s\t%s\n' "$rel" "$cold" "$group" "$type"
   done < "$t/list" > "$t/kinds"
   : > "$t/titles"

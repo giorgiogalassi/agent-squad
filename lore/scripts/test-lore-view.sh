@@ -134,6 +134,7 @@ check "page: no import or fetch" "0" "$(grep -c -E '@import|fetch\(|XMLHttpReque
 has "page: embeds the index" '"id": "projects/p/status.md"' "$page"
 has "page: cold flag set by the shared function" '"id": "digests/d.md", "cold": true' "$page"
 has "page: hot note is not cold" '"id": "projects/p/status.md", "cold": false' "$page"
+has "page: cold untyped note gets the cold label" '"id": "projects/p/archive/old.md", "cold": true, "group": "p", "type": "cold"' "$page"
 # the template's own functions run in node against the real embedded index (no DOM needed)
 if command -v node >/dev/null 2>&1; then
   cat > "$TMP/inert.js" <<'JS'
@@ -166,6 +167,10 @@ JS
   has "page: hostile id escaped" "ESC_INERT=true" "$nr"
   has "page: hostile id url-encoded" "PATH_INERT=true" "$nr"
   has "page: hostile link target inert" "MD_INERT=true" "$nr"
+elif [ -n "${CI:-}" ]; then
+  bad "node is required in CI for the page inertness and anchor assertions"
+else
+  echo "SKIP: node not found, 7 page inertness/anchor assertions not run"
 fi
 after="$(cd "$V" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 cksum | cksum)"
 check "the vault is never written" "$before" "$after"
