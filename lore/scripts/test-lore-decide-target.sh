@@ -56,6 +56,7 @@ run "$A" "Four: body" --project beta
 check "unknown project exits 2" 2 "$RC"
 has "message names the slug" "lore: unknown project: beta" "$ERR"
 has "closest slug listed" "beta-app" "$ERR"
+has "message says closest known" "closest known:" "$ERR"
 check "nothing written" "$before" "$(snap)"
 check "no commit" "$head" "$(git -C "$V" rev-parse HEAD)"
 check "no stdout key written" "" "$OUT"
@@ -73,6 +74,11 @@ has "second-brain target" "TARGET=projects/second-brain/decisions.md" "$OUT"
 run "$V" "Eight: body" --project alpha
 check "vault root with a mapped --project exits 0" 0 "$RC"
 has "no NOTE at the vault root" "TARGET=projects/alpha/decisions.md" "$OUT"
+
+# Directory fallback: a bare projects/<slug>/ not in lore-config.json is accepted (PR-mode vaults).
+mkdir -p "$V/projects/dironly"
+run "$V" "Nine: body" --project dironly
+check "directory-only project is accepted" 0 "$RC"
 
 echo "---"; echo "passed: $PASS  failed: $FAIL"
 [ "$FAIL" = 0 ]

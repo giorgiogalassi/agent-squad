@@ -23,7 +23,7 @@
 # Target (#820): TARGET=projects/<slug>/decisions.md and TARGET_SOURCE=flag|mapped-cwd come first,
 # before any write; NOTE=cwd maps to <A> when --project names another project. A --project that is
 # not mapped (and has no projects/<slug>/) exits 2 with `lore: unknown project: <slug>` and the
-# closest slugs; no --project from an unmapped directory (the vault root) exits 2. `second-brain`
+# closest known slugs; no --project from an unmapped directory (the vault root) exits 2. `second-brain`
 # is always a valid --project.
 # Stdout: OUTCOME=applied|unchanged  CHANGED=yes|no  ENTRY=[date] title
 #         ARCHIVED=<n>  plus any DECISIONS_* finding of decisions-lint.sh.
@@ -62,7 +62,7 @@ if [ -n "$PROJECT" ]; then
   NAME="$PROJECT"; TSRC="flag"
   if [ "$NAME" != second-brain ] && ! lore_known_projects "$VAULT_PATH" | grep -qxF -- "$NAME"; then
     _near="$(lore_closest_projects "$NAME" "$VAULT_PATH" | paste -sd, - | sed 's/,/, /g')"
-    lore_fail 2 "lore: unknown project: $NAME${_near:+ (closest mapped: $_near)}"
+    lore_fail 2 "lore: unknown project: $NAME${_near:+ (closest known: $_near)}"
   fi
 else
   NAME="${DISPLAY_NAME:-}"; TSRC="mapped-cwd"

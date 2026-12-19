@@ -251,7 +251,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   `decide` (#820) prints the target before it writes: `TARGET=projects/<slug>/decisions.md`,
   `TARGET_SOURCE=flag|mapped-cwd` and, when `--project` names another project than the one the cwd
   maps to, `NOTE=cwd maps to <A>`. Exit 2 (nothing written, nothing committed): `--project` names no
-  mapped project (`lore: unknown project: <slug>` plus the closest slugs on stderr), or no
+  known project (`lore: unknown project: <slug>` plus the closest known slugs on stderr), or no
   `--project` was given and the cwd maps to no project (the vault root); `--project second-brain` is
   always accepted. A caller that runs from the vault root passes `--project`.
 
