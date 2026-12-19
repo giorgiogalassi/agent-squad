@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vault view</title>
+<style>
+  :root { --bg:#16181d; --panel:#1e2128; --line:#2c313a; --fg:#d7dae0; --mute:#8a909c; --acc:#e8823a; --bad:#e5534b; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; display:grid; grid-template-columns:270px 1fr 440px; background:var(--bg); color:var(--fg);
+         font:13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow:hidden; }
+  aside { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  #note { border-right:0; border-left:1px solid var(--line); }
+  .pad { padding:10px 12px; border-bottom:1px solid var(--line); }
+  input[type=search] { width:100%; padding:6px 8px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; }
+  label { display:inline-flex; gap:4px; align-items:center; margin:2px 8px 2px 0; color:var(--mute); cursor:pointer; }
+  .seg button { background:var(--bg); color:var(--mute); border:1px solid var(--line); padding:3px 8px; cursor:pointer; }
+  .seg button.on { color:var(--fg); border-color:var(--acc); }
+  #list { overflow:auto; flex:1; }
+  #list div { padding:4px 12px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #list div:hover, #list div.sel { background:#2a2f38; }
+  #list small, .muted { color:var(--mute); }
+  canvas { width:100%; height:100%; display:block; cursor:grab; }
+  #stats { position:absolute; left:282px; bottom:8px; color:var(--mute); font-size:12px; }
+  #tip { position:absolute; pointer-events:none; background:#000c; padding:3px 7px; border-radius:3px; font-size:12px; display:none; }
+  #note .body { overflow:auto; flex:1; padding:12px 16px; }
+  #note h1 { font-size:17px; margin:0 0 2px; }
+  #note .md h1, #note .md h2, #note .md h3 { font-size:14px; margin:14px 0 4px; color:#fff; }
+  #note .md p { margin:4px 0; white-space:pre-wrap; }
+  #note a { color:var(--acc); cursor:pointer; text-decoration:none; }
+  #note a.bad { color:var(--bad); text-decoration:line-through; }
+  #note code { background:#0004; padding:0 3px; border-radius:3px; }
+  .links { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0; }
+  .links ul { margin:2px 0; padding-left:16px; max-height:140px; overflow:auto; }
+  .chip { display:inline-block; padding:0 6px; border-radius:8px; font-size:11px; margin-right:4px; }
+</style>
+</head>
+<body>
+<aside>
+  <div class="pad"><input id="q" type="search" placeholder="Search title, path, tag…" autofocus></div>
+  <div class="pad" id="filters"></div>
+  <div class="pad seg">Graph:
+    <button data-m="local" class="on">local</button><button data-m="global">whole vault</button>
+    &nbsp;depth <button data-d="1">1</button><button data-d="2" class="on">2</button>
+  </div>
+  <div id="list"></div>
+</aside>
+<main style="position:relative"><canvas id="c"></canvas><div id="tip"></div></main>
+<aside id="note"><div class="body" id="nb"><p class="muted">Select a note in the list or the graph.</p></div></aside>
+<div id="stats"></div>
+<script>
+const D = /*DATA*/null;
+const byId = Object.fromEntries(D.nodes.map(n => [n.id, n]));
+const out = {}, back = {}, bad = {};
+D.nodes.forEach(n => { out[n.id] = []; back[n.id] = []; bad[n.id] = []; });
+D.edges.forEach(([a, b]) => { out[a].push(b); back[b].push(a); });
+D.broken.forEach(([a, raw]) => bad[a].push(raw));
+const TYPES = [...new Set(D.nodes.map(n => n.type))].sort();
+const shown = new Set(TYPES);
+let showCold = !!D.showCold;
+let mode = 'local', depth = 2, sel = null, q = '';
+
+const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const color = n => `hsl(${hue(n.group)},60%,${n.type === 'status' ? 66 : n.type === 'decisions' ? 52 : 42}%)`;
+
+// filters
+const F = document.getElementById('filters');
+F.innerHTML = `<label title="digests, briefs, archives, decision archives, ADRs"><input type="checkbox" value="@cold" ${showCold ? 'checked' : ''}>cold notes</label><br>` +
+  TYPES.map(t => `<label><input type="checkbox" value="${t}" ${shown.has(t) ? 'checked' : ''}>${t}</label>`).join('');
+F.onchange = e => { if (e.target.value === '@cold') showCold = e.target.checked; else e.target.checked ? shown.add(e.target.value) : shown.delete(e.target.value); refresh(); };
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  if (b.dataset.m) { mode = b.dataset.m; } else { depth = +b.dataset.d; }
+  document.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x.dataset.m ? x.dataset.m === mode : +x.dataset.d === depth));
+  refresh();
+});
+document.getElementById('q').oninput = e => { q = e.target.value.toLowerCase(); renderList(); };
+
+function visibleIds() {
+  const ok = id => id === sel || (shown.has(byId[id].type) && (showCold || !byId[id].cold));
+  if (mode === 'global' || !sel) return new Set(D.nodes.filter(n => ok(n.id)).map(n => n.id));
+  const s = new Set([sel]); let front = [sel];
+  for (let i = 0; i < depth; i++) {
+    const next = [];
+    front.forEach(id => [...out[id], ...back[id]].forEach(x => { if (!s.has(x) && ok(x)) { s.add(x); next.push(x); } }));
+    front = next;
+  }
+  return s;
+}
+
+function renderList() {
+  const L = document.getElementById('list');
+  const hits = D.nodes.filter(n => shown.has(n.type) && (showCold || !n.cold) && (!q || (n.title + ' ' + n.id + ' ' + n.group + ' ' + n.tags).toLowerCase().includes(q)))
+    .sort((a, b) => a.id.localeCompare(b.id)).slice(0, 400);
+  L.innerHTML = hits.map(n => `<div data-id="${n.id}" class="${n.id === sel ? 'sel' : ''}" title="${n.id}">${esc(n.title)} <small>${n.id}</small></div>`).join('');
+  L.onclick = e => { const d = e.target.closest('div[data-id]'); if (d) select(d.dataset.id); };
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function resolve(from, raw) {
+  const t = raw.split('#')[0]; if (!t.endsWith('.md')) return null;
+  const parts = (t.startsWith('/') ? t.slice(1) : from.split('/').slice(0, -1).concat(t).join('/')).split('/');
+  const st = []; parts.forEach(p => p === '..' ? st.pop() : (p && p !== '.') && st.push(p));
+  return st.join('/');
+}
+function md(id, txt) {
+  txt = txt.replace(/^---\n[\s\S]*?\n---\n/, '');
+  let fence = false;
+  const linkify = s => s.replace(/\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (m, label, href) => {
+    const raw = href.replace(/&amp;/g, '&');
+    if (/^[a-z]+:/i.test(raw)) return `<a href="${href}" target="_blank" rel="noopener">${label}</a>`;
+    const r = resolve(id, raw);
+    if (raw.startsWith('#') || !r) return label;
+    // The index decides: a link is broken when the index lists it as broken for this note.
+    const t = raw.split('#')[0].split('?')[0];
+    if (bad[id].includes(t)) return `<a class="bad" title="broken: ${href}">${label}</a>`;
+    return byId[r] ? `<a data-go="${r}">${label}</a>` : label;
+  });
+  return txt.split('\n').map(line => {
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; return '<p><code>' + esc(line) + '</code></p>'; }
+    if (fence) return '<p><code>' + (esc(line) || '&nbsp;') + '</code></p>';
+    let h = esc(line).split(/(`[^`]*`)/).map(seg => seg.startsWith('`') && seg.length > 1 ? '<code>' + seg.slice(1, -1) + '</code>' : linkify(seg.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'))).join('');
+    const m = /^(#{1,3})\s+(.*)$/.exec(h);
+    return m ? `<h${m[1].length}>${m[2]}</h${m[1].length}>` : `<p>${h || '&nbsp;'}</p>`;
+  }).join('');
+}
+function select(id) {
+  sel = id; const n = byId[id];
+  const li = arr => arr.length ? arr.map(x => `<li><a data-go="${x}">${esc(byId[x].title)}</a></li>`).join('') : '<li class="muted">none</li>';
+  document.getElementById('nb').innerHTML =
+    `<h1>${esc(n.title)}</h1><div class="muted">${id}</div>
+     <div style="margin:6px 0"><span class="chip" style="background:${color(n)};color:#111">${n.group}</span><span class="chip" style="border:1px solid var(--line)">${n.type}</span>
+     <a href="vscode://file${D.vault}/${id}">open in VS Code ↗</a></div>
+     <div class="links"><div><b>Links to (${out[id].length})</b><ul>${li(out[id])}</ul></div>
+     <div><b>Backlinks (${back[id].length})</b><ul>${li(back[id])}</ul></div></div>
+     ${bad[id].length ? `<div style="color:var(--bad)"><b>Broken links (${bad[id].length})</b><ul>${bad[id].map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
+     <div class="md">${md(id, D.texts[id] || '')}</div>`;
+  refresh();
+}
+document.getElementById('nb').onclick = e => { const a = e.target.closest('a[data-go]'); if (a) select(a.dataset.go); };
+
+// --- force graph on canvas ---
+const cv = document.getElementById('c'), cx = cv.getContext('2d'), tip = document.getElementById('tip');
+const pos = {}; D.nodes.forEach(n => pos[n.id] = { x: (Math.random() - .5) * 600, y: (Math.random() - .5) * 600, vx: 0, vy: 0 });
+let vis = new Set(), visEdges = [], alpha = 1, view = { x: 0, y: 0, k: 1 }, hover = null;
+const deg = id => out[id].length + back[id].length;
+const rad = id => 3 + Math.sqrt(deg(id)) * 1.6;
+function refresh() {
+  vis = visibleIds();
+  visEdges = D.edges.filter(([a, b]) => vis.has(a) && vis.has(b));
+  if (sel && mode === 'local') { pos[sel].x = 0; pos[sel].y = 0; view = { x: 0, y: 0, k: Math.max(.6, view.k) }; }
+  alpha = 1; renderList();
+  document.getElementById('stats').textContent = `${vis.size} notes · ${visEdges.length} links shown · vault: ${D.nodes.length} notes, ${D.edges.length} links, ${D.broken.length} broken`;
+}
+function tick() {
+  if (alpha > 0.02) {
+    const ids = [...vis];
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const a = pos[ids[i]], b = pos[ids[j]]; let dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01;
+      if (d2 > 90000) continue; const f = 900 / d2 * alpha; a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
+    }
+    visEdges.forEach(([s, t]) => { const a = pos[s], b = pos[t]; const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, f = (d - 60) * 0.02 * alpha;
+      a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f; });
+    ids.forEach(id => { const p = pos[id]; p.vx -= p.x * 0.004 * alpha; p.vy -= p.y * 0.004 * alpha;
+      if (id === sel && mode === 'local') { p.x = 0; p.y = 0; p.vx = p.vy = 0; return; }
+      p.x += p.vx; p.y += p.vy; p.vx *= .55; p.vy *= .55; });
+    alpha *= 0.985;
+  }
+  draw(); requestAnimationFrame(tick);
+}
+function toScreen(p) { return [(p.x - view.x) * view.k + cv.width / 2, (p.y - view.y) * view.k + cv.height / 2]; }
+function draw() {
+  const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (cv.width !== r.width * dpr) { cv.width = r.width * dpr; cv.height = r.height * dpr; }
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
+  const near = new Set(sel ? [sel, ...out[sel], ...back[sel]] : []);
+  const focus = hover || sel;
+  const fN = focus ? new Set([focus, ...out[focus], ...back[focus]]) : null;
+  cx.lineWidth = dpr;
+  visEdges.forEach(([a, b]) => {
+    const on = fN && (a === focus || b === focus);
+    cx.strokeStyle = on ? '#e8823acc' : fN ? '#ffffff12' : '#ffffff26';
+    const [x1, y1] = toScreen(pos[a]), [x2, y2] = toScreen(pos[b]); cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke();
+  });
+  vis.forEach(id => {
+    const n = byId[id], [x, y] = toScreen(pos[id]), rr = rad(id) * Math.sqrt(view.k) * dpr;
+    cx.globalAlpha = fN && !fN.has(id) ? .25 : 1;
+    cx.fillStyle = color(n); cx.beginPath(); cx.arc(x, y, rr, 0, 7); cx.fill();
+    if (bad[id].length) { cx.strokeStyle = '#e5534b'; cx.lineWidth = 2 * dpr; cx.stroke(); cx.lineWidth = dpr; }
+    if (id === sel) { cx.strokeStyle = '#fff'; cx.lineWidth = 2 * dpr; cx.stroke(); cx.lineWidth = dpr; }
+    if (view.k > 1.3 || near.has(id) || id === hover || (deg(id) > 12)) {
+      cx.fillStyle = '#d7dae0'; cx.font = `${11 * dpr}px sans-serif`; cx.fillText(n.title.slice(0, 40), x + rr + 3, y + 4 * dpr);
+    }
+  });
+  cx.globalAlpha = 1;
+}
+function nodeAt(e) {
+  const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1, mx = (e.clientX - r.left) * dpr, my = (e.clientY - r.top) * dpr;
+  let best = null, bd = 1e9;
+  vis.forEach(id => { const [x, y] = toScreen(pos[id]); const d = Math.hypot(x - mx, y - my); if (d < bd && d < (rad(id) * Math.sqrt(view.k) + 6) * dpr) { bd = d; best = id; } });
+  return best;
+}
+let drag = null;
+cv.onmousedown = e => { drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; };
+window.onmousemove = e => {
+  if (drag) { const dpr = devicePixelRatio || 1; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    view.x = drag.vx - dx * dpr / view.k; view.y = drag.vy - dy * dpr / view.k; return; }
+  if (e.target !== cv) return;
+  hover = nodeAt(e);
+  if (hover) { tip.style.display = 'block'; tip.textContent = byId[hover].title + ' — ' + hover; tip.style.left = e.clientX - 260 + 'px'; tip.style.top = e.clientY + 14 + 'px'; }
+  else tip.style.display = 'none';
+};
+window.onmouseup = e => { if (drag && !drag.moved && e.target === cv) { const id = nodeAt(e); if (id) select(id); } drag = null; };
+cv.onwheel = e => { e.preventDefault(); view.k = Math.min(6, Math.max(.15, view.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); };
+
+refresh();
+if (D.nodes.length) select(byId['index.md'] ? 'index.md' : D.nodes[0].id);
+tick();
+</script>
+</body>
+</html>
