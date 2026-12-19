@@ -79,6 +79,9 @@ case "${1:-}" in
     fi
     MODE=result ;;
   --note) MODE=note; NOTE="${2:-}"; [ -n "$NOTE" ] || bail "--note needs a line, skipped" ;;
+  # The hook runs with no argument. Any other argument (`--help`, a dry-run probe) is not a
+  # SessionEnd: it must not run the hook and write a junk checkpoint or session.log line (#817).
+  ?*) echo 'usage: lore checkpoint --note <line> | --result <match> <line> (the SessionEnd hook takes no argument)' >&2; exit 2 ;;
 esac
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=lore-common.sh

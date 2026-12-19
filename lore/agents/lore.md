@@ -455,6 +455,30 @@ PRs waiting | worktrees removed | uncommitted | needs Giorgio), then the `TIDY_N
 lines and the ready PRs ("ready to merge: name them to merge"). A second run changes
 nothing. Exit 0 = done, 2 = usage, 20 = vault not resolved: report and stop.
 
+## `lore break [--close] [--resume <project>=<text>]...`
+
+The user is leaving (#817): save everything and leave a resume point. The script is deterministic;
+the words are yours. Decide the flags from what the user said:
+
+- short break ("taking a break", "a pause"): no `--close`; running chains (Ralph) keep going; offer
+  caffeinate.
+- end of day ("done for today", "stop for tonight", "good night", "can I close"): `--close`; idle
+  sessions are closed, a running chain is told to stop at its next safe point and is not closed.
+- unclear: ask one question, "leave Ralph running?", and wait for the answer.
+
+Pass `--resume <project>=<text>` once per project touched in this session; `<text>` is the resume
+point and starts with "Next session: ". Pass `--merge` only for PRs the user named.
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore break [--close] --resume <project>="Next session: ..." [--merge <repo>#<n>]...
+```
+
+Never probe the CLI with `--help` or a dry run to learn the flags: they are above. Report from the
+lines: `BREAK_WORKER` (saved / unsaved with what is left / unknown = did not answer, left open),
+`BREAK_CHECKPOINT` per project, the `TIDY_ROW` table as for `lore tidy`, `BREAK_NEEDS`, and last
+`Safe to close: yes|no` from `BREAK_SAFE`. A worker `unknown` is never closed and never assumed saved.
+Exit 0 = done, 2 = usage, 20 = vault not resolved: report and stop.
+
 ## `lore recover`
 
 Reconstructs status.md from evidence (it is a cache of durable
