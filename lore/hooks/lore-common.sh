@@ -479,7 +479,7 @@ lore_wt_dirty_count() {
 # the close, is new work and is reused. Needs gh; without gh, offline or on any error:
 # 1, the branch is reused as before. Write path only: one gh call per local branch.
 lore_vault_pr_closed() {
-  local v="$1" b="$2" st oids cd tip key
+  local v="$1" b="$2" cd tip key
   # Already found closed in this call (the open-worktree scan, then the suffix scan).
   case "
 ${_SQUAD_PR_CLOSED:-}

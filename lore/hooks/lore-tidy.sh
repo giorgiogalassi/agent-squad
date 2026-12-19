@@ -75,6 +75,16 @@ $2
   return 1
 }
 
+# ambiguous <n>: 0 when --merge names this bare number and it is ready in several repos.
+ambiguous() {
+  case "
+$MERGES" in *"
+$1
+"*) [ "$(printf '%s\n' "$READY_NUMS" | grep -cx "$1")" -gt 1 ] ;; *) return 1 ;; esac
+}
+# ready_ids_for <n>: the <repo>#<n> of every ready PR with that number.
+ready_ids_for() { printf '%s\n' "$READY_IDS" | tr ',' '\n' | sed 's/^ //' | grep "#$1\$" | paste -sd, - | sed 's/,/, /g'; }
+
 # pr_rows <repo-dir>: one TSV row per open PR: number, ready|waiting, reason.
 PR_JQ='.[] | (.statusCheckRollup // [] | map((if (.conclusion // "") != "" then .conclusion else (.state // .status // "") end) | ascii_upcase)) as $c
   | (if any($c[]; . == "FAILURE" or . == "ERROR" or . == "TIMED_OUT" or . == "CANCELLED" or . == "ACTION_REQUIRED" or . == "STARTUP_FAILURE") then "failing"
@@ -93,13 +103,13 @@ pr_rows() {
 }
 
 # First pass: how many repos have a ready PR with each number (for bare --merge numbers).
-READY_NUMS=""
+READY_NUMS=""; READY_IDS=""
 if [ "$HAVE_GH" = 1 ] && [ -n "$MERGES" ]; then
   while IFS='|' read -r _n dir; do
     [ -n "$dir" ] || continue
     while IFS="$(printf '\t')" read -r num st _w; do
-      [ "$st" = ready ] && READY_NUMS="${READY_NUMS}${num}
-"
+      [ "$st" = ready ] && { READY_NUMS="${READY_NUMS}${num}
+"; READY_IDS="${READY_IDS}${READY_IDS:+, }${_n}#${num}"; }
     done < <(pr_rows "$dir")
   done <<EOR
 $REPOS
@@ -121,6 +131,9 @@ while IFS='|' read -r NAME DIR; do
             lore_emit TIDY_MERGED "$NAME|$num"; CHANGED=yes; continue
           fi
           need "PR #$num: merge failed"
+        elif ambiguous "$num"; then
+          # Fail safe: a bare number ready in several repos is never merged; say why.
+          need "PR #$num: --merge $num is ambiguous (ready in: $(ready_ids_for "$num")); use --merge <repo>#$num"
         fi
         READY=$((READY + 1)); lore_emit TIDY_PR "$NAME|$num|ready|"
       else

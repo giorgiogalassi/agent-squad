@@ -127,6 +127,18 @@ hasnt "never --admin or --force" "--admin" "$(cat "$GHLOG")"
 hasnt "never force" "--force" "$(cat "$GHLOG")"
 has "merge squash" "pr merge 11 --squash" "$(cat "$GHLOG")"
 
+# 3b. A bare number ready in two repos is not merged, and the user is told why.
+cp "$GHDIR/open-proj.json" "$GHDIR/open-proj.bak"
+cat > "$GHDIR/open-proj.json" <<'J'
+[{"number":11,"isDraft":false,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"state":"SUCCESS"}]}]
+J
+M0="$(grep -c 'pr merge' "$GHLOG")"
+R3B="$(run --merge 11)"
+check "ambiguous bare number not merged" "$M0" "$(grep -c 'pr merge' "$GHLOG")"
+has "ambiguous bare number: needs, names both" "TIDY_NEEDS=vault|PR #11: --merge 11 is ambiguous (ready in: vault#11, proj#11); use --merge <repo>#11" "$R3B"
+hasnt "ambiguous bare number: no TIDY_MERGED" "TIDY_MERGED" "$R3B"
+mv "$GHDIR/open-proj.bak" "$GHDIR/open-proj.json"
+
 # 4. Usage and the running worktree.
 run --bogus >/dev/null; check "usage exit" 2 "$?"
 ( cd "$V/.claude/worktrees/lore-open" && echo MERGED "$(git rev-parse HEAD)" > "$GHDIR/head-lore_open" \
