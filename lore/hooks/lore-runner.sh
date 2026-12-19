@@ -55,9 +55,11 @@ case "$VERB" in
   stop)
     [ $# -eq 1 ] || usage
     have_tmux || { echo failed; exit 0; }
-    # /exit first so Claude Code runs its SessionEnd hooks; the session is killed after a short settle.
+    # /exit first so Claude Code runs its SessionEnd hooks. Poll for the session to end on its own (every 0.5 s,
+    # up to LORE_RUNNER_SETTLE seconds, default 3, the upper bound) and kill it only if it is still there.
     "$TMUX_BIN" send-keys -t "$1" -l -- "/exit" 2>/dev/null && "$TMUX_BIN" send-keys -t "$1" Enter 2>/dev/null
-    sleep "${LORE_RUNNER_SETTLE:-3}"
+    polls=$(( ${LORE_RUNNER_SETTLE:-3} * 2 ))
+    while [ "$polls" -gt 0 ] && "$TMUX_BIN" has-session -t "$1" 2>/dev/null; do sleep 0.5; polls=$(( polls - 1 )); done
     if ! "$TMUX_BIN" has-session -t "$1" 2>/dev/null || "$TMUX_BIN" kill-session -t "$1" 2>/dev/null; then echo stopped; else echo failed; fi
     exit 0 ;;
   *) usage ;;

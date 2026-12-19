@@ -40,6 +40,7 @@ case "$cmd" in
   display-message) [ "$(cat "$PANES/$t.mode")" = attached ] && echo 1 || echo 0 ;;
   send-keys)
     case "$txt" in
+      /exit) [ "$(cat "$PANES/$t.mode" 2>/dev/null)" = exits ] && rm -f "$PANES/$t.mode" "$PANES/$t" ;;
       *BREAK-*)
         tok="$(printf '%s' "$txt" | sed -n 's/.*\(BREAK-[A-Za-z0-9]*\).*/\1/p')"
         printf '> %s\n' "$txt" >> "$PANES/$t"
@@ -49,7 +50,7 @@ case "$cmd" in
         esac ;;
     esac ;;
   capture-pane) cat "$PANES/$t" 2>/dev/null ;;
-  has-session) [ -f "$PANES/$t.mode" ] ;;
+  has-session) [ -f "$PANES/$t.mode" ]; exit $? ;;
   kill-session) rm -f "$PANES/$t.mode" "$PANES/$t" ;;
 esac
 exit 0
@@ -137,6 +138,16 @@ R6="$(run --timeout 1 --close)"
 has "silent worker unknown at end of day" "BREAK_WORKER=w-quiet|unknown||open" "$R6"
 check "silent worker not killed" 0 "$(grep -c 'kill-session -t w-quiet' "$TMUXLOG")"
 [ -f "$PANES/w-quiet.mode" ] && ok "silent session still there" || bad "silent session still there"
+
+# stop: a session that ends on its own after /exit is not killed; one that lingers is killed after the limit.
+echo exits > "$PANES/w-exits.mode"; : > "$PANES/w-exits"
+: > "$TMUXLOG"
+check "stop: self-exiting session reports stopped" "stopped" "$(LORE_RUNNER_SETTLE=2 bash "$REPO_ROOT/lore/hooks/lore-runner.sh" stop w-exits)"
+check "stop: self-exiting session not killed" 0 "$(grep -c 'kill-session' "$TMUXLOG")"
+echo silent > "$PANES/w-linger.mode"; : > "$PANES/w-linger"
+: > "$TMUXLOG"
+check "stop: lingering session reports stopped" "stopped" "$(LORE_RUNNER_SETTLE=1 bash "$REPO_ROOT/lore/hooks/lore-runner.sh" stop w-linger)"
+check "stop: lingering session killed after the limit" 1 "$(grep -c 'kill-session -t w-linger' "$TMUXLOG")"
 
 echo "---"; echo "passed: $PASS, failed: $FAIL"
 [ "$FAIL" = 0 ]
