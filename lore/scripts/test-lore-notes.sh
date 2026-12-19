@@ -160,6 +160,10 @@ chk="$(bash "$REPO_ROOT/lore/hooks/vault-check.sh" check --vault "$V" --project 
 has "check counts the notes without a description" "NOTE_DESCRIPTION_MISSING=5 " "$chk"
 quiet="$(bash "$REPO_ROOT/lore/hooks/vault-check.sh" check --vault "$V" --project p --vault-wide 2>/dev/null | grep -ac NOTE_DESCRIPTION_MISSING)"
 check "the orientation's check stays quiet about descriptions" "0" "$quiet"
+alone="$(bash "$REPO_ROOT/lore/hooks/vault-check.sh" check --vault "$V" --project p --descriptions 2>/dev/null)"
+has "check --project --descriptions alone reports them" "NOTE_DESCRIPTION_MISSING=5 " "$alone"
+hasnt "--descriptions alone does not run the rest of the vault check" "VAULT_" "$(printf '%s\n' "$alone" | grep -av 'VAULT_SCOPE')"
+has "check --descriptions alone, no --project" "NOTE_DESCRIPTION_MISSING=" "$(cd "$V" && bash "$REPO_ROOT/lore/hooks/vault-check.sh" check --vault "$V" --descriptions 2>/dev/null)"
 has "check --all reports them" "NOTE_DESCRIPTION_MISSING=" "$(bash "$REPO_ROOT/lore/hooks/vault-check.sh" check --vault "$V" --all 2>/dev/null)"
 rc=0; bash "$REPO_ROOT/lore/hooks/vault-check.sh" check --vault "$V" --project p --vault-wide >/dev/null 2>&1 || rc=$?
 check "check never fails on it" "0" "$rc"

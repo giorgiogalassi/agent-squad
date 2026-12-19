@@ -843,9 +843,18 @@ main() {
     done
     check_vault "$vault"
   else
-    [ -n "$name" ] || die "vault-check.sh: no project resolved (use --project or run inside a mapped project)" 2
-    check_project "$vault" "$name" "$ctx" "$fix"
-    [ "$vwide" = 1 ] && check_vault "$vault"
+    # --descriptions alone is a vault-wide scan: it needs no project.
+    if [ -n "$name" ] || [ "$VC_DESC" != 1 ] || [ "$vwide" = 1 ]; then
+      [ -n "$name" ] || die "vault-check.sh: no project resolved (use --project or run inside a mapped project)" 2
+      check_project "$vault" "$name" "$ctx" "$fix"
+    fi
+    if [ "$vwide" = 1 ]; then
+      check_vault "$vault"
+    elif [ "$VC_DESC" = 1 ]; then
+      # --descriptions alone: the vault-wide description scan only (#822), not the rest of check_vault.
+      local nd; nd="$(check_descriptions "$vault")"
+      [ -n "$nd" ] && { emit VAULT_SCOPE vault; printf '%s\n' "$nd"; }
+    fi
   fi
   # Commit only the files --fix wrote, one `lore commit` per scope (#806): the INDEX
   # goes to the vault-level scope, a project's files to that project's own scope, so
