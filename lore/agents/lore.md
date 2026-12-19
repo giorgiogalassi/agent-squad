@@ -435,6 +435,26 @@ Read the finding lines (`VAULT_SCOPE`, `DECISIONS_*`, `STATUS_*`, `INDEX_*`,
 stdout = clean, say so. Pipe the lines to `vault-check.sh render` and show the
 text. Exit 0 = done; 2 = usage or no project resolved, report it and stop.
 
+## `lore tidy [--merge [<repo>#]<n>]...`
+
+Cleanup without a checkpoint (#816): the user stays and keeps working. Writes nothing to
+`status.md`, `decisions.md` or `session.log`; never call `lore event`, `lore checkpoint` or
+`lore fold` for it.
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore tidy [--merge <repo>#<n>]...
+```
+
+Pass `--merge` only for PRs the user named in the request, as `<repo>#<n>` (`vault` or the
+project name) or a bare `<n>`. The script merges a named PR only when it is approved, green,
+mergeable and not a draft; any other PR is listed. Everything else is its decision: it removes
+worktrees and deletes branches whose PR is merged or closed, never one with uncommitted
+changes, commits after the finished PR, an open PR, no PR or an unknown PR state. No
+force-push, no `--admin`. Report one table from the `TIDY_ROW` lines (repo | PRs ready |
+PRs waiting | worktrees removed | uncommitted | needs Giorgio), then the `TIDY_NEEDS`
+lines and the ready PRs ("ready to merge: name them to merge"). A second run changes
+nothing. Exit 0 = done, 2 = usage, 20 = vault not resolved: report and stop.
+
 ## `lore recover`
 
 Reconstructs status.md from evidence (it is a cache of durable

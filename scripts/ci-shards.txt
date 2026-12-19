@@ -8,6 +8,7 @@
 1 lore/scripts/test-lore-checkpoint-worktree.sh
 1 lore/scripts/test-lore-frontmatter-check.sh
 1 lore/scripts/test-lore-map.sh
+1 lore/scripts/test-lore-tidy.sh
 1 lore/scripts/test-lore-mapverb.sh
 1 lore/scripts/test-public-name.sh
 1 lore/scripts/test-repo-mode.sh
