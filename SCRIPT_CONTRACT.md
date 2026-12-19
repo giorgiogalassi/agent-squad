@@ -244,6 +244,18 @@ verbs (`summary`, `resolve`) follow the contract above.
   `ANCHOR=<id>|<level>|<heading>` lines on stdout, one per anchor that exists. Exit 0, 2 usage or unknown
   anchor, 10 no such file, 20 vault resolution failed. `vault-check.sh check` adds the warning
   `NOTE_DESCRIPTION_MISSING=<n> <first file>` with `--all` or `--descriptions`; it never changes the exit code.
+- `view [--cold] [--no-open] [--out <file>]`, `links <file>`, `near <file> [--depth <n>]`, `find <text>` (all with
+  `[--cold] [--all] [--vault <dir>]`, #821) run `lore-view.sh`. The index (tab-separated, in
+  `$LORE_VIEW_DIR` or `~/.cache/lore/view/<hash>`, never in the vault) is built from `lore_link_table`
+  (`lore-links.sh`: code-aware extraction plus `lore_link_resolve`, the same table `lore check --links`
+  and `lore notes` read) and `lore_note_is_cold`. `view` prints `VIEW_PAGE=`, `VIEW_NODES=`, `VIEW_EDGES=`,
+  `VIEW_BROKEN=`, `VIEW_OPENED=yes|no`. The queries print one line per result: `LINK_OUT=<path>|<title>`,
+  `LINK_IN=<path>|<title>`, `LINK_BROKEN=<target>|<line>`, `NEAR=<distance>|<path>|<title>`,
+  `FOUND=<path>|<title>|<type>`; at most 50 unless `--all` (the rest is counted on stderr); cold notes only
+  with `--cold`. They rebuild the index when a note is newer than it or the note count changed. Exit 0, 2 usage,
+  10 not a note of the vault, 20 vault or python3 failed. `vault-check.sh check` adds the warning
+  `BROKEN_LINK=<file>:<line> <target>` with `--all` or `--links` (a CommonMark link to a `.md` note that does not
+  resolve, outside code); it never changes the exit code.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed

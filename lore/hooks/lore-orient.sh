@@ -587,7 +587,7 @@ fi
 
 OUTPUT="${OUTPUT}${NL}When this session runs a check whose result decides a Next item (a dry run, a test, a verification), record it before ending: lore checkpoint --result \"<words from the ACTION line>\" \"<result>\".${NL}"
 OUTPUT="${OUTPUT}${NL}If the status looks stale next to the evidence, run /lore recover to rebuild it.${NL}"
-OUTPUT="${OUTPUT}${NL}Reading the vault: go from the least text to the most. 1. lore notes [<project>] (one line per note, no text). 2. links or find, once they ship (#821). 3. lore read <file>#<section> (one section; --rules for the active decision rules). 4. A whole file, last.${NL}"
+OUTPUT="${OUTPUT}${NL}Reading the vault: go from the least text to the most. 1. lore notes [<project>] (one line per note, no text). 2. lore links <file> / lore near <file> / lore find <text> (one line per result, no grep over the vault). 3. lore read <file>#<section> (one section; --rules for the active decision rules). 4. A whole file, last.${NL}"
 
 # Export final JSON — systemMessage shows in UI, hookSpecificOutput.additionalContext is injected as prompt context
 emit_json "$OUTPUT"
