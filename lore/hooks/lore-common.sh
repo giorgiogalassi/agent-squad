@@ -1567,3 +1567,67 @@ _lore_link_line() {
   if cmp -s "$f" "$tmp"; then rm -f "$tmp"; return 0; fi
   mv "$tmp" "$f"
 }
+
+# --- Notes: the hot and cold tiers, descriptions (#822) ------------------------------
+# One definition of which vault notes are cold. `lore notes` uses it; `lore find`, `near`,
+# `links` and the viewer (#821) call the same functions when they exist.
+
+# lore_note_is_cold <vault-relative path>: return 0 for a cold note, 1 for a hot one. Cold:
+# digests/, briefs/, any `archive/` directory (knowledge/archive, .squad/prd/archive, ...),
+# and a decision archive file (decisions-archive.md, decision-archive*.md).
+lore_note_is_cold() {
+  case "$1" in
+    digests/*|briefs/*|archive/*|*/archive/*|*/decisions-archive.md|decisions-archive.md|*/decision-archive*.md|decision-archive*.md) return 0 ;;
+  esac
+  return 1
+}
+
+# lore_note_files <vault> [<subdir>] [--all]: print the vault-relative path of every note
+# (*.md), sorted, one per line. Dot-prefixed directories are skipped except `.squad`.
+# Cold notes are left out unless --all. A missing subdir prints nothing.
+lore_note_files() {
+  local vault="$1" sub="" all=no a rel
+  shift
+  for a in "$@"; do case "$a" in --all) all=yes ;; *) sub="$a" ;; esac; done
+  [ -d "$vault/$sub" ] || return 0
+  ( cd "$vault" || exit 0
+    find "${sub:-.}" -mindepth 1 \( -name '.*' ! -name .squad \) -prune -o -type f -name '*.md' -print 2>/dev/null \
+      | LC_ALL=C sort ) \
+    | while IFS= read -r rel; do
+        rel="${rel#./}"
+        if [ "$all" = yes ] || ! lore_note_is_cold "$rel"; then printf '%s\n' "$rel"; fi
+      done
+}
+
+# lore_note_needs_description <vault-relative path>: return 0 for a note that must carry a
+# description: a hot note in projects/, preferences/ or knowledge/, and the vault index.
+lore_note_needs_description() {
+  lore_note_is_cold "$1" && return 1
+  case "$1" in projects/*|preferences/*|knowledge/*|index.md|"$LORE_LEGACY_INDEX") return 0 ;; esac
+  return 1
+}
+
+# lore_note_descriptions <file>...: print `<file><TAB><description>` once per file. The
+# description is the frontmatter `description` (one line, quotes removed, a block scalar
+# joined with spaces); empty when absent or empty. One awk process for any number of files.
+lore_note_descriptions() {
+  [ $# -gt 0 ] || return 0
+  awk '
+    function flush() { if (FN != "") { gsub(/[ \t\r]+$/, "", d); gsub(/\t/, " ", d); printf "%s\t%s\n", FN, d } FN = ""; d = "" }
+    function unq(v) {
+      sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v)
+      if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+      return v
+    }
+    FNR == 1 { flush(); FN = FILENAME; st = ($0 ~ /^---[ \t\r]*$/) ? 1 : 0; cap = 0; next }
+    st == 0 { next }
+    /^(---|\.\.\.)[ \t\r]*$/ { st = 0; next }
+    cap && /^[ \t]+[^ \t]/ { s = $0; sub(/^[ \t]+/, "", s); d = (d == "" ? s : d " " s); next }
+    { cap = 0 }
+    /^description[ \t]*:/ {
+      v = $0; sub(/^description[ \t]*:[ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)
+      if (v ~ /^[|>][-+0-9]*$/) { cap = 1; d = ""; next }
+      d = unq(v)
+    }
+    END { flush() }' "$@"
+}
