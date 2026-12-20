@@ -65,6 +65,34 @@ rm "$V/lore-config.local.json"
 awk 'BEGIN { for (i = 0; i < 320; i++) printf "word " ; print "" }' >> "$V/projects/beta/status.md"
 has "over-budget status" "BRIEF_OVER_BUDGET=beta|" "$(bash "$LORE" brief --vault "$V" $T)"
 
+# Excluded project: its over-budget row and its critical-path owner row are dropped too.
+mkpj api active
+printf -- '- Ship the [secret plan](/projects/secret/status.md); the api and web work waits\n' >> "$V/knowledge/map.md"
+awk 'BEGIN { for (i = 0; i < 320; i++) printf "word " ; print "" }' >> "$V/projects/secret/status.md"
+out="$(bash "$LORE" brief --vault "$V" $T)"
+hasnt "excluded: no over-budget row" "BRIEF_OVER_BUDGET=secret" "$out"
+hasnt "excluded: no critical-path owner row" "BRIEF_CP_OWNER=secret" "$out"
+printf '{"owner":"Ada","clients":["acme"],"brief":{"critical_path":"knowledge/map.md","window_days":3,"max_lines":5}}\n' > "$V/lore-config.json"
+out="$(bash "$LORE" brief --vault "$V" $T)"
+has "not excluded: over-budget row" "BRIEF_OVER_BUDGET=secret|" "$out"
+has "not excluded: critical-path owner row" "BRIEF_CP_OWNER=secret|2026-12-25|" "$out"
+# A short common name only counts when the note links projects/api/, not when it says "api".
+hasnt "short name in prose is not on the critical path" "BRIEF_CP_OWNER=api" "$out"
+printf -- '- The [api](/projects/api/status.md) work\n' >> "$V/knowledge/map.md"
+has "short name linked is on the critical path" "BRIEF_CP_OWNER=api|2026-12-25|" "$(bash "$LORE" brief --vault "$V" $T)"
+printf '{"owner":"Ada","clients":["acme"],"brief":{"critical_path":"knowledge/map.md","exclude":["secret"],"window_days":3,"max_lines":5}}\n' > "$V/lore-config.json"
+
+# Without jq a config cannot be read: fail closed (exit 20, no brief) instead of leaking an excluded project.
+NOJQ="$TMP/nojq"; mkdir -p "$NOJQ"
+for d in /usr/bin /bin /usr/local/bin /opt/homebrew/bin; do
+  [ -d "$d" ] || continue
+  for f in "$d"/*; do b="${f##*/}"; [ "$b" = jq ] || [ -e "$NOJQ/$b" ] || ln -s "$f" "$NOJQ/$b" 2>/dev/null; done
+done
+out="$(PATH="$NOJQ" bash "$LORE" brief --vault "$V" $T 2>&1)"; rc=$?
+check "no jq with a config: exit 20" 20 $rc
+hasnt "no jq: no unfiltered brief" "BRIEF_DUE" "$out"
+has "no jq: clear error" "jq" "$out"
+
 # --check enforces max_lines (5 here).
 printf 'a\nb\n\nc\nd\ne\n' > "$TMP/ok.txt"; printf 'a\nb\nc\nd\ne\nf\n' > "$TMP/long.txt"
 bash "$LORE" brief --vault "$V" --check "$TMP/ok.txt" >/dev/null; check "check: 5 lines pass (blank lines free)" 0 $?

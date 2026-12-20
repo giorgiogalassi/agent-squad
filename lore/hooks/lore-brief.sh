@@ -14,7 +14,7 @@
 #   BRIEF_MAX_LINES=<n>  BRIEF_WINDOW_DAYS=<n>  BRIEF_TODAY=<date>
 #   BRIEF_CRITICAL_PATH=<note path>        only when configured and the note exists
 #   BRIEF_CP_ITEM=<text>                   the ACTION lines, else the list items, of that note (at most 12)
-#   BRIEF_CP_OWNER=<project>|<date>|<text> owner ACTIONs of the projects the note links or names
+#   BRIEF_CP_OWNER=<project>|<date>|<text> owner ACTIONs of the projects the note links (projects/<name>/)
 #   BRIEF_DUE=<project>|<ACTION|RESULT>|<owner|agent|->|<date>|<text>   dated, date <= today + window (overdue included)
 #   BRIEF_OVER_BUDGET=<project>|<words>    status.md over 300 words
 #   BRIEF_WORKTREE=<repo>|<branch>|<MERGED|CLOSED>   worktree whose PR is settled (lore_pr_state, as `lore tidy`); never removed here
@@ -42,11 +42,15 @@ done
 case "$TODAY" in ""|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) lore_fail 2 "$usage" ;; esac
 if [ -z "$VAULT" ]; then lore_resolve || exit 20; VAULT="$VAULT_PATH"; fi
 [ -d "$VAULT" ] || lore_fail 20 "vault not found: $VAULT"
+# brief.exclude and the worktree repos live in the config: without jq they would be ignored and an
+# excluded (client) project could leak into the brief, so fail closed.
+if [ -f "$VAULT/lore-config.json" ] || [ -f "$VAULT/lore-config.local.json" ]; then
+  command -v jq >/dev/null 2>&1 || lore_fail 20 "jq is required to read lore-config.json (brief.exclude would be ignored)"
+fi
 
 # brief_cfg <key> [list]: brief.<key> from the configs, the first file that has it; a list prints one per line.
 brief_cfg() {
   local f out
-  command -v jq >/dev/null 2>&1 || return 0
   for f in "$VAULT/lore-config.local.json" "$VAULT/lore-config.json"; do
     [ -f "$f" ] || continue
     out="$(jq -r --arg k "$1" '.brief[$k]? | if . == null then empty elif type == "array" then .[] else . end | scalars | tostring' "$f" 2>/dev/null)"
@@ -89,7 +93,8 @@ if [ -n "$CP" ] && [ -f "$VAULT/$CP" ]; then
   while IFS=$'\037' read -r proj kind who date text; do
     [ -n "$proj" ] && [ "$who" = owner ] || continue
     excluded "$proj" && continue
-    { grep -qF -- "projects/$proj/" "$VAULT/$CP" || grep -qiwF -- "$proj" "$VAULT/$CP"; } || continue
+    # only a link to projects/<name>/ counts: a bare-word match misfires on short names ("api", "web")
+    grep -qF -- "projects/$proj/" "$VAULT/$CP" || continue
     lore_emit BRIEF_CP_OWNER "$proj|$date|$text"; CPN=$((CPN + 1))
   done <<BR_ROWS
 $ROWS
@@ -117,6 +122,7 @@ for d in "$VAULT"/projects/*/; do
   tags="$(awk 'NR == 1 && !/^---/ { exit } /^tags:/ { print; exit }' "$st")"
   case "$tags" in *archived*|*paused*) continue ;; esac
   w="$(wc -w < "$st" | tr -d ' ')"
+  # TODO(#849, PR #855): use lore_status_words_max instead of this hard-coded budget once it merges.
   [ "$w" -gt 300 ] && { lore_emit BRIEF_OVER_BUDGET "$name|$w"; HK=$((HK + 1)); }
 done
 
