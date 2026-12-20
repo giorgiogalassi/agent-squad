@@ -152,6 +152,37 @@ check "fix: unrelated dirty file not committed" " M other.txt" "$(git -C "$G" st
 check "fix: commit holds only the fixed notes" "notes/a.md
 notes/h1.md" "$(git -C "$G" show --name-only --format= $(git -C "$G" log -1 --format=%H --grep 'check --fix') | sort)"
 
+# --fix fails closed (#825): an untracked note, a note with uncommitted edits and every note of a
+# vault with no git stay as findings, are not rewritten and are not committed
+U="$TMPROOT/uv"; mkdir -p "$U/notes"
+git -C "$U" init -q -b main; git -C "$U" config user.name t; git -C "$U" config user.email t@t
+printf -- '---\ndate: 2026-12-19\ntitle: T\n---\nbody\n' > "$U/notes/tracked.md"
+printf -- '---\ndate: 2026-12-19\ntitle: D\n---\nbody\n' > "$U/notes/dirty.md"
+printf -- '---\ndate: 2026-12-19\ntitle: S\n---\nbody\n' > "$U/notes/staged.md"
+git -C "$U" add -A; git -C "$U" commit -qm init
+printf -- '---\ndate: 2026-12-19\ntitle: D\n---\nbody edited by the user\n' > "$U/notes/dirty.md"
+printf -- '---\ndate: 2026-12-19\ntitle: S\n---\nstaged edit\n' > "$U/notes/staged.md"; git -C "$U" add notes/staged.md
+printf -- '---\ndate: 2026-12-19\ntitle: U\n---\nbody\n' > "$U/notes/untracked.md"
+out="$(cd /tmp && bash "$VC" check --fix --vault "$U" --vault-wide --project nope 2>/dev/null)"
+has "fail closed: tracked clean note is fixed" "FIXED_OKF_KEY=notes/tracked.md date" "$out"
+check "fail closed: untracked note not rewritten" "date: 2026-12-19" "$(sed -n 2p "$U/notes/untracked.md")"
+check "fail closed: dirty tracked note not rewritten" "date: 2026-12-19" "$(sed -n 2p "$U/notes/dirty.md")"
+check "fail closed: staged note not rewritten" "date: 2026-12-19" "$(sed -n 2p "$U/notes/staged.md")"
+has "fail closed: untracked note still reported" "OKF_KEY_UNPREFIXED=notes/untracked.md date" "$out"
+has "fail closed: dirty note still reported" "OKF_KEY_UNPREFIXED=notes/dirty.md date" "$out"
+check "fail closed: commit holds only the clean tracked note" "notes/tracked.md" "$(git -C "$U" show --name-only --format= $(git -C "$U" log -1 --format=%H --grep 'check --fix'))"
+check "fail closed: user's edits stay uncommitted" "notes/dirty.md" "$(git -C "$U" diff --name-only)"
+N="$TMPROOT/nogit"; mkdir -p "$N/notes"
+printf -- '---\ndate: 2026-12-19\ntitle: N\n---\nbody\n' > "$N/notes/n.md"
+out="$(cd /tmp && bash "$VC" check --fix --vault "$N" --vault-wide --project nope 2>/dev/null)"
+check "fail closed: non-git vault note not rewritten" "date: 2026-12-19" "$(sed -n 2p "$N/notes/n.md")"
+has "fail closed: non-git vault note still reported" "OKF_KEY_UNPREFIXED=notes/n.md date" "$out"
+# the guard itself: a check-ignore that errors (exit 128) is not "not ignored"
+rc="$(bash -c '. "$1"; git() { case "$*" in *check-ignore*) return 128 ;; esac; command git "$@"; }; fix_note_writable "$2" notes/dirty.md >/dev/null 2>&1; echo $?' _ "$VC" "$U")"
+check "guard: check-ignore error is refused" 1 "$rc"
+rc="$(bash -c '. "$1"; fix_note_writable "$2" notes/tracked.md >/dev/null 2>&1; echo $?' _ "$VC" "$U")"
+check "guard: clean tracked unignored note is allowed" 0 "$rc"
+
 # a vault-root run is vault-wide by default; --project stays scoped
 cp -R "$G" "$TMPROOT/gv2"; git -C "$TMPROOT/gv2" checkout -q -- . 2>/dev/null
 mkdir -p "$TMPROOT/gv2/projects/zed"; printf '# s\n' > "$TMPROOT/gv2/projects/zed/status.md"

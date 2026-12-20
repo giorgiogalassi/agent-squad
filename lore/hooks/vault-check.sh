@@ -22,7 +22,8 @@
 # the vault-wide pass (the orientation does this when the vault is small). Run from the vault
 # root with no --project, no --all and no --vault-wide, check behaves as --all (#825);
 # --project <name> keeps the scoped run. --fix also renames non-OKF keys to x-<key> and adds a
-# title from the first H1 to a note with no frontmatter, in git-tracked notes only.
+# title from the first H1 to a note with no frontmatter, in git-tracked notes only:
+# an untracked, ignored or uncommitted-edit note, or any note in a vault with no git, is report-only.
 #
 # Finding keys (project scope, preceded by VAULT_SCOPE=<project>):
 #   DECISIONS_*                 passed through from decisions-lint.sh check
@@ -817,14 +818,28 @@ fm_add_title() {
   return $rc
 }
 
+# fix_note_writable <root> <file> (#825): fail closed. True only for a note that is in a git
+# repository, tracked, not ignored (check-ignore exit 1 exactly; 0 = ignored, 128 = error) and with
+# no staged or unstaged change, so --fix never rewrites a client note kept out of git, an untracked
+# note, a vault with no git, or a file carrying the user's own uncommitted edits. Anything else stays
+# a finding.
+fix_note_writable() {
+  local root="$1" f="$2" rc st
+  git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 1
+  git -C "$root" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || return 1
+  git -C "$root" check-ignore -q -- "$f" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 1 ] || return 1
+  st="$(git -C "$root" status --porcelain --untracked-files=no -- "$f" 2>/dev/null)" || return 1
+  [ -z "$st" ]
+}
+
 # fix_okf_notes <vault> (#825): the mechanical OKF repairs, run before the findings are read.
 # Sets VC_OKF_FIXED to the FIXED_* lines (no stdout: a subshell would lose FIXED_FILES) and records each written file in FIXED_FILES (project scope for
-# projects/<name>/..., else the vault-level scope). A file git ignores (client notes kept out of
-# git) is never rewritten: it stays a finding. A missing `type` is never guessed.
+# projects/<name>/..., else the vault-level scope). Only a tracked, unignored, clean note is rewritten
+# (fix_note_writable); every other note stays a finding. A missing `type` is never guessed.
 fix_okf_notes() {
-  local vault="$1" line k v f key scope rr out="" isgit=0 ok
+  local vault="$1" line k v f key scope rr out="" ok
   VC_OKF_FIXED=""
-  git -C "$vault" rev-parse --git-dir >/dev/null 2>&1 && isgit=1
   while IFS= read -r line; do
     k="${line%%=*}"; v="${line#*=}"
     case "$k" in
@@ -835,10 +850,10 @@ fix_okf_notes() {
     # Lore-owned files and the INDEX have their own writers (lore stamp, index_set_row): not rewritten here.
     lore_okf_type "$f" >/dev/null && continue
     case "$f" in index.md|"$LORE_LEGACY_INDEX") continue ;; esac
-    if [ "$isgit" = 1 ] && git -C "$vault" check-ignore -q -- "$f" 2>/dev/null; then continue; fi
     case "$f" in projects/*/*) scope="${f#projects/}"; scope="${scope%%/*}" ;; *) scope="$SQUAD_VAULT_LEVEL" ;; esac
     rr="$(lore_vault_rroot "$vault" "$scope")"
     [ -f "$rr/$f" ] || continue
+    fix_note_writable "$rr" "$f" || continue
     ok=1
     if [ "$k" = OKF_KEY_UNPREFIXED ]; then
       fm_rename_key "$rr/$f" "$key" && out="${out}FIXED_OKF_KEY=$f $key${NL}" || ok=0
