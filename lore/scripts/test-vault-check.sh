@@ -468,10 +468,12 @@ check "806: unrelated untracked dir not moved into a worktree" "" "$(ls "$WA/pro
 out2="$(HOME="$FXT/home" PATH="$FXT/bin:$PATH" bash "$RV/vault-check.sh" check --fix --all --vault "$PV" 2>/dev/null)"
 lacks "806: second --fix has nothing to fix" "FIXED_" "$out2"
 
-# duplicate-key in frontmatter: --fix does not repair it, so the render says so (#806).
-txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key generated" | bash "$VC" render)"
+# duplicate-key in frontmatter: --fix repairs only `generated` (#824); any other key the render says it does not repair (#806).
+txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key title" | bash "$VC" render)"
 has "806: duplicate-key render says --fix does not repair it" "does not repair it" "$txt"
-has "806: hint names what --fix covers" "not frontmatter" "$txt"
+has "806: hint names what --fix covers" "a duplicated generated key" "$txt"
+txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key generated" | bash "$VC" render)"
+has "824: duplicate generated render points at --fix" "keeps the latest generated" "$txt"
 # ---- `lore check` CLI forwards to vault-check.sh's check subcommand (#804); fixture vault only
 LORE_CLI="$TMPROOT/lore/hooks/lore"
 out="$(SECOND_BRAIN_PATH="$V2" bash "$LORE_CLI" check --all --vault "$V2" 2>&1)"

@@ -1481,7 +1481,7 @@ lore_fm_close() {
 # lore_fm_entries <strip|get> [<key>]: read frontmatter lines on stdin. An entry is a top-level
 # `key:` line plus its continuation lines (indented, list items, blank, comments). `strip` prints
 # every entry except the provenance keys (type, generated, verified) and exits 3 when a line is
-# neither; `get <key>` prints that entry (tolerant, never fails).
+# neither; `get <key>` prints that entry, the last one when the key repeats (tolerant, never fails).
 lore_fm_entries() {
   awk -v mode="$1" -v want="${2:-}" '
     function isprov(k) { return k == "type" || k == "generated" || k == "verified" }
@@ -1490,9 +1490,16 @@ lore_fm_entries() {
       else if ($0 ~ /^[[:space:]]/ || $0 ~ /^-/ || $0 ~ /^#/ || $0 == "") { have = 1 }
       else { bad = 1; if (mode == "strip") exit 3; next }
       if (mode == "strip") { if (!isprov(cur)) print }
-      else if (cur == want && have) print
+      else if (cur == want && have) {
+        # A repeated key keeps only its last entry (the latest value wins, #824).
+        if ($0 ~ /^[A-Za-z0-9_.-]+[[:space:]]*:/) n = 0
+        buf[++n] = $0
+      }
     }
-    END { if (bad && mode == "strip") exit 3 }'
+    END {
+      if (mode == "get") for (i = 1; i <= n; i++) print buf[i]
+      if (bad && mode == "strip") exit 3
+    }'
 }
 
 # lore_generated_at <file>: print the last-update instant of a Lore file: `generated.at` when the
