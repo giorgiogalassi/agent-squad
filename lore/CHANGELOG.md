@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.8.1 — 2026-12-20
+
+### Fixed
+
+- [#842] lore view: index freshness by content signature (#852; closes #842)
+
 ## 1.8.0 — 2026-12-20
 
 ### Added
