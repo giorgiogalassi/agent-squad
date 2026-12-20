@@ -119,6 +119,39 @@ V3d="$TMPROOT/v3d"; mkvault "$V3d"
 { cat "$V3d/projects/clean/status.md"; for i in $(seq 1 320); do printf 'w%d ' "$i"; done; echo; } > "$TMPROOT/s.md"; mv "$TMPROOT/s.md" "$V3d/projects/clean/status.md"
 has "status over budget" "STATUS_OVER_BUDGET=" "$(bash "$VC" check --vault "$V3d" --project clean)"
 
+# status budget config (#849): status.max_words and status.max_next_actions
+base_words="$(wc -w < "$V3d/projects/clean/status.md" | tr -d ' ')"
+padw() { # <vault> <total words wanted>: pad the clean status.md to that many words
+  local f="$1/projects/clean/status.md" cur; cur="$(wc -w < "$f" | tr -d ' ')"
+  { cat "$f"; for i in $(seq 1 $(( $2 - cur ))); do printf 'p%d ' "$i"; done; echo; } > "$TMPROOT/s.md"; mv "$TMPROOT/s.md" "$f"
+}
+V3e="$TMPROOT/v3e"; mkvault "$V3e"; padw "$V3e" 632
+has_not() { case "$3" in *"$2"*) check "$1" "absent" "present: $3" ;; *) check "$1" "absent" "absent" ;; esac; }
+has "no config: 632 words over the 300 default" "STATUS_OVER_BUDGET=632" "$(bash "$VC" check --vault "$V3e" --project clean)"
+printf '{"status": {"max_words": 700}}\n' > "$V3e/lore-config.json"
+has_not "max_words 700: 632 words not reported" "STATUS_OVER_BUDGET" "$(bash "$VC" check --vault "$V3e" --project clean)"
+padw "$V3e" 800
+has "max_words 700: 800 words reported" "STATUS_OVER_BUDGET=800" "$(bash "$VC" check --vault "$V3e" --project clean)"
+printf '{"status": {"max_words": 700, "projects": {"clean": {"max_words": 900}}}}\n' > "$V3e/lore-config.json"
+has_not "project override 900 beats vault 700" "STATUS_OVER_BUDGET" "$(bash "$VC" check --vault "$V3e" --project clean)"
+printf '{"status": {"max_words": "lots"}}\n' > "$V3e/lore-config.json"
+has "invalid max_words falls back to 300" "STATUS_OVER_BUDGET=800" "$(bash "$VC" check --vault "$V3e" --project clean)"
+V3f="$TMPROOT/v3f"; mkvault "$V3f"
+nextacts() { # <vault> <n>: give status.md a Next section of n ACTION lines (before Last checkpoint)
+  local f="$1/projects/clean/status.md"
+  { printf '# Status\nLast updated: 2026-10-25 21:58 by claude-code\n\n## Goal\nx\n\n## Next\n'
+    for i in $(seq 1 "$2"); do printf 'ACTION: step %d\nCONTEXT: why %d\n' "$i" "$i"; done
+    printf '\n## Last checkpoint\n[2026-10-25 21:00] ok\n'; } > "$f"
+}
+nextacts "$V3f" 6
+has_not "no ACTION cap: 6 actions not reported" "STATUS_NEXT_OVER_CAP" "$(bash "$VC" check --vault "$V3f" --project clean)"
+printf '{"status": {"max_next_actions": 5}}\n' > "$V3f/lore-config.json"
+out="$(bash "$VC" check --vault "$V3f" --project clean)"
+has "max_next_actions 5: 6 actions reported" "STATUS_NEXT_OVER_CAP=6" "$out"
+has "over-cap render" "over status.max_next_actions" "$(printf '%s\n' "$out" | bash "$VC" render)"
+nextacts "$V3f" 5
+has_not "max_next_actions 5: 5 actions not reported" "STATUS_NEXT_OVER_CAP" "$(bash "$VC" check --vault "$V3f" --project clean)"
+
 # context: repo -> JOURNAL pointer
 out="$(bash "$VC" check --vault "$V1" --project clean --context repo)"
 has "repo context without JOURNAL pointer" "JOURNAL_POINTER_MISSING=clean" "$out"
