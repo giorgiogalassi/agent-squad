@@ -123,6 +123,22 @@ hasnt "rebuilt when a note is gone" "projects/late.md" "$(vw links projects/p/st
 printf '# Zebra word\n[x](/knowledge/z.md)\n' > "$V/projects/q/zlink.md"; sleep 1; touch "$V/projects/q/zlink.md"
 has "touched note rebuilds" "LINK_IN=projects/q/zlink.md" "$(vw links knowledge/z.md)"
 
+# 5b. freshness: same-second edit, same-count replacement, and no rebuild when nothing changed
+G="$(ls -d "$LORE_VIEW_DIR"/*/ | head -1)graph.tsv"
+vw links knowledge/z.md >/dev/null
+printf 'X\tsentinel\n' >> "$G"; vw links knowledge/z.md >/dev/null
+has "no change: index not rebuilt (sentinel survives)" "X	sentinel" "$(cat "$G")"
+printf '# Same\n' > "$V/projects/q/same.md"; vw links knowledge/z.md >/dev/null
+printf '# Same\n[x](/knowledge/z.md)\n' > "$V/projects/q/same.md"
+touch -r "$G" "$V/projects/q/same.md"
+has "same-second edit rebuilds" "LINK_IN=projects/q/same.md" "$(vw links knowledge/z.md)"
+vw links knowledge/z.md >/dev/null
+mv "$V/projects/q/same.md" "$V/projects/q/renamed.md"
+out="$(vw links knowledge/z.md)"
+has "same-count rename rebuilds" "LINK_IN=projects/q/renamed.md" "$out"
+hasnt "same-count rename drops the old path" "projects/q/same.md" "$out"
+rm "$V/projects/q/renamed.md"
+
 # 6. the page: offline, cold flag from the bash function, nothing written in the vault
 before="$(cd "$V" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 cksum | cksum)"
 out="$(vw view --no-open --out "$TMP/page.html")"
