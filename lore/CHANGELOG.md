@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.8.0 — 2026-12-20
+
+### Added
+
+- [#825] lore check: vault-wide from the vault root, OKF rules on every note (#850; closes #825)
+
 ## 1.7.2 — 2026-12-20
 
 ### Fixed
