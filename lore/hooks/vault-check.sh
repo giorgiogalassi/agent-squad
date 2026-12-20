@@ -385,7 +385,10 @@ fm_dedupe_generated() {
   cl="$(lore_fm_close "$f")"
   [ "$cl" != none ] && [ "$cl" != bad ] || return 1
   [ "$(awk -v n="$cl" 'NR>1 && NR<n && /^generated[[:space:]]*:/ { c++ } END { print c+0 }' "$f")" -gt 1 ] || return 1
-  t="$(mktemp "${TMPDIR:-/tmp}/lore-dedupe.XXXXXX")" || return 1
+  # Temp file beside the original, so the final mv is an atomic same-filesystem rename;
+  # cp -p seeds it with the original's mode, which the awk redirect below keeps.
+  t="$(mktemp "$(dirname "$f")/.lore-dedupe.XXXXXX")" || return 1
+  cp -p "$f" "$t" || { rm -f "$t"; return 1; }
   # The last `generated` entry survives: its key line plus the continuation lines after it.
   awk -v n="$cl" '
     { lines[NR] = $0 }
@@ -399,7 +402,7 @@ fm_dedupe_generated() {
         }
         print lines[i]
       }
-    }' "$f" > "$t" && cat "$t" > "$f"
+    }' "$f" > "$t" && mv -f "$t" "$f"
   rc=$?
   rm -f "$t"
   return $rc
