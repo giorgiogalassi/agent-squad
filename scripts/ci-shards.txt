@@ -94,3 +94,4 @@
 4 scripts/test-squad-suite.sh
 1 lore/scripts/test-lore-env.sh
 1 lore/scripts/test-lore-decide-target.sh
+4 lore/scripts/test-lore-brief.sh

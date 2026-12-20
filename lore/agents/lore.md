@@ -528,6 +528,21 @@ user. It collects and groups only: ranking is a human or session decision. Archi
 `lore-config.json`. `index.md` carries the same collection as a generated `## Next across the vault` section,
 rebuilt with the index rows and never edited by hand.
 
+## `lore brief`
+
+The recommended first step of a vault session (#826): a short ranked brief of what matters today. Run
+`bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore brief`; it is read-only and gathers token-light, so do not read every
+`status.md` yourself. Rank and write only from its keys, in at most `BRIEF_MAX_LINES` lines (default 15; save the
+draft to a scratch file and run `lore brief --check <file>`, exit 10 means too long: shorten it):
+1. Critical path: the `BRIEF_CP_ITEM` lines of `BRIEF_CRITICAL_PATH` and the `BRIEF_CP_OWNER` actions blocking
+   it. No `BRIEF_CRITICAL_PATH` key (nothing configured): leave this section out.
+2. Dated items: `BRIEF_DUE` (due within `BRIEF_WINDOW_DAYS`, overdue first).
+3. Housekeeping last: `BRIEF_WORKTREE` (PR merged or closed; offer `lore tidy`), `BRIEF_OVER_BUDGET`, and any
+   findings of `lore check` when the user asks for them.
+4. One recommendation. Before starting work on a project off the critical path, say so and ask first.
+Configured in `lore-config.json`: `brief.critical_path` (vault-relative note), `brief.exclude` (projects),
+`brief.window_days`, `brief.max_lines`. Archived, paused, client and excluded projects never appear.
+
 ## `lore recover`
 
 Reconstructs status.md from evidence (it is a cache of durable

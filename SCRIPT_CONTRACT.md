@@ -268,6 +268,17 @@ verbs (`summary`, `resolve`) follow the contract above.
   plain text (`index_set_next`, sourced by `vault-check.sh` and `lore-checkpoint.sh`), written wherever the index
   rows are, byte-identical when nothing changed. The SessionStart orientation adds one `Vault focus` line when
   `brief.critical_path` of `lore-config.json` names a vault note.
+- `brief [--vault <dir>] [--today YYYY-MM-DD] [--no-gh]` and `brief --check <file>` (#826) run `lore-brief.sh`, read-only,
+  built on `lore next`: the inputs of the start-of-session brief. Prints `BRIEF_MAX_LINES=<n>`, `BRIEF_WINDOW_DAYS=<n>`,
+  `BRIEF_TODAY=<date>`, then `BRIEF_CRITICAL_PATH=<note>` with `BRIEF_CP_ITEM=<text>` and
+  `BRIEF_CP_OWNER=<project>|<date>|<text>` (only when `brief.critical_path` names a note of the vault),
+  `BRIEF_DUE=<project>|<ACTION|RESULT>|<owner|agent|->|<date>|<text>` (dated, due by today + window, overdue
+  included), `BRIEF_OVER_BUDGET=<project>|<words>`, `BRIEF_WORKTREE=<repo>|<branch>|<MERGED|CLOSED>` (never removed
+  here; `lore tidy` does that) and `BRIEF_TOTAL=<cp owner actions>|<due>|<housekeeping>`. Config keys under `brief` in
+  `lore-config.json` (all optional): `critical_path`, `exclude` (list), `window_days` (21), `max_lines` (15). Archived,
+  paused, client, local-only and excluded projects are left out. `--check <file>` prints `BRIEF_LINES=<n>|<max>` and
+  exits 10 when the file has more than `max_lines` non-blank lines. Exit 0, 2 usage, 10 over budget (`--check`), 20
+  vault resolution failed.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
