@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.7.1 — 2026-12-20
+
+### Fixed
+
+- [#824] lore: one generated key after repeated writes; check --fix repairs a duplicate (#848; closes #824)
+
 ## 1.7.0 — 2026-12-20
 
 ### Added
