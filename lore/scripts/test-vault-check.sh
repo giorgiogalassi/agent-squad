@@ -30,6 +30,9 @@ mkwl() {
   mkdir -p "$v/projects/clean/.squad"
   printf '{"projects":{"/clean":"clean"}}\n' > "$v/lore-config.json"
   cat > "$v/INDEX.md" <<'IDX'
+---
+type: Index
+---
 # Index
 
 ## Active project
@@ -47,7 +50,7 @@ Status: [[projects/clean/status]]
 
 - x
 IDX
-  printf '# Status\nLast updated: 2026-10-25 21:58 by claude-code\n\n## Goal\nx\n\n## Last checkpoint\n[2026-10-25 21:00] ok\n' > "$v/projects/clean/status.md"
+  printf -- '---\ntype: Project Status\n---\n# Status\nLast updated: 2026-10-25 21:58 by claude-code\n\n## Goal\nx\n\n## Last checkpoint\n[2026-10-25 21:00] ok\n' > "$v/projects/clean/status.md"
   printf -- '---\ntitle: d\ntype: Decision Log\n---\n\n## [2026-10-20] First\nbody\n' > "$v/projects/clean/decisions.md"
   printf '[2026-10-25 10:00] [ralph] start — batch: [#1]\n[2026-10-25 10:30] [ralph] end — resolved: 1\n' > "$v/projects/clean/.squad/session.log"
   printf 'x\n' > "$v/CLAUDE.md"
@@ -119,6 +122,39 @@ V3d="$TMPROOT/v3d"; mkvault "$V3d"
 { cat "$V3d/projects/clean/status.md"; for i in $(seq 1 320); do printf 'w%d ' "$i"; done; echo; } > "$TMPROOT/s.md"; mv "$TMPROOT/s.md" "$V3d/projects/clean/status.md"
 has "status over budget" "STATUS_OVER_BUDGET=" "$(bash "$VC" check --vault "$V3d" --project clean)"
 
+# status budget config (#849): status.max_words and status.max_next_actions
+base_words="$(wc -w < "$V3d/projects/clean/status.md" | tr -d ' ')"
+padw() { # <vault> <total words wanted>: pad the clean status.md to that many words
+  local f="$1/projects/clean/status.md" cur; cur="$(wc -w < "$f" | tr -d ' ')"
+  { cat "$f"; for i in $(seq 1 $(( $2 - cur ))); do printf 'p%d ' "$i"; done; echo; } > "$TMPROOT/s.md"; mv "$TMPROOT/s.md" "$f"
+}
+V3e="$TMPROOT/v3e"; mkvault "$V3e"; padw "$V3e" 632
+has_not() { case "$3" in *"$2"*) check "$1" "absent" "present: $3" ;; *) check "$1" "absent" "absent" ;; esac; }
+has "no config: 632 words over the 300 default" "STATUS_OVER_BUDGET=632" "$(bash "$VC" check --vault "$V3e" --project clean)"
+printf '{"status": {"max_words": 700}}\n' > "$V3e/lore-config.json"
+has_not "max_words 700: 632 words not reported" "STATUS_OVER_BUDGET" "$(bash "$VC" check --vault "$V3e" --project clean)"
+padw "$V3e" 800
+has "max_words 700: 800 words reported" "STATUS_OVER_BUDGET=800" "$(bash "$VC" check --vault "$V3e" --project clean)"
+printf '{"status": {"max_words": 700, "projects": {"clean": {"max_words": 900}}}}\n' > "$V3e/lore-config.json"
+has_not "project override 900 beats vault 700" "STATUS_OVER_BUDGET" "$(bash "$VC" check --vault "$V3e" --project clean)"
+printf '{"status": {"max_words": "lots"}}\n' > "$V3e/lore-config.json"
+has "invalid max_words falls back to 300" "STATUS_OVER_BUDGET=800" "$(bash "$VC" check --vault "$V3e" --project clean)"
+V3f="$TMPROOT/v3f"; mkvault "$V3f"
+nextacts() { # <vault> <n>: give status.md a Next section of n ACTION lines (before Last checkpoint)
+  local f="$1/projects/clean/status.md"
+  { printf '# Status\nLast updated: 2026-10-25 21:58 by claude-code\n\n## Goal\nx\n\n## Next\n'
+    for i in $(seq 1 "$2"); do printf 'ACTION: step %d\nCONTEXT: why %d\n' "$i" "$i"; done
+    printf '\n## Last checkpoint\n[2026-10-25 21:00] ok\n'; } > "$f"
+}
+nextacts "$V3f" 6
+has_not "no ACTION cap: 6 actions not reported" "STATUS_NEXT_OVER_CAP" "$(bash "$VC" check --vault "$V3f" --project clean)"
+printf '{"status": {"max_next_actions": 5}}\n' > "$V3f/lore-config.json"
+out="$(bash "$VC" check --vault "$V3f" --project clean)"
+has "max_next_actions 5: 6 actions reported" "STATUS_NEXT_OVER_CAP=6" "$out"
+has "over-cap render" "over status.max_next_actions" "$(printf '%s\n' "$out" | bash "$VC" render)"
+nextacts "$V3f" 5
+has_not "max_next_actions 5: 5 actions not reported" "STATUS_NEXT_OVER_CAP" "$(bash "$VC" check --vault "$V3f" --project clean)"
+
 # context: repo -> JOURNAL pointer
 out="$(bash "$VC" check --vault "$V1" --project clean --context repo)"
 has "repo context without JOURNAL pointer" "JOURNAL_POINTER_MISSING=clean" "$out"
@@ -144,6 +180,19 @@ has "--all still flags an unregistered stray .tsv" "VAULT_STRAY_ROOT=unknown-sta
 lacks "--all ignores CLAUDE.md" "VAULT_STRAY_ROOT=CLAUDE.md" "$out"
 out1="$(bash "$VC" check --vault "$V4" --project clean)"
 lacks "no --all: no vault-wide pass" "VAULT_STRAY_ROOT" "$out1"
+
+# ---- --fix --all rebuilds the generated Next section once, not once per project (#814)
+V9="$TMPROOT/v9"; mkvault "$V9"
+for n in two three; do
+  mkdir -p "$V9/projects/$n/.squad"; cp "$V9/projects/clean/status.md" "$V9/projects/$n/status.md"
+  printf '\n## Next\nACTION: Do the %s thing\n' "$n" >> "$V9/projects/$n/status.md"
+done
+out="$(bash "$VC" check --fix --all --vault "$V9")"
+check "fix --all: Next section reported once" 1 "$(printf '%s\n' "$out" | grep -c '^FIXED_INDEX_NEXT=')"
+idx9="$(cat "$V9/INDEX.md")"
+has "fix --all: section lists two" "Do the two thing" "$idx9"
+has "fix --all: section lists three" "Do the three thing" "$idx9"
+check "fix --all: heading once" 1 "$(printf '%s\n' "$idx9" | grep -c '^## Next across the vault')"
 
 # ---- --fix: mechanical repairs, decision text byte-identical
 cp "$P/decisions.md" "$TMPROOT/dec.before"
@@ -390,8 +439,8 @@ printf '[[o]]\n' > "$V12/.obsidian/o.md"; printf '[[w]]\n' > "$V12/.claude/workt
 out="$(bash "$VC" check --vault "$V12" --project clean --vault-wide)"; rc1=$?
 has "wikilink: one finding with file:line" "WIKILINK_LEFTOVER=notes/n.md:3" "$out"
 check "wikilink: exactly one finding" "1" "$(printf '%s\n' "$out" | grep -c '^WIKILINK_LEFTOVER=')"
-lacks "wikilink: code fence and inline code give none" "notes/code.md" "$out"
-lacks "wikilink: ~~~ fence gives none" "notes/tilde.md" "$out"
+lacks "wikilink: code fence and inline code give none" "WIKILINK_LEFTOVER=notes/code.md" "$out"
+lacks "wikilink: ~~~ fence gives none" "WIKILINK_LEFTOVER=notes/tilde.md" "$out"
 lacks "wikilink: .obsidian not scanned" ".obsidian/o.md" "$out"
 lacks "wikilink: worktrees not scanned" ".claude/worktrees/w/w.md" "$out"
 check "wikilink: exit code unchanged" "$rc0" "$rc1"
@@ -468,10 +517,12 @@ check "806: unrelated untracked dir not moved into a worktree" "" "$(ls "$WA/pro
 out2="$(HOME="$FXT/home" PATH="$FXT/bin:$PATH" bash "$RV/vault-check.sh" check --fix --all --vault "$PV" 2>/dev/null)"
 lacks "806: second --fix has nothing to fix" "FIXED_" "$out2"
 
-# duplicate-key in frontmatter: --fix does not repair it, so the render says so (#806).
-txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key generated" | bash "$VC" render)"
+# duplicate-key in frontmatter: --fix repairs only `generated` (#824); any other key the render says it does not repair (#806).
+txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key title" | bash "$VC" render)"
 has "806: duplicate-key render says --fix does not repair it" "does not repair it" "$txt"
-has "806: hint names what --fix covers" "not frontmatter" "$txt"
+has "806: hint names what --fix covers" "a duplicated generated key" "$txt"
+txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key generated" | bash "$VC" render)"
+has "824: duplicate generated render points at --fix" "keeps the latest generated" "$txt"
 # ---- `lore check` CLI forwards to vault-check.sh's check subcommand (#804); fixture vault only
 LORE_CLI="$TMPROOT/lore/hooks/lore"
 out="$(SECOND_BRAIN_PATH="$V2" bash "$LORE_CLI" check --all --vault "$V2" 2>&1)"

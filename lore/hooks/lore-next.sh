@@ -161,6 +161,10 @@ lore_next_verb() {
   done
   if [ -z "$vault" ]; then lore_resolve || exit 20; vault="$VAULT_PATH"; fi
   [ -d "$vault" ] || lore_fail 20 "vault not found: $vault"
+  # The client filter needs the `clients` key; without it no project is treated as a client.
+  if [ "$all" != --all ] && [ -z "$(lore_next_config "$vault" clients)" ]; then
+    echo "lore next: no \`clients\` key in lore-config.json; client projects are not filtered until it is set" >&2
+  fi
   rows="$(lore_next_collect "$vault" $all)"
   if [ "$human" = yes ]; then
     [ -n "$rows" ] || return 0

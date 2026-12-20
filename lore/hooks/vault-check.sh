@@ -19,14 +19,19 @@
 # (index_set_row, close_orphans) so the INDEX writer (#328) and the session
 # closer (#329) can source this file and call the same code.
 # --all checks every project plus the vault-wide pass; --vault-wide runs only
-# the vault-wide pass (the orientation does this when the vault is small).
+# the vault-wide pass (the orientation does this when the vault is small). Run from the vault
+# root with no --project, no --all and no --vault-wide, check behaves as --all (#825);
+# --project <name> keeps the scoped run. --fix also renames non-OKF keys to x-<key> and adds a
+# title from the first H1 to a note with no frontmatter, in git-tracked notes only:
+# an untracked, ignored or uncommitted-edit note, or any note in a vault with no git, is report-only.
 #
 # Finding keys (project scope, preceded by VAULT_SCOPE=<project>):
 #   DECISIONS_*                 passed through from decisions-lint.sh check
 #   STATUS_FILE=missing
 #   STATUS_STALE=<date>         last update older than 7 days
 #   STATUS_CHECKPOINT_NEWER=<checkpoint> > <updated>
-#   STATUS_OVER_BUDGET=<words>  over 300 words
+#   STATUS_OVER_BUDGET=<words>  over the word budget (status.max_words, default 300)
+#   STATUS_NEXT_OVER_CAP=<n>    more ACTION: lines under Next than status.max_next_actions
 #   INDEX_FILE=missing
 #   INDEX_NO_ROW=<project>
 #   INDEX_ROW_BEHIND=<row date> < <status date>
@@ -46,9 +51,12 @@
 #   FRONTMATTER_UNCHECKED=<file>:<line> <construct>   a construct outside the subset, a warning:
 #                                      block-scalar (| >), anchor (&), alias (*), tag (!),
 #                                      nested-map (indented key: value under a key with no value)
-#   OKF_TYPE_MISSING=<file>            Lore-owned file (lore_okf_type paths) with frontmatter, no type
-#   OKF_KEY_UNPREFIXED=<file> <key>    Lore-owned file key that is neither an OKF key nor x-*
-#   OKF_MIGRATE=lore migrate okf       once, when any OKF_TYPE_MISSING is present (#656)
+#   OKF_TYPE_MISSING=<file>            note with frontmatter and no type (#825: every *.md, not only Lore-owned)
+#   OKF_KEY_UNPREFIXED=<file> <key>    frontmatter key that is neither an OKF key nor x-*
+#   OKF_FRONTMATTER_MISSING=<file>     note with no frontmatter (#825; digests/ exempt)
+#                                      The three skip the ignore list: CLAUDE.md, AGENTS.md, *.slidev.md
+#                                      and the globs of `okf_ignore` in lore-config(.local).json.
+#   OKF_MIGRATE=lore migrate okf       once, when a Lore-owned file lacks its type (#656)
 #   WIKILINK_LEFTOVER=<file>:<line>    (#685) a [[wikilink]] outside fenced and inline code, one
 #                                      per link (a warning, exit code unchanged). One lore_link_scan
 #                                      pass over every *.md outside dot-prefixed directories
@@ -68,7 +76,7 @@
 #                                      UNMAPPED is not reported while one is invalid
 #   VAULT_PROJECT_UNMAPPED=<project>   folder in projects/ named by no entry in
 #                                      lore-config.json or lore-config.local.json
-# Fix results: INDEX_ROW_HEALED=<project> (a wikilink row and a CommonMark row for one
+# Fix results: FIXED_OKF_KEY=<file> <key>, FIXED_OKF_FRONTMATTER=<file> (#825), INDEX_ROW_HEALED=<project> (a wikilink row and a CommonMark row for one
 #   project merged into one CommonMark row, #682), FIXED_INDEX_ROW_DATE, FIXED_INDEX_ROW_ADDED, FIXED_INDEX_NEXT (#814),
 #   FIXED_SESSION_CLOSED=<n> <tag>, DECISIONS_APPLIED_INVERSE.
 set -u
@@ -82,7 +90,6 @@ VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 KNOWN_ROOT_FILES=" CLAUDE.md index.md $LORE_LEGACY_INDEX lore-config.json lore-config.local.json "
-STATUS_WORDS_MAX=300
 
 die() { echo "$1" >&2; exit "${2:-2}"; }
 
@@ -380,6 +387,36 @@ vc_vault_file() {
   if [ "$rel" = index.md ]; then lore_index_path "$v" | tr -d '\n'; else printf '%s' "$v/$rel"; fi
 }
 
+# fm_dedupe_generated <file>: drop every `generated` entry but the last from the leading
+# frontmatter block (#824). Succeeds only when it rewrote the file.
+fm_dedupe_generated() {
+  local f="$1" t cl rc
+  cl="$(lore_fm_close "$f")"
+  [ "$cl" != none ] && [ "$cl" != bad ] || return 1
+  [ "$(awk -v n="$cl" 'NR>1 && NR<n && /^generated[[:space:]]*:/ { c++ } END { print c+0 }' "$f")" -gt 1 ] || return 1
+  # Temp file beside the original, so the final mv is an atomic same-filesystem rename;
+  # cp -p seeds it with the original's mode, which the awk redirect below keeps.
+  t="$(mktemp "$(dirname "$f")/.lore-dedupe.XXXXXX")" || return 1
+  cp -p "$f" "$t" || { rm -f "$t"; return 1; }
+  # The last `generated` entry survives: its key line plus the continuation lines after it.
+  awk -v n="$cl" '
+    { lines[NR] = $0 }
+    END {
+      for (i = 2; i < n; i++) if (lines[i] ~ /^generated[[:space:]]*:/) last = i
+      skip = 0
+      for (i = 1; i <= NR; i++) {
+        if (i > 1 && i < n) {
+          if (lines[i] ~ /^[A-Za-z0-9_.-]+[[:space:]]*:/) skip = (lines[i] ~ /^generated[[:space:]]*:/ && i != last)
+          if (skip) continue
+        }
+        print lines[i]
+      }
+    }' "$f" > "$t" && mv -f "$t" "$f"
+  rc=$?
+  rm -f "$t"
+  return $rc
+}
+
 # check_project <vault> <name> <context> <fix:0|1>
 check_project() {
   local vault="$1" name="$2" ctx="$3" fix="$4"
@@ -391,17 +428,19 @@ check_project() {
   local fixed="" findings=""
 
   # status.md: one awk pass -> updated, latest checkpoint, word count, tags
-  local updated="" cp="" words=0 paused=0
+  local updated="" cp="" words=0 paused=0 nacts=0
   if [ -f "$status" ]; then
     line="$(awk '
       /^tags:.*paused/ { p = 1 }
       /^## / { insec = ($0 == "## Last checkpoint") }
       insec && match($0, /^\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\]/) { c = substr($0, 2, 16); if (c > cp) cp = c }
       { w += NF }
-      END { printf "%s|%d|%d\n", cp, w, p }' "$status")"
+      /^## / { innext = ($0 == "## Next") }
+      innext && /^ACTION:/ { a++ }
+      END { printf "%s|%d|%d|%d\n", cp, w, p, a }' "$status")"
     updated="$(lore_generated_local "$status")"
     cp="${line%%|*}"; line="${line#*|}"
-    words="${line%%|*}"; paused="${line#*|}"
+    words="${line%%|*}"; line="${line#*|}"; paused="${line%%|*}"; nacts="${line#*|}"
   fi
 
   # --fix first, so the findings below describe what is left.
@@ -421,8 +460,8 @@ check_project() {
       case "$r" in
         healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"; r="${r#healed}"; r="${r# }" ;;
       esac
-      # The generated "Next across the vault" section follows the rows (#814).
-      [ -n "$(index_set_next "$idx" "$(dirname "$idx")")" ] && { fixed="${fixed}FIXED_INDEX_NEXT=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"; }
+      # The generated "Next across the vault" section is rebuilt once per run, after every project (#814).
+      VC_NEXT_IDX="$idx"; VC_NEXT_AFTER="$name"
       case "$r" in
         date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
         added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
@@ -435,6 +474,14 @@ check_project() {
         FIXED_FILES="${FIXED_FILES}$name${TAB}projects/$name/$STATE_NAME/session.log${NL}"
       fi
     fi
+    # A repeated `generated` key makes the frontmatter invalid YAML (#824): keep the last one.
+    local gf
+    for gf in decisions status golden; do
+      if [ -f "$proj/$gf.md" ] && fm_dedupe_generated "$proj/$gf.md"; then
+        fixed="${fixed}FIXED_FRONTMATTER_GENERATED=$name $gf.md${NL}"
+        FIXED_FILES="${FIXED_FILES}$name${TAB}projects/$name/$gf.md${NL}"
+      fi
+    done
     if [ -s "$proj/decisions.md" ]; then
       local dsum; dsum="$(cksum < "$proj/decisions.md")"
       r="$(bash "$HERE/decisions-lint.sh" fix "$proj/decisions.md" 2>/dev/null | grep '^DECISIONS_APPLIED_INVERSE=')"
@@ -458,7 +505,9 @@ check_project() {
     local wk; wk="$(week_ago)"
     if [ -n "$updated" ] && [ -n "$wk" ] && [[ "$updated" < "$wk" ]]; then findings="${findings}STATUS_STALE=${updated%% *}${NL}"; fi
     if [ -n "$updated" ] && [ -n "$cp" ] && [[ "$cp" > "$updated" ]]; then findings="${findings}STATUS_CHECKPOINT_NEWER=$cp > $updated${NL}"; fi
-    [ "$words" -gt "$STATUS_WORDS_MAX" ] && findings="${findings}STATUS_OVER_BUDGET=$words${NL}"
+    [ "$words" -gt "$(lore_status_words_max "$vault" "$name")" ] && findings="${findings}STATUS_OVER_BUDGET=$words${NL}"
+    local nmax; nmax="$(lore_status_max_next_actions "$vault" "$name")"
+    [ -n "$nmax" ] && [ "$nacts" -gt "$nmax" ] && findings="${findings}STATUS_NEXT_OVER_CAP=$nacts${NL}"
   fi
 
   # index.md
@@ -548,9 +597,17 @@ EOF2
       done
     fi
   fi
+  # --fix first (#825), so the findings below describe what is left.
+  [ "${VC_FIX:-0}" = 1 ] && { fix_okf_notes "$vault"; out="${out}${VC_OKF_FIXED}"; }
   local fm; fm="$(check_frontmatter "$vault")"
   [ -n "$fm" ] && out="${out}${fm}${NL}"
-  case "$fm" in *OKF_TYPE_MISSING=*) out="${out}OKF_MIGRATE=lore migrate okf${NL}" ;; esac
+  # `lore migrate okf` stamps Lore-owned files only: offer it when one of them lacks a type.
+  local tm
+  while IFS= read -r tm; do
+    [ -n "$tm" ] && lore_okf_type "$tm" >/dev/null && { out="${out}OKF_MIGRATE=lore migrate okf${NL}"; break; }
+  done <<EOM
+$(printf '%s\n' "$fm" | sed -n 's/^OKF_TYPE_MISSING=//p')
+EOM
   local wl; wl="$(check_wikilinks "$vault")"
   [ -n "$wl" ] && out="${out}${wl}${NL}"
   if [ "$VC_DESC" = 1 ]; then
@@ -568,8 +625,8 @@ EOF2
 # check_frontmatter <vault> (#655): FRONTMATTER_* and OKF_* findings for every *.md outside
 # dot-prefixed directories, one awk pass over the subset of YAML Lore writes (top-level
 # key: value, flow lists/maps, block lists, quoted scalars). No YAML parser: PyYAML needs a
-# per-machine install and `yq` is two incompatible tools. Lore-owned paths come from
-# lore_okf_type (lore-common.sh), passed to awk as LORE_OWNED.
+# per-machine install and `yq` is two incompatible tools. The OKF ignore list is passed to awk
+# as LORE_OKF_IGNORE (okf_ignore_globs).
 VC_FM_AWK='
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function bad(ln, why) { print "FRONTMATTER_INVALID=" FN ":" ln " " why }
@@ -618,8 +675,28 @@ function check_value(v, ln,    c, i, n, q, depth, atStart, top, item, cs, f, cmt
   if (q != "") bad(ln, "unclosed-quote")
   else if (cs) bad(ln, "colon-space-in-plain-value")
 }
+# glob -> anchored regex: ** crosses slashes, * does not; a pattern without a slash matches the basename.
+function globre(g,    r, i, c, d) {
+  r = ""
+  for (i = 1; i <= length(g); i++) {
+    c = substr(g, i, 1); d = substr(g, i + 1, 1)
+    if (c == "*" && d == "*") { r = r ".*"; i++ }
+    else if (c == "*") r = r "[^/]*"
+    else if (c == "?") r = r "[^/]"
+    else if (index(".[](){}+|^$\\", c) > 0) r = r "\\" c
+    else r = r c
+  }
+  return "^" r "$"
+}
+function matchany(list, f,    i, b) {
+  b = f; sub(/^.*\//, "", b)
+  for (i = 1; i <= list[0]; i++) if ((index(list[i], "/") ? f : b) ~ globre(list[i])) return 1
+  return 0
+}
+function okf_ignored(f) { return matchany(ign, f) }
+function nofm_ignored(f) { return matchany(nofm, f) }
 function finish(    i, line, ln, ind, t, key, v, c, j, pos, lastEmpty, inblk, nk, hasType, k, lead, item) {
-  if (!fm) return
+  if (!fm) { if (!okf_ignored(FN) && !nofm_ignored(FN)) print "OKF_FRONTMATTER_MISSING=" FN; return }
   if (!closed) { bad(1, "unclosed-block"); return }
   split("", seen); nk = 0; lastEmpty = 0; inblk = 0
   for (i = 1; i <= n; i++) {
@@ -653,18 +730,18 @@ function finish(    i, line, ln, ind, t, key, v, c, j, pos, lastEmpty, inblk, nk
     if (c == "!") { unchecked(ln, "tag"); continue }
     check_value(v, ln)
   }
-  if (FN in owned) {
-    hasType = 0
-    for (k = 1; k <= nk; k++) {
-      key = keys[k]
-      if (key == "type") hasType = 1
-      if (!(key in okf) && key !~ /^x-/) print "OKF_KEY_UNPREFIXED=" FN " " key
-    }
-    if (!hasType) print "OKF_TYPE_MISSING=" FN
+  if (okf_ignored(FN)) return
+  hasType = 0
+  for (k = 1; k <= nk; k++) {
+    key = keys[k]
+    if (key == "type") hasType = 1
+    if (!(key in okf) && key !~ /^x-/) print "OKF_KEY_UNPREFIXED=" FN " " key
   }
+  if (!hasType) print "OKF_TYPE_MISSING=" FN
 }
 BEGIN {
-  m = split(ENVIRON["LORE_OWNED"], oa, "\n"); for (i = 1; i <= m; i++) if (oa[i] != "") owned[oa[i]] = 1
+  m = split(ENVIRON["LORE_OKF_IGNORE"], ia, "\n"); for (i = 1; i <= m; i++) if (ia[i] != "") ign[++ign[0]] = ia[i]
+  m = split(ENVIRON["LORE_OKF_NOFM"], na, "\n"); for (i = 1; i <= m; i++) if (na[i] != "") nofm[++nofm[0]] = na[i]
   m = split("type title description tags generated verified sources status superseded_by stale_after resource", ka, " ")
   for (i = 1; i <= m; i++) okf[ka[i]] = 1
 }
@@ -677,18 +754,125 @@ FNR == 1 { if (started) finish(); started = 1; FN = FILENAME; sub(/^\.\//, "", F
 END { if (started) finish() }
 '
 
-check_frontmatter() {
-  local vault="$1" owned="" f
-  for f in "$vault"/projects/*/status.md "$vault"/projects/*/decisions.md "$vault"/projects/*/golden.md "$vault"/preferences/*.md; do
-    f="${f#"$vault"/}"
-    [ -f "$vault/$f" ] && lore_okf_type "$f" >/dev/null && owned="${owned}${f}${NL}"
+# okf_ignore_globs <vault> (#825): the globs of notes exempt from the OKF rules, one per line. A
+# pattern with no slash matches the file name anywhere, one with a slash the vault-relative path
+# (`*` stays inside a segment, `**` crosses). Defaults: agent entry points and Slidev decks,
+# whose frontmatter belongs to another tool. `okf_ignore` (a string array) in lore-config.json
+# or lore-config.local.json adds more.
+VC_OKF_IGNORE_DEFAULT='CLAUDE.md
+AGENTS.md
+*.slidev.md'
+okf_ignore_globs() {
+  local vault="$1" f
+  printf '%s\n' "$VC_OKF_IGNORE_DEFAULT"
+  command -v jq >/dev/null 2>&1 || return 0
+  for f in lore-config.json lore-config.local.json; do
+    [ -f "$vault/$f" ] && jq -r '.okf_ignore[]? | strings' "$vault/$f" 2>/dev/null
   done
+  return 0
+}
+
+# check_frontmatter <vault>: every *.md outside dot-prefixed directories gets the OKF rules (#825),
+# Lore-owned or not, except the ignore list above; digests/ (generated, frontmatter-free by design)
+# is exempt from OKF_FRONTMATTER_MISSING only.
+check_frontmatter() {
+  local vault="$1" ign
+  ign="$(okf_ignore_globs "$vault")"
   (
     cd "$vault" || exit 0
     # One NUL-separated stream, no intermediate copies: the awk strips the leading ./.
     find . -mindepth 1 -name '.*' -prune -o -type f -name '*.md' -print0 2>/dev/null \
-      | LC_ALL=C sort -z | LORE_OWNED="$owned" xargs -0 awk "$VC_FM_AWK"
+      | LC_ALL=C sort -z | LORE_OKF_IGNORE="$ign" LORE_OKF_NOFM='digests/**' xargs -0 awk "$VC_FM_AWK"
   )
+}
+
+# fm_rename_key <file> <key>: rename the top-level frontmatter key <key> to x-<key> (#825).
+# Succeeds only when it rewrote the file; refuses when x-<key> is already there.
+fm_rename_key() {
+  local f="$1" key="$2" t cl rc
+  cl="$(lore_fm_close "$f")"
+  [ "$cl" != none ] && [ "$cl" != bad ] || return 1
+  t="$(mktemp "$(dirname "$f")/.lore-rename.XXXXXX")" || return 1
+  cp -p "$f" "$t" || { rm -f "$t"; return 1; }
+  awk -v n="$cl" -v key="$key" '
+    function kname(l,    k) { if (l !~ /^[A-Za-z0-9_.-]+[ \t]*:/) return ""; k = l; sub(/[ \t]*:.*/, "", k); return k }
+    { lines[NR] = $0 }
+    END {
+      for (i = 2; i < n; i++) { k = kname(lines[i]); if (k == key) hit = 1; if (k == "x-" key) clash = 1 }
+      if (!hit || clash) exit 1
+      for (i = 1; i <= NR; i++) {
+        if (i > 1 && i < n && kname(lines[i]) == key) sub(/^[^:]*[^ \t:]/, "x-" key, lines[i])
+        print lines[i]
+      }
+    }' "$f" > "$t" && mv -f "$t" "$f"
+  rc=$?
+  rm -f "$t"
+  return $rc
+}
+
+# fm_add_title <file>: put `---` / title: "<first H1>" / `---` before a note with no frontmatter (#825).
+# Succeeds only when it rewrote the file; a note without an H1 is left alone (no guessing).
+fm_add_title() {
+  local f="$1" t h rc
+  [ "$(lore_fm_close "$f")" = none ] || return 1
+  h="$(awk '/^```|^~~~/ { fence = !fence; next } !fence && /^# +[^ ]/ { sub(/^# +/, ""); sub(/[ \t#]+$/, ""); print; exit }' "$f")"
+  [ -n "$h" ] || return 1
+  h="${h//\\/\\\\}"; h="${h//\"/\\\"}"
+  t="$(mktemp "$(dirname "$f")/.lore-title.XXXXXX")" || return 1
+  cp -p "$f" "$t" || { rm -f "$t"; return 1; }
+  { printf -- '---\ntitle: "%s"\n---\n' "$h"; cat "$f"; } > "$t" && mv -f "$t" "$f"
+  rc=$?
+  rm -f "$t"
+  return $rc
+}
+
+# fix_note_writable <root> <file> (#825): fail closed. True only for a note that is in a git
+# repository, tracked, not ignored (check-ignore exit 1 exactly; 0 = ignored, 128 = error) and with
+# no staged or unstaged change, so --fix never rewrites a client note kept out of git, an untracked
+# note, a vault with no git, or a file carrying the user's own uncommitted edits. Anything else stays
+# a finding.
+fix_note_writable() {
+  local root="$1" f="$2" rc st
+  git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 1
+  git -C "$root" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || return 1
+  git -C "$root" check-ignore -q -- "$f" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 1 ] || return 1
+  st="$(git -C "$root" status --porcelain --untracked-files=no -- "$f" 2>/dev/null)" || return 1
+  [ -z "$st" ]
+}
+
+# fix_okf_notes <vault> (#825): the mechanical OKF repairs, run before the findings are read.
+# Sets VC_OKF_FIXED to the FIXED_* lines (no stdout: a subshell would lose FIXED_FILES) and records each written file in FIXED_FILES (project scope for
+# projects/<name>/..., else the vault-level scope). Only a tracked, unignored, clean note is rewritten
+# (fix_note_writable); every other note stays a finding. A missing `type` is never guessed.
+fix_okf_notes() {
+  local vault="$1" line k v f key scope rr out="" ok
+  VC_OKF_FIXED=""
+  while IFS= read -r line; do
+    k="${line%%=*}"; v="${line#*=}"
+    case "$k" in
+      OKF_KEY_UNPREFIXED) f="${v%% *}"; key="${v#* }" ;;
+      OKF_FRONTMATTER_MISSING) f="$v"; key="" ;;
+      *) continue ;;
+    esac
+    # Lore-owned files and the INDEX have their own writers (lore stamp, index_set_row): not rewritten here.
+    lore_okf_type "$f" >/dev/null && continue
+    case "$f" in index.md|"$LORE_LEGACY_INDEX") continue ;; esac
+    case "$f" in projects/*/*) scope="${f#projects/}"; scope="${scope%%/*}" ;; *) scope="$SQUAD_VAULT_LEVEL" ;; esac
+    rr="$(lore_vault_rroot "$vault" "$scope")"
+    [ -f "$rr/$f" ] || continue
+    fix_note_writable "$rr" "$f" || continue
+    ok=1
+    if [ "$k" = OKF_KEY_UNPREFIXED ]; then
+      fm_rename_key "$rr/$f" "$key" && out="${out}FIXED_OKF_KEY=$f $key${NL}" || ok=0
+    else
+      fm_add_title "$rr/$f" && out="${out}FIXED_OKF_FRONTMATTER=$f${NL}" || ok=0
+    fi
+    [ "$ok" = 1 ] && FIXED_FILES="${FIXED_FILES}$scope${TAB}$f${NL}"
+  done <<EOF
+$(check_frontmatter "$vault" | grep -E '^OKF_(KEY_UNPREFIXED|FRONTMATTER_MISSING)=')
+EOF
+  VC_OKF_FIXED="$out"
 }
 
 # check_wikilinks <vault> (#685): WIKILINK_LEFTOVER=<file>:<line> per wikilink outside code.
@@ -782,6 +966,7 @@ render() {
       STATUS_STALE) echo "status.md: last update $v, older than 7 days" ;;
       STATUS_CHECKPOINT_NEWER) echo "status.md: Last checkpoint newer than the last update ($v)" ;;
       STATUS_OVER_BUDGET) echo "status.md: over budget ($v words); next rebuild compresses" ;;
+      STATUS_NEXT_OVER_CAP) echo "status.md: $v ACTION lines under Next, over status.max_next_actions; finish or drop some" ;;
       INDEX_DUPLICATE) echo "index.md: legacy $v also exists; index.md wins (lore migrate okf removes it)" ;;
       INDEX_FILE) echo "index.md: file is $v" ;;
       INDEX_NO_ROW) echo "index.md: no row for $v" ;;
@@ -795,11 +980,15 @@ render() {
       WIKILINK_LEFTOVER) echo "$v: wikilink outside code; use a CommonMark link" ;;
       FRONTMATTER_INVALID)
         case "$v" in
+          *" duplicate-key generated"*) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* }); run lore check --fix: it keeps the latest generated" ;;
           *" duplicate-key "*) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* }); lore check --fix does not repair it: delete the earlier line of the key by hand, keeping the latest value" ;;
           *) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* })" ;;
         esac ;;
       FRONTMATTER_UNCHECKED) echo "${v%% *}: frontmatter construct ${v#* } is not checked (outside the Lore subset)" ;;
-      OKF_TYPE_MISSING) echo "$v: Lore-owned file has frontmatter and no type (run lore stamp)" ;;
+      OKF_TYPE_MISSING) echo "$v: frontmatter has no type (Lore-owned file: run lore stamp; any other note: add one, lore never guesses it)" ;;
+      OKF_FRONTMATTER_MISSING) echo "$v: note has no frontmatter (lore check --fix adds a title from the first H1; add a type by hand)" ;;
+      FIXED_OKF_KEY) echo "fixed: frontmatter key ${v#* } of ${v%% *} renamed x-${v#* }" ;;
+      FIXED_OKF_FRONTMATTER) echo "fixed: frontmatter with a title from the H1 added to $v" ;;
       NOTE_DESCRIPTION_MISSING) echo "${v%% *} notes have no description (first: ${v#* }); run lore notes --propose for proposals" ;;
       OKF_MIGRATE) echo "run \`$v\` to add the OKF keys" ;;
       OKF_KEY_UNPREFIXED) echo "${v%% *}: frontmatter key ${v#* } is neither an OKF key nor x-* (rename it x-${v#* })" ;;
@@ -811,18 +1000,21 @@ render() {
       FIXED_INDEX_ROW_ADDED) echo "fixed: INDEX row added for $v" ;;
       FIXED_SESSION_CLOSED) echo "fixed: closed ${v%% *} orphaned session start(s) in ${v#* } as 'closed without teardown'" ;;
       DECISIONS_APPLIED_INVERSE) echo "fixed: decisions.md inverse marker $v" ;;
+      FIXED_FRONTMATTER_GENERATED) echo "fixed: duplicated generated key in ${v#* } of ${v%% *}, kept the latest" ;;
     esac
   done
-  [ "$any" = 1 ] && echo "Fix: lore decide --supersedes ..., or run lore check --fix for the mechanical ones (INDEX rows, orphaned session starts, decisions inverse markers; not frontmatter)."
+  [ "$any" = 1 ] && echo "Fix: lore decide --supersedes ..., or run lore check --fix for the mechanical ones (INDEX rows, orphaned session starts, decisions inverse markers, a duplicated generated key, x- renames and a title for a note with no frontmatter)."
   return 0
 }
 
 NL=$'\n'
 TAB=$'\t'
+VC_FIX=0
 FIXED_FILES=""  # lines "<scope><TAB><vault-relative path>"; scope = project name or $SQUAD_VAULT_LEVEL
 VC_REPO=""
 VC_DESC=0
 VC_LINKS=0
+VC_NEXT_IDX=""; VC_NEXT_AFTER=""  # set by check_project --fix; index_set_next runs once in main
 main() {
   local cmd="${1:-}"; shift || true
   case "$cmd" in
@@ -830,7 +1022,7 @@ main() {
     check) ;;
     *) die "usage: vault-check.sh check [--fix] [--all] [--descriptions] [--links] [--vault-wide] [--vault <dir>] [--project <name>] [--context repo] [--repo <dir>] | render" ;;
   esac
-  local fix=0 all=0 vwide=0 vault="" name="" ctx=""
+  local fix=0 all=0 vwide=0 vault="" name="" ctx="" pflag=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --fix) fix=1 ;;
@@ -839,7 +1031,7 @@ main() {
       --descriptions) VC_DESC=1 ;;
       --vault-wide) vwide=1 ;;
       --vault) vault="${2:-}"; shift ;;
-      --project) name="${2:-}"; shift ;;
+      --project) name="${2:-}"; pflag=1; shift ;;
       --context) ctx="${2:-}"; shift ;;
       --repo) VC_REPO="${2:-}"; shift ;;
       *) die "vault-check.sh: unknown option $1" ;;
@@ -855,6 +1047,10 @@ main() {
   fi
   [ -d "$vault" ] || die "vault-check.sh: no vault at $vault" 2
   STATE_NAME="$(lore_state_name "$vault")"
+  VC_FIX="$fix"
+  # From the vault root a plain `lore check` is vault-wide (#825); --project keeps the scoped run.
+  if [ "$pflag" = 0 ] && [ "$all$vwide" = 00 ] && [ "$VC_DESC$VC_LINKS" = 00 ] \
+     && [ "$(pwd -P)" = "$(cd "$vault" && pwd -P)" ]; then all=1; fi
   # --fix prints its FIXED_* lines only once the commits are made (#806): buffer stdout.
   local obuf=""
   if [ "$fix" = 1 ]; then
@@ -884,6 +1080,13 @@ main() {
       [ "$VC_LINKS" = 1 ] && bl="$(check_broken_links "$vault")"
       [ -n "$nd$bl" ] && { emit VAULT_SCOPE vault; [ -z "$nd" ] || printf '%s\n' "$nd"; [ -z "$bl" ] || printf '%s\n' "$bl"; }
     fi
+  fi
+  # One rebuild of the generated Next section per --fix run, not one per project: it re-reads
+  # every project's status.md, so a per-project call is quadratic in the project count.
+  if [ "$fix" = 1 ] && [ -n "$VC_NEXT_IDX" ] && [ -n "$(index_set_next "$VC_NEXT_IDX" "$(dirname "$VC_NEXT_IDX")")" ]; then
+    emit FIXED_INDEX_NEXT "$VC_NEXT_AFTER"
+    # Prepended, so the vault-level INDEX commit still comes before the project commits (as when it ran per project).
+    FIXED_FILES="$SQUAD_VAULT_LEVEL$TAB${VC_NEXT_IDX##*/}${NL}$FIXED_FILES"
   fi
   # Commit only the files --fix wrote, one `lore commit` per scope (#806): the INDEX
   # goes to the vault-level scope, a project's files to that project's own scope, so

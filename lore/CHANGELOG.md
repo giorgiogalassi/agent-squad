@@ -3,6 +3,42 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.10.0 — 2026-12-20
+
+### Added
+
+- [#814] lore next: Next across the vault (#853; closes #814)
+
+## 1.9.0 — 2026-12-20
+
+### Added
+
+- [#849] Lore: configurable status word budget and Next ACTION cap (#855; closes #849)
+
+## 1.8.1 — 2026-12-20
+
+### Fixed
+
+- [#842] lore view: index freshness by content signature (#852; closes #842)
+
+## 1.8.0 — 2026-12-20
+
+### Added
+
+- [#825] lore check: vault-wide from the vault root, OKF rules on every note (#850; closes #825)
+
+## 1.7.2 — 2026-12-20
+
+### Fixed
+
+- [#841] Lore link scan/extract/table: batch awk through xargs -0 (#851; closes #841)
+
+## 1.7.1 — 2026-12-20
+
+### Fixed
+
+- [#824] lore: one generated key after repeated writes; check --fix repairs a duplicate (#848; closes #824)
+
 ## 1.7.0 — 2026-12-20
 
 ### Added

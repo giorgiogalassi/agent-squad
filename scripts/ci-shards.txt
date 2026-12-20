@@ -53,6 +53,7 @@
 2 scripts/test-squad-validate.sh
 3 lore/scripts/test-lore-checkpoint.sh
 3 lore/scripts/test-lore-commit.sh
+3 lore/scripts/test-lore-generated-dedupe.sh
 3 lore/scripts/test-lore-guard.sh
 3 lore/scripts/test-lore-links.sh
 3 lore/scripts/test-lore-okf-writers.sh

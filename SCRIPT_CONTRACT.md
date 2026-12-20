@@ -283,6 +283,8 @@ verbs (`summary`, `resolve`) follow the contract above.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
+  `check` run from the vault root with no `--project` is vault-wide (#825); its OKF findings cover every
+  note outside the ignore list, and `--fix` writes only notes that are git-tracked, not ignored and free of uncommitted changes (fail closed: an untracked, dirty or ignored note, or a vault with no git, is report-only).
   `decide` (#820) prints the target before it writes: `TARGET=projects/<slug>/decisions.md`,
   `TARGET_SOURCE=flag|mapped-cwd` and, when `--project` names another project than the one the cwd
   maps to, `NOTE=cwd maps to <A>`. Exit 2 (nothing written, nothing committed): `--project` names no

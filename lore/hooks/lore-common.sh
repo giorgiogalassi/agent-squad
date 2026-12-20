@@ -223,6 +223,32 @@ lore_shared_projects() {
   return 0
 }
 
+# lore_status_cfg <vault> <project> <key>: the status budget key `status.<key>` (#849) as a
+# positive integer, or nothing. Precedence, first hit wins: status.projects.<project>.<key> then
+# status.<key>, in lore-config.local.json before lore-config.json. Anything that is not a
+# positive integer (absent, 0, text, malformed JSON, no jq) counts as unset.
+lore_status_cfg() {
+  local v="$1" p="${2:-}" k="$3" f r
+  command -v jq >/dev/null 2>&1 || return 0
+  for f in "$v/lore-config.local.json" "$v/lore-config.json"; do
+    [ -f "$f" ] || continue
+    r="$(jq -r --arg p "$p" --arg k "$k" '(.status.projects[$p][$k]? // .status[$k]?) | select(type == "number" and . >= 1 and . == floor) | floor' "$f" 2>/dev/null | head -n 1)"
+    [ -n "$r" ] && { printf '%s' "$r"; return 0; }
+  done
+  return 0
+}
+
+# lore_status_words_max <vault> [project]: the status.md word budget; 300 when unset.
+# The one reader of the budget: vault-check and the orientation fallback both call it.
+lore_status_words_max() {
+  local r; r="$(lore_status_cfg "$1" "${2:-}" max_words)"
+  printf '%s' "${r:-300}"
+}
+
+# lore_status_max_next_actions <vault> [project]: the cap on ACTION: lines under Next;
+# prints nothing when no cap is configured.
+lore_status_max_next_actions() { lore_status_cfg "$1" "${2:-}" max_next_actions; }
+
 # lore_public_name <vault> <project>: the project name; when local-only, the neutral
 # name the owner chose in lore-config.local.json (`"public": {"/abs/root": "client-1"}`,
 # keyed by the same checkout root that `projects` maps to the project, #401), else
@@ -1481,7 +1507,7 @@ lore_fm_close() {
 # lore_fm_entries <strip|get> [<key>]: read frontmatter lines on stdin. An entry is a top-level
 # `key:` line plus its continuation lines (indented, list items, blank, comments). `strip` prints
 # every entry except the provenance keys (type, generated, verified) and exits 3 when a line is
-# neither; `get <key>` prints that entry (tolerant, never fails).
+# neither; `get <key>` prints that entry, the last one when the key repeats (tolerant, never fails).
 lore_fm_entries() {
   awk -v mode="$1" -v want="${2:-}" '
     function isprov(k) { return k == "type" || k == "generated" || k == "verified" }
@@ -1490,9 +1516,16 @@ lore_fm_entries() {
       else if ($0 ~ /^[[:space:]]/ || $0 ~ /^-/ || $0 ~ /^#/ || $0 == "") { have = 1 }
       else { bad = 1; if (mode == "strip") exit 3; next }
       if (mode == "strip") { if (!isprov(cur)) print }
-      else if (cur == want && have) print
+      else if (cur == want && have) {
+        # A repeated key keeps only its last entry (the latest value wins, #824).
+        if ($0 ~ /^[A-Za-z0-9_.-]+[[:space:]]*:/) n = 0
+        buf[++n] = $0
+      }
     }
-    END { if (bad && mode == "strip") exit 3 }'
+    END {
+      if (mode == "get") for (i = 1; i <= n; i++) print buf[i]
+      if (bad && mode == "strip") exit 3
+    }'
 }
 
 # lore_generated_at <file>: print the last-update instant of a Lore file: `generated.at` when the
