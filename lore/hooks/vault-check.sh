@@ -30,7 +30,8 @@
 #   STATUS_FILE=missing
 #   STATUS_STALE=<date>         last update older than 7 days
 #   STATUS_CHECKPOINT_NEWER=<checkpoint> > <updated>
-#   STATUS_OVER_BUDGET=<words>  over 300 words
+#   STATUS_OVER_BUDGET=<words>  over the word budget (status.max_words, default 300)
+#   STATUS_NEXT_OVER_CAP=<n>    more ACTION: lines under Next than status.max_next_actions
 #   INDEX_FILE=missing
 #   INDEX_NO_ROW=<project>
 #   INDEX_ROW_BEHIND=<row date> < <status date>
@@ -87,7 +88,6 @@ VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 KNOWN_ROOT_FILES=" CLAUDE.md index.md $LORE_LEGACY_INDEX lore-config.json lore-config.local.json "
-STATUS_WORDS_MAX=300
 
 die() { echo "$1" >&2; exit "${2:-2}"; }
 
@@ -426,17 +426,19 @@ check_project() {
   local fixed="" findings=""
 
   # status.md: one awk pass -> updated, latest checkpoint, word count, tags
-  local updated="" cp="" words=0 paused=0
+  local updated="" cp="" words=0 paused=0 nacts=0
   if [ -f "$status" ]; then
     line="$(awk '
       /^tags:.*paused/ { p = 1 }
       /^## / { insec = ($0 == "## Last checkpoint") }
       insec && match($0, /^\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\]/) { c = substr($0, 2, 16); if (c > cp) cp = c }
       { w += NF }
-      END { printf "%s|%d|%d\n", cp, w, p }' "$status")"
+      /^## / { innext = ($0 == "## Next") }
+      innext && /^ACTION:/ { a++ }
+      END { printf "%s|%d|%d|%d\n", cp, w, p, a }' "$status")"
     updated="$(lore_generated_local "$status")"
     cp="${line%%|*}"; line="${line#*|}"
-    words="${line%%|*}"; paused="${line#*|}"
+    words="${line%%|*}"; line="${line#*|}"; paused="${line%%|*}"; nacts="${line#*|}"
   fi
 
   # --fix first, so the findings below describe what is left.
@@ -499,7 +501,9 @@ check_project() {
     local wk; wk="$(week_ago)"
     if [ -n "$updated" ] && [ -n "$wk" ] && [[ "$updated" < "$wk" ]]; then findings="${findings}STATUS_STALE=${updated%% *}${NL}"; fi
     if [ -n "$updated" ] && [ -n "$cp" ] && [[ "$cp" > "$updated" ]]; then findings="${findings}STATUS_CHECKPOINT_NEWER=$cp > $updated${NL}"; fi
-    [ "$words" -gt "$STATUS_WORDS_MAX" ] && findings="${findings}STATUS_OVER_BUDGET=$words${NL}"
+    [ "$words" -gt "$(lore_status_words_max "$vault" "$name")" ] && findings="${findings}STATUS_OVER_BUDGET=$words${NL}"
+    local nmax; nmax="$(lore_status_max_next_actions "$vault" "$name")"
+    [ -n "$nmax" ] && [ "$nacts" -gt "$nmax" ] && findings="${findings}STATUS_NEXT_OVER_CAP=$nacts${NL}"
   fi
 
   # index.md
@@ -958,6 +962,7 @@ render() {
       STATUS_STALE) echo "status.md: last update $v, older than 7 days" ;;
       STATUS_CHECKPOINT_NEWER) echo "status.md: Last checkpoint newer than the last update ($v)" ;;
       STATUS_OVER_BUDGET) echo "status.md: over budget ($v words); next rebuild compresses" ;;
+      STATUS_NEXT_OVER_CAP) echo "status.md: $v ACTION lines under Next, over status.max_next_actions; finish or drop some" ;;
       INDEX_DUPLICATE) echo "index.md: legacy $v also exists; index.md wins (lore migrate okf removes it)" ;;
       INDEX_FILE) echo "index.md: file is $v" ;;
       INDEX_NO_ROW) echo "index.md: no row for $v" ;;

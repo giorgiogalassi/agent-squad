@@ -573,7 +573,7 @@ if [ -x "$HOOK_DIR/vault-check.sh" ]; then
   [ "${#_projs[@]}" -le 60 ] && _vc_args+=(--vault-wide)
   HEALTH="$(bash "$HOOK_DIR/vault-check.sh" "${_vc_args[@]}" 2>/dev/null | bash "$HOOK_DIR/vault-check.sh" render 2>/dev/null)"
 fi
-if [ -z "$HEALTH" ] && [ ! -x "$HOOK_DIR/vault-check.sh" ] && [ -f "$STATUS" ] && [ "$(wc -w < "$STATUS" | tr -d ' ')" -gt 300 ]; then
+if [ -z "$HEALTH" ] && [ ! -x "$HOOK_DIR/vault-check.sh" ] && [ -f "$STATUS" ] && [ "$(wc -w < "$STATUS" | tr -d ' ')" -gt "$([ -n "$SQUAD_COMMON_OK" ] && lore_status_words_max "$VAULT" "$DISPLAY" || echo 300)" ]; then
   SIGNALS="${SIGNALS}status.md over budget; next rebuild compresses${NL}"
 fi
 # Decisions lint findings left by the last SessionEnd (read-only here; the

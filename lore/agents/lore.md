@@ -57,6 +57,14 @@ holds the mappings of local-only projects; a new vault's `.gitignore`
 lists it. A local-only project (`git -C <vault> check-ignore -q
 projects/<n>/status.md` succeeds) or `lore start --local` writes its
 mapping there; never into `lore-config.json` (`lore-map.sh set` enforces it).
+**`status`** (optional key of `lore-config.json`, #849): `{"status": {"max_words": 700,
+"max_next_actions": 5, "projects": {"<name>": {"max_words": 900}}}}`. `max_words` is the
+status.md word budget (default 300); `lore check` and the orientation line report a status over
+it (`STATUS_OVER_BUDGET`). `max_next_actions` caps the `ACTION:` lines under Next (no default =
+no cap); a status over it is reported as `STATUS_NEXT_OVER_CAP`. A key under
+`status.projects.<name>` beats the vault-wide one, and `lore-config.local.json` beats
+`lore-config.json`. Values that are not positive integers count as unset. Every reader goes
+through `lore_status_words_max` / `lore_status_max_next_actions` (`lore-common.sh`).
 **`vault_auto_merge`** (optional key of `lore-config.json`): a JSON list of
 vault-relative path patterns that Lore may auto-merge. Suggested value, never
 written into a vault by Lore: `["projects/*/status.md",
