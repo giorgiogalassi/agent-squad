@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.7.2 — 2026-12-20
+
+### Fixed
+
+- [#841] Lore link scan/extract/table: batch awk through xargs -0 (#851; closes #841)
+
 ## 1.7.1 — 2026-12-20
 
 ### Fixed
