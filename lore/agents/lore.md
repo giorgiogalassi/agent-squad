@@ -518,6 +518,16 @@ it writes nothing. Show the proposals to the user; a description is added to the
 their yes. `lore check --all` reports the notes without one (`NOTE_DESCRIPTION_MISSING`, a warning).
 Exit 0 = done, 2 = usage or unknown anchor, 10 = no such file, 20 = vault not resolved: report and stop.
 
+## `lore next [--all] [--human]`
+
+What is next across the vault (#814), read-only. Run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore next`: one
+`NEXT=<project>|<ACTION|RESULT>|<owner|agent|->|<date>|<text>` line per open line of each active project's
+`## Next`, grouped by `NEXT_PROJECT=`, then `NEXT_TOTAL=`. `--human` prints the grouped view; report that to the
+user. It collects and groups only: ranking is a human or session decision. Archived, paused and client projects
+(`clients` in `lore-config.json`) are left out unless `--all`; who counts as the owner is the `owner` key of
+`lore-config.json`. `index.md` carries the same collection as a generated `## Next across the vault` section,
+rebuilt with the index rows and never edited by hand.
+
 ## `lore recover`
 
 Reconstructs status.md from evidence (it is a cache of durable

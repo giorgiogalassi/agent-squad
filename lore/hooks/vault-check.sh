@@ -69,7 +69,7 @@
 #   VAULT_PROJECT_UNMAPPED=<project>   folder in projects/ named by no entry in
 #                                      lore-config.json or lore-config.local.json
 # Fix results: INDEX_ROW_HEALED=<project> (a wikilink row and a CommonMark row for one
-#   project merged into one CommonMark row, #682), FIXED_INDEX_ROW_DATE, FIXED_INDEX_ROW_ADDED,
+#   project merged into one CommonMark row, #682), FIXED_INDEX_ROW_DATE, FIXED_INDEX_ROW_ADDED, FIXED_INDEX_NEXT (#814),
 #   FIXED_SESSION_CLOSED=<n> <tag>, DECISIONS_APPLIED_INVERSE.
 set -u
 # shellcheck source=lore-common.sh
@@ -77,6 +77,8 @@ VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$VC_HOOK_DIR/lore-common.sh"
 # shellcheck source=lore-links.sh
 . "$VC_HOOK_DIR/lore-links.sh"
+# shellcheck source=lore-next.sh
+. "$VC_HOOK_DIR/lore-next.sh"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 KNOWN_ROOT_FILES=" CLAUDE.md index.md $LORE_LEGACY_INDEX lore-config.json lore-config.local.json "
@@ -419,6 +421,8 @@ check_project() {
       case "$r" in
         healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"; r="${r#healed}"; r="${r# }" ;;
       esac
+      # The generated "Next across the vault" section follows the rows (#814).
+      [ -n "$(index_set_next "$idx" "$(dirname "$idx")")" ] && { fixed="${fixed}FIXED_INDEX_NEXT=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"; }
       case "$r" in
         date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
         added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
@@ -803,6 +807,7 @@ render() {
       VAULT_PROJECT_NO_INDEX) echo "index.md: project $v has a status.md and no row" ;;
       INDEX_ROW_HEALED) echo "fixed: INDEX had two rows for $v, merged into one CommonMark row" ;;
       FIXED_INDEX_ROW_DATE) echo "fixed: INDEX row date for $v" ;;
+      FIXED_INDEX_NEXT) echo "fixed: INDEX Next across the vault section (after $v)" ;;
       FIXED_INDEX_ROW_ADDED) echo "fixed: INDEX row added for $v" ;;
       FIXED_SESSION_CLOSED) echo "fixed: closed ${v%% *} orphaned session start(s) in ${v#* } as 'closed without teardown'" ;;
       DECISIONS_APPLIED_INVERSE) echo "fixed: decisions.md inverse marker $v" ;;
