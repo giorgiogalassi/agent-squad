@@ -525,7 +525,7 @@ What is next across the vault (#814), read-only. Run `bash ${CLAUDE_PLUGIN_ROOT}
 `## Next`, grouped by `NEXT_PROJECT=`, then `NEXT_TOTAL=`. `--human` prints the grouped view; report that to the
 user. It collects and groups only: ranking is a human or session decision. Archived, paused and client projects
 (`clients` in `lore-config.json`) are left out unless `--all`; who counts as the owner is the `owner` key of
-`lore-config.json`. `index.md` carries the same collection as a generated `## Next across the vault` section,
+`lore-config.json`. **`clients`** (list of project names in `lore-config.json`) must name the client projects before the generated section is trusted: an unlisted client project's ACTION text is copied into the git-tracked `index.md`. Without the key, `lore next` prints one stderr notice (the KEY=value stdout is unchanged) and filters nothing. `index.md` carries the same collection as a generated `## Next across the vault` section,
 rebuilt with the index rows and never edited by hand.
 
 ## `lore recover`

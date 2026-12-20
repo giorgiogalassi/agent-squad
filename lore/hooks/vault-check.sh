@@ -421,8 +421,8 @@ check_project() {
       case "$r" in
         healed*) fixed="${fixed}INDEX_ROW_HEALED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"; r="${r#healed}"; r="${r# }" ;;
       esac
-      # The generated "Next across the vault" section follows the rows (#814).
-      [ -n "$(index_set_next "$idx" "$(dirname "$idx")")" ] && { fixed="${fixed}FIXED_INDEX_NEXT=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}"; }
+      # The generated "Next across the vault" section is rebuilt once per run, after every project (#814).
+      VC_NEXT_IDX="$idx"; VC_NEXT_AFTER="$name"
       case "$r" in
         date) fixed="${fixed}FIXED_INDEX_ROW_DATE=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
         added) fixed="${fixed}FIXED_INDEX_ROW_ADDED=$name${NL}"; FIXED_FILES="${FIXED_FILES}$SQUAD_VAULT_LEVEL$TAB${idx##*/}${NL}" ;;
@@ -823,6 +823,7 @@ FIXED_FILES=""  # lines "<scope><TAB><vault-relative path>"; scope = project nam
 VC_REPO=""
 VC_DESC=0
 VC_LINKS=0
+VC_NEXT_IDX=""; VC_NEXT_AFTER=""  # set by check_project --fix; index_set_next runs once in main
 main() {
   local cmd="${1:-}"; shift || true
   case "$cmd" in
@@ -884,6 +885,13 @@ main() {
       [ "$VC_LINKS" = 1 ] && bl="$(check_broken_links "$vault")"
       [ -n "$nd$bl" ] && { emit VAULT_SCOPE vault; [ -z "$nd" ] || printf '%s\n' "$nd"; [ -z "$bl" ] || printf '%s\n' "$bl"; }
     fi
+  fi
+  # One rebuild of the generated Next section per --fix run, not one per project: it re-reads
+  # every project's status.md, so a per-project call is quadratic in the project count.
+  if [ "$fix" = 1 ] && [ -n "$VC_NEXT_IDX" ] && [ -n "$(index_set_next "$VC_NEXT_IDX" "$(dirname "$VC_NEXT_IDX")")" ]; then
+    emit FIXED_INDEX_NEXT "$VC_NEXT_AFTER"
+    # Prepended, so the vault-level INDEX commit still comes before the project commits (as when it ran per project).
+    FIXED_FILES="$SQUAD_VAULT_LEVEL$TAB${VC_NEXT_IDX##*/}${NL}$FIXED_FILES"
   fi
   # Commit only the files --fix wrote, one `lore commit` per scope (#806): the INDEX
   # goes to the vault-level scope, a project's files to that project's own scope, so

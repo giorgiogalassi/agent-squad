@@ -61,6 +61,13 @@ has "human: owner mark and date" "  [owner] 2026-12-01 Ada ships" "$hu"
 has "human: agent mark" "  [agent] Refactor" "$hu"
 has "human: result mark" "  [result] 2026-12-02 parser refactor green" "$hu"
 
+# Without a `clients` key one stderr notice, stdout unchanged.
+printf '{"owner":"Ada"}\n' > "$V/lore-config.json.n"; mv "$V/lore-config.json" "$V/lore-config.json.keep"; mv "$V/lore-config.json.n" "$V/lore-config.json"
+err="$(bash "$LORE" next --vault "$V" 2>&1 >/dev/null)"
+has "no clients key: stderr notice" "no \`clients\` key" "$err"
+mv "$V/lore-config.json.keep" "$V/lore-config.json"
+check "clients set: no notice" "" "$(bash "$LORE" next --vault "$V" 2>&1 >/dev/null)"
+
 # Owner is config, not Giorgio: no owner key falls back to the generic "Owner" prefix.
 printf '{"clients":["acme"]}\n' > "$V/lore-config.json.n"; mv "$V/lore-config.json" "$V/lore-config.json.keep"; mv "$V/lore-config.json.n" "$V/lore-config.json"
 d="$(bash "$LORE" next --vault "$V")"
