@@ -48,6 +48,22 @@ for t in /etc/hosts ../../../outside.md ../../../../etc/hosts /missing.md /../ou
   [ "$rc" -eq 1 ] && [ -z "$out" ] && ok "resolve: rejects $t" || bad "resolve: $t rc=$rc out=$out"
 done
 
+# --- batching (#841): no single exec gets the whole note list ---
+BV="$TMPROOT/bvault"; mkdir -p "$BV/n"
+for i in 1 2 3 4 5; do printf '```\n[x](skip.md)\n```\n[a](/n/t.md) [[w%s]]\n' "$i" > "$BV/n/f$i.md"; done
+echo t > "$BV/n/t.md"; (cd "$BV" && ls n/f*.md) > "$TMPROOT/blist"
+full="$(lore_link_table "$BV" "$TMPROOT/blist")"
+split="$(LORE_LINK_BATCH=2 lore_link_table "$BV" "$TMPROOT/blist")"
+check "table: 5 rows, fences reset per file" "5" "$(printf '%s\n' "$full" | wc -l | tr -d ' ')"
+check "table: identical when batched in 2s" "$full" "$split"
+check "scan: identical when batched" "$(lore_link_scan "$BV"/n/f*.md)" "$(LORE_LINK_BATCH=1 lore_link_scan "$BV"/n/f*.md)"
+# Real ARG_MAX: more path bytes than one exec accepts.
+LD="$TMPROOT/big/$(printf 'd%.0s' $(seq 1 120))"; mkdir -p "$LD"
+am="$(getconf ARG_MAX)"; cnt=$(( am / 100 + 200 )); [ "$cnt" -gt 12000 ] && cnt=12000
+i=0; : > "$TMPROOT/biglist"
+while [ "$i" -lt "$cnt" ]; do echo "[a](/n.md)" > "$LD/f$i.md"; echo "${LD#$TMPROOT/big/}/f$i.md" >> "$TMPROOT/biglist"; i=$((i+1)); done
+check "table: complete past ARG_MAX" "$cnt" "$(lore_link_table "$TMPROOT/big" "$TMPROOT/biglist" | wc -l | tr -d ' ')"
+
 # --- orient Context refs ---
 mkdir -p "$TMPROOT/hooks" "$TMPROOT/lore/hooks" "$TMPROOT/core/hooks"
 cp "$REPO_ROOT"/lore/hooks/* "$TMPROOT/lore/hooks/"; rm -f "$TMPROOT/lore/hooks/vault-check.sh"

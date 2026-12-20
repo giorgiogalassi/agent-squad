@@ -96,11 +96,20 @@ _LORE_AWK_PROSE='
       gsub(/`[^`]*`/, "", line)
     }'
 
+# _lore_awk_files <program> <file>...: runs awk over the files through xargs -0, so a vault of
+# thousands of notes never reaches ARG_MAX in one exec (#841). Batches of LORE_LINK_BATCH files
+# (default 200); xargs also splits by size. Every file is a fresh awk input, so FNR and the
+# fence reset in _LORE_AWK_PROSE hold per file whatever the batching.
+_lore_awk_files() {
+  local prog="$1"; shift
+  printf '%s\0' "$@" | xargs -0 -n "${LORE_LINK_BATCH:-200}" awk "$prog"
+}
+
 lore_link_scan() {
   local f fl=()
   for f in "$@"; do [ -f "$f" ] && fl[${#fl[@]}]="$f"; done
   [ "${#fl[@]}" -gt 0 ] || return 0
-  awk "$_LORE_AWK_PROSE"'
+  _lore_awk_files "$_LORE_AWK_PROSE"'
     {
       while (match(line, /\[\[[^]]+\]\]/)) {
         printf "%s\t%d\t%s\n", FILENAME, FNR, substr(line, RSTART, RLENGTH)
@@ -118,7 +127,7 @@ lore_link_extract() {
   local f fl=()
   for f in "$@"; do [ -f "$f" ] && fl[${#fl[@]}]="$f"; done
   [ "${#fl[@]}" -gt 0 ] || return 0
-  awk "$_LORE_AWK_PROSE"'
+  _lore_awk_files "$_LORE_AWK_PROSE"'
     {
       while (match(line, /\[[^]]*\]\((<[^>]*>|[^) \t]*)[^)]*\)/)) {
         m = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
