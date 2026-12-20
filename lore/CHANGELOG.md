@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.4.0 — 2026-12-20
+
+### Added
+
+- [#817] Lore: /lore break, save everything and leave a resume point (#830; closes #817)
+
 ## 1.3.0 — 2026-12-20
 
 ### Added
