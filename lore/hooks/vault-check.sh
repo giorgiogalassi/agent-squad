@@ -378,6 +378,33 @@ vc_vault_file() {
   if [ "$rel" = index.md ]; then lore_index_path "$v" | tr -d '\n'; else printf '%s' "$v/$rel"; fi
 }
 
+# fm_dedupe_generated <file>: drop every `generated` entry but the last from the leading
+# frontmatter block (#824). Succeeds only when it rewrote the file.
+fm_dedupe_generated() {
+  local f="$1" t cl rc
+  cl="$(lore_fm_close "$f")"
+  [ "$cl" != none ] && [ "$cl" != bad ] || return 1
+  [ "$(awk -v n="$cl" 'NR>1 && NR<n && /^generated[[:space:]]*:/ { c++ } END { print c+0 }' "$f")" -gt 1 ] || return 1
+  t="$(mktemp "${TMPDIR:-/tmp}/lore-dedupe.XXXXXX")" || return 1
+  # The last `generated` entry survives: its key line plus the continuation lines after it.
+  awk -v n="$cl" '
+    { lines[NR] = $0 }
+    END {
+      for (i = 2; i < n; i++) if (lines[i] ~ /^generated[[:space:]]*:/) last = i
+      skip = 0
+      for (i = 1; i <= NR; i++) {
+        if (i > 1 && i < n) {
+          if (lines[i] ~ /^[A-Za-z0-9_.-]+[[:space:]]*:/) skip = (lines[i] ~ /^generated[[:space:]]*:/ && i != last)
+          if (skip) continue
+        }
+        print lines[i]
+      }
+    }' "$f" > "$t" && cat "$t" > "$f"
+  rc=$?
+  rm -f "$t"
+  return $rc
+}
+
 # check_project <vault> <name> <context> <fix:0|1>
 check_project() {
   local vault="$1" name="$2" ctx="$3" fix="$4"
@@ -431,6 +458,14 @@ check_project() {
         FIXED_FILES="${FIXED_FILES}$name${TAB}projects/$name/$STATE_NAME/session.log${NL}"
       fi
     fi
+    # A repeated `generated` key makes the frontmatter invalid YAML (#824): keep the last one.
+    local gf
+    for gf in decisions status golden; do
+      if [ -f "$proj/$gf.md" ] && fm_dedupe_generated "$proj/$gf.md"; then
+        fixed="${fixed}FIXED_FRONTMATTER_GENERATED=$name $gf.md${NL}"
+        FIXED_FILES="${FIXED_FILES}$name${TAB}projects/$name/$gf.md${NL}"
+      fi
+    done
     if [ -s "$proj/decisions.md" ]; then
       local dsum; dsum="$(cksum < "$proj/decisions.md")"
       r="$(bash "$HERE/decisions-lint.sh" fix "$proj/decisions.md" 2>/dev/null | grep '^DECISIONS_APPLIED_INVERSE=')"
@@ -791,6 +826,7 @@ render() {
       WIKILINK_LEFTOVER) echo "$v: wikilink outside code; use a CommonMark link" ;;
       FRONTMATTER_INVALID)
         case "$v" in
+          *" duplicate-key generated"*) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* }); run lore check --fix: it keeps the latest generated" ;;
           *" duplicate-key "*) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* }); lore check --fix does not repair it: delete the earlier line of the key by hand, keeping the latest value" ;;
           *) echo "${v%% *}: frontmatter is not a YAML mapping (${v#* })" ;;
         esac ;;
@@ -806,9 +842,10 @@ render() {
       FIXED_INDEX_ROW_ADDED) echo "fixed: INDEX row added for $v" ;;
       FIXED_SESSION_CLOSED) echo "fixed: closed ${v%% *} orphaned session start(s) in ${v#* } as 'closed without teardown'" ;;
       DECISIONS_APPLIED_INVERSE) echo "fixed: decisions.md inverse marker $v" ;;
+      FIXED_FRONTMATTER_GENERATED) echo "fixed: duplicated generated key in ${v#* } of ${v%% *}, kept the latest" ;;
     esac
   done
-  [ "$any" = 1 ] && echo "Fix: lore decide --supersedes ..., or run lore check --fix for the mechanical ones (INDEX rows, orphaned session starts, decisions inverse markers; not frontmatter)."
+  [ "$any" = 1 ] && echo "Fix: lore decide --supersedes ..., or run lore check --fix for the mechanical ones (INDEX rows, orphaned session starts, decisions inverse markers, a duplicated generated key)."
   return 0
 }
 
