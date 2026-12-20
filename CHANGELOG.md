@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.49.0 — 2026-12-20
+
+### Added
+
+- [#820] lore decide prints its target and refuses an unknown project (#838; closes #820)
+
 ## 1.48.1 — 2026-12-11
 
 ### Fixed
