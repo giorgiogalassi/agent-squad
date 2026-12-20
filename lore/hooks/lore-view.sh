@@ -123,16 +123,26 @@ build_index() {
   rm -rf "$t"
 }
 
-# ensure_index: sets IDX to a fresh index file.
+# vault_signature: one line that changes when a note is added, removed, renamed or edited. It is
+# the cksum of the sorted "cksum size path" lines, so a same-second edit or a same-count
+# replacement is seen, which a mtime or count comparison misses.
+vault_signature() {
+  local list="$1"
+  while IFS= read -r rel; do printf '%s\0' "$VAULT/$rel"; done < "$list" \
+    | xargs -0 cksum 2>/dev/null | LC_ALL=C sort | cksum
+}
+
+# ensure_index: sets IDX to a fresh index file; rebuilt only when the signature differs.
 ensure_index() {
-  local d count newer force="${1:-}"
+  local d force="${1:-}" t sig
   d="$(view_dir)"; IDX="$d/graph.tsv"
-  if [ "$force" != force ] && [ -f "$IDX" ]; then
-    newer="$(cd "$VAULT" && find . -mindepth 1 \( -name '.*' ! -name .squad \) -prune -o -type f -name '*.md' -newer "$IDX" -print -quit 2>/dev/null)"
-    count="$(lore_note_files "$VAULT" "" --all | wc -l | tr -d ' ')"
-    [ -z "$newer" ] && [ "$count" = "$(awk -F'\t' '$1 == "N" { n++ } END { print n + 0 }' "$IDX")" ] && return 0
+  t="$(mktemp "${TMPDIR:-/tmp}/lore-view-list.XXXXXX")" || lore_fail 20 "cannot create a temp file"
+  lore_note_files "$VAULT" "" --all > "$t"
+  sig="$(vault_signature "$t")"; rm -f "$t"
+  if [ "$force" != force ] && [ -f "$IDX" ] && [ -f "$d/graph.sig" ] && [ "$(cat "$d/graph.sig")" = "$sig" ]; then
+    return 0
   fi
-  build_index "$VAULT" "$IDX"
+  build_index "$VAULT" "$IDX" && printf '%s\n' "$sig" > "$d/graph.sig"
 }
 
 # note_arg <file>: sets NOTE to the vault-relative path of an indexed note, or exits 10.
