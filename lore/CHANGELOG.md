@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.5.0 — 2026-12-20
+
+### Added
+
+- [#822] lore notes and lore read: read the vault in layers (#837; closes #822)
+
 ## 1.4.0 — 2026-12-20
 
 ### Added
