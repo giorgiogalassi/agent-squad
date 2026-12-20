@@ -427,11 +427,21 @@ list: re-run `list`), report it; 2/20 report and stop.
 carries it to `status.md` Next, `obsolete` strikes it. Pass `<line>` and `<hash>` from the item's own AUDIT_ITEM line as is; the `<text>` is escaped for display, so never recompute the hash from it.
 An item can be listed while its PR is still open (`resolved` is not `merged`); "still open" is the right answer then.
 
-## `lore check [--fix] [--all]`
+## `lore check [--fix] [--all] [--project <name>]`
 
 ```bash
-bash ${CLAUDE_PLUGIN_ROOT}/hooks/vault-check.sh check [--fix] [--all]
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/vault-check.sh check [--fix] [--all] [--project <name>]
 ```
+
+Scope (#825): run from the vault root with no `--project`, check is vault-wide (every project plus
+the vault pass, as `--all` without the description and link scans). Inside a project, or with
+`--project <name>`, it checks that project only. The OKF rules (`OKF_TYPE_MISSING`,
+`OKF_KEY_UNPREFIXED`, `OKF_FRONTMATTER_MISSING`) apply to every Markdown note, not only Lore-owned
+ones. Exempt: `CLAUDE.md`, `AGENTS.md`, `*.slidev.md`, `digests/` (for a missing frontmatter) and the
+globs of an `okf_ignore` array in `lore-config.json` / `lore-config.local.json`. `--fix` renames a
+non-OKF key to `x-<key>` and adds `title` from the first H1 to a note with no frontmatter
+(`FIXED_OKF_KEY`, `FIXED_OKF_FRONTMATTER`); a missing `type` is never guessed, and a note git ignores
+(client notes) is reported, never rewritten.
 
 Read the finding lines (`VAULT_SCOPE`, `DECISIONS_*`, `STATUS_*`, `INDEX_*`,
 `SESSION_UNCLOSED`, `JOURNAL_POINTER_MISSING`, `VAULT_*` (including

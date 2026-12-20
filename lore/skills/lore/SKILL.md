@@ -23,7 +23,7 @@ arguments exactly as received:
 - `/lore decide "<title>: <body>" [--supersedes "<date> <title>[ (<scope>)]"]... [--in-part [--restates]] [--rule]`  → lore decide with the same arguments
 - `/lore supersede "<title>"... [--by "<title>"|--by-new "<title>: <body>"]`  → lore supersede with the same arguments
 - `/lore audit [project]`  → lore audit [project]
-- `/lore check [--fix] [--all]`  → lore check with the same arguments
+- `/lore check [--fix] [--all] [--project <name>]`  → lore check with the same arguments (from the vault root it is vault-wide by default; `--project` scopes it)
 - `/lore recover`          → lore recover
 - `/lore tidy [--merge [<repo>#]<n>]...`  → lore tidy with the same arguments (cleanup, no checkpoint)
 - `/lore break [--close] [--resume <project>=<text>]...`  → lore break; pass the user's own words verbatim with it, the agent reads them for short break vs end of day
