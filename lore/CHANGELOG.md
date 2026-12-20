@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.7.0 — 2026-12-20
+
+### Added
+
+- [#821] lore view: link graph page, links/near/find, lore check --links (#840; closes #821)
+
 ## 1.6.0 — 2026-12-20
 
 ### Added
