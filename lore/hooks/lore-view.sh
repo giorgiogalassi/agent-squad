@@ -136,9 +136,10 @@ ensure_index() {
   local d force="${1:-}" t sig
   d="$(view_dir)"; IDX="$d/graph.tsv"
   t="$(mktemp "${TMPDIR:-/tmp}/lore-view-list.XXXXXX")" || lore_fail 20 "cannot create a temp file"
-  trap 'rm -f "$t"' RETURN
-  lore_note_files "$VAULT" "" --all > "$t"
-  sig="$(vault_signature "$t")"
+  # The temp file is removed explicitly below (and on each failure path); no trap stays registered.
+  lore_note_files "$VAULT" "" --all > "$t" || { rm -f "$t"; lore_fail 20 "cannot list the vault notes"; }
+  sig="$(vault_signature "$t")" || { rm -f "$t"; lore_fail 20 "cannot compute the vault signature"; }
+  rm -f "$t"
   if [ "$force" != force ] && [ -f "$IDX" ] && [ -f "$d/graph.sig" ] && [ "$(cat "$d/graph.sig")" = "$sig" ]; then
     return 0
   fi
