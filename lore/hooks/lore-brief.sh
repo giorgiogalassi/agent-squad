@@ -16,7 +16,7 @@
 #   BRIEF_CP_ITEM=<text>                   the ACTION lines, else the list items, of that note (at most 12)
 #   BRIEF_CP_OWNER=<project>|<date>|<text> owner ACTIONs of the projects the note links (projects/<name>/)
 #   BRIEF_DUE=<project>|<ACTION|RESULT>|<owner|agent|->|<date>|<text>   dated, date <= today + window (overdue included)
-#   BRIEF_OVER_BUDGET=<project>|<words>    status.md over 300 words
+#   BRIEF_OVER_BUDGET=<project>|<words>    status.md over status.max_words (default 300)
 #   BRIEF_WORKTREE=<repo>|<branch>|<MERGED|CLOSED>   worktree whose PR is settled (lore_pr_state, as `lore tidy`); never removed here
 #   BRIEF_TOTAL=<critical-path owner actions>|<due>|<housekeeping>
 # --check <file>: exit 0 when the file has at most max_lines non-blank lines, 10 when it has more
@@ -122,8 +122,7 @@ for d in "$VAULT"/projects/*/; do
   tags="$(awk 'NR == 1 && !/^---/ { exit } /^tags:/ { print; exit }' "$st")"
   case "$tags" in *archived*|*paused*) continue ;; esac
   w="$(wc -w < "$st" | tr -d ' ')"
-  # TODO(#849, PR #855): use lore_status_words_max instead of this hard-coded budget once it merges.
-  [ "$w" -gt 300 ] && { lore_emit BRIEF_OVER_BUDGET "$name|$w"; HK=$((HK + 1)); }
+  [ "$w" -gt "$(lore_status_words_max "$VAULT" "$name")" ] && { lore_emit BRIEF_OVER_BUDGET "$name|$w"; HK=$((HK + 1)); }
 done
 
 if [ "$GH" = 1 ] && command -v gh >/dev/null 2>&1; then

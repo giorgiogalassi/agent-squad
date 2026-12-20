@@ -65,6 +65,20 @@ rm "$V/lore-config.local.json"
 awk 'BEGIN { for (i = 0; i < 320; i++) printf "word " ; print "" }' >> "$V/projects/beta/status.md"
 has "over-budget status" "BRIEF_OVER_BUDGET=beta|" "$(bash "$LORE" brief --vault "$V" $T)"
 
+# status.max_words in lore-config.json is the budget (the one `lore check` uses): 632 words pass 700, 800 do not.
+pad_words() { # <file> <target words>
+  local have; have="$(wc -w < "$1" | tr -d ' ')"
+  awk -v n="$(($2 - have))" 'BEGIN { for (i = 0; i < n; i++) printf "w "; print "" }' >> "$1"
+}
+cfg_save="$(cat "$V/lore-config.json")"
+printf '{"owner":"Ada","clients":["acme"],"status":{"max_words":700},"brief":{"critical_path":"knowledge/map.md","exclude":["secret"],"window_days":3,"max_lines":5}}\n' > "$V/lore-config.json"
+pad_words "$V/projects/beta/status.md" 632
+out="$(bash "$LORE" brief --vault "$V" $T)"
+hasnt "632 words under status.max_words 700" "BRIEF_OVER_BUDGET=beta|" "$out"
+pad_words "$V/projects/beta/status.md" 800
+has "800 words over status.max_words 700" "BRIEF_OVER_BUDGET=beta|800" "$(bash "$LORE" brief --vault "$V" $T)"
+printf '%s\n' "$cfg_save" > "$V/lore-config.json"
+
 # Excluded project: its over-budget row and its critical-path owner row are dropped too.
 mkpj api active
 printf -- '- Ship the [secret plan](/projects/secret/status.md); the api and web work waits\n' >> "$V/knowledge/map.md"
