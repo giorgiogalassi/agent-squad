@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.3.0 — 2026-12-20
+
+### Added
+
+- [#816] Lore: /lore tidy, cleanup without a checkpoint (#823; closes #816)
+
 ## 1.2.3 — 2026-12-11
 
 ### Fixed
