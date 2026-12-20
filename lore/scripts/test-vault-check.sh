@@ -181,6 +181,19 @@ lacks "--all ignores CLAUDE.md" "VAULT_STRAY_ROOT=CLAUDE.md" "$out"
 out1="$(bash "$VC" check --vault "$V4" --project clean)"
 lacks "no --all: no vault-wide pass" "VAULT_STRAY_ROOT" "$out1"
 
+# ---- --fix --all rebuilds the generated Next section once, not once per project (#814)
+V9="$TMPROOT/v9"; mkvault "$V9"
+for n in two three; do
+  mkdir -p "$V9/projects/$n/.squad"; cp "$V9/projects/clean/status.md" "$V9/projects/$n/status.md"
+  printf '\n## Next\nACTION: Do the %s thing\n' "$n" >> "$V9/projects/$n/status.md"
+done
+out="$(bash "$VC" check --fix --all --vault "$V9")"
+check "fix --all: Next section reported once" 1 "$(printf '%s\n' "$out" | grep -c '^FIXED_INDEX_NEXT=')"
+idx9="$(cat "$V9/INDEX.md")"
+has "fix --all: section lists two" "Do the two thing" "$idx9"
+has "fix --all: section lists three" "Do the three thing" "$idx9"
+check "fix --all: heading once" 1 "$(printf '%s\n' "$idx9" | grep -c '^## Next across the vault')"
+
 # ---- --fix: mechanical repairs, decision text byte-identical
 cp "$P/decisions.md" "$TMPROOT/dec.before"
 before_log="$(cat "$P/.squad/session.log")"

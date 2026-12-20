@@ -317,7 +317,7 @@ TMPC="$(mktemp)"; TMPB="$(mktemp)"
 # (vault-check.sh, sourced in a subshell: it sets -u). Only index.md is
 # committed, by pathspec, so unrelated vault changes are never swept in.
 sync_index() {
-  local idx upd st r1 r2 probe wr widx
+  local idx upd st r1 r2 r3 probe wr widx
   idx="$(lore_index_path "$(lore_vault_rroot "$VAULT" "$SQUAD_VAULT_LEVEL")")"
   [ -f "$idx" ] && [ -f "$STATUS" ] && [ -f "$HOOK_DIR/vault-check.sh" ] || return 0
   upd="$(lore_generated_local "$STATUS")"; upd="${upd%% *}"
@@ -341,12 +341,14 @@ sync_index() {
   probe="$(mktemp)"; cp "$idx" "$probe"
   r1="$( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_row "$probe" "$DISPLAY" "$st" "$upd" 1 2>/dev/null )"
   r2="$( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_active "$probe" "$DISPLAY" "$upd" 2>/dev/null )"
+  # The generated "Next across the vault" section (#814), read from the project's read root.
+  r3="$( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_next "$probe" "$RROOT" 2>/dev/null )"
   rm -f "$probe"
-  [ -n "$r1$r2" ] || return 0
+  [ -n "$r1$r2$r3" ] || return 0
   # index.md belongs to no project: its write root is the vault-level one (lore root --vault-level).
   wr="$(lore_vault_wroot "$VAULT" "$SQUAD_VAULT_LEVEL" 2>/dev/null)" && [ -n "$wr" ] || return 0
   idx="$(lore_index_path "$wr")"; [ -f "$idx" ] || return 0
-  ( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_row "$idx" "$DISPLAY" "$st" "$upd" 1 >/dev/null 2>&1; index_set_active "$idx" "$DISPLAY" "$upd" >/dev/null 2>&1 )
+  ( . "$HOOK_DIR/vault-check.sh" >/dev/null 2>&1; index_set_row "$idx" "$DISPLAY" "$st" "$upd" 1 >/dev/null 2>&1; index_set_active "$idx" "$DISPLAY" "$upd" >/dev/null 2>&1; index_set_next "$idx" "$RROOT" >/dev/null 2>&1 )
   git -C "$VAULT" rev-parse --git-dir >/dev/null 2>&1 || return 0
   SECOND_BRAIN_PATH="$VAULT" LORE_LOCK_WAIT=5 bash "$HOOK_DIR/lore" commit --vault "$VAULT" --vault-level --message "lore: index $DISPLAY" --paths "${idx##*/}" >/dev/null 2>&1
 }

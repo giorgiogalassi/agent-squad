@@ -256,6 +256,18 @@ verbs (`summary`, `resolve`) follow the contract above.
   10 not a note of the vault, 20 vault or python3 failed. `vault-check.sh check` adds the warning
   `BROKEN_LINK=<file>:<line> <target>` with `--all` or `--links` (a CommonMark link to a `.md` note that does not
   resolve, outside code); it never changes the exit code.
+- `next [--all] [--human] [--vault <dir>]` (#814) runs `lore-next.sh`: the open ACTION and RESULT lines of the
+  `## Next` section of every active project's `status.md`, read-only. Prints `NEXT_PROJECT=<project>|<lines>`
+  per project, `NEXT=<project>|<ACTION|RESULT>|<owner|agent|->|<date>|<text>` per line (text last, may hold `|`;
+  date is the leading `[YYYY-MM-DD]` or empty; `owner` = an ACTION starting with a name from the `owner` key of
+  `lore-config.json`, a string or a list, default `Owner`; `agent` = any other ACTION; `-` for a RESULT) and
+  `NEXT_TOTAL=<projects>|<lines>`; no `OUTCOME` or `CHANGED`. Skips projects tagged archived or paused, projects
+  named in the `clients` list of `lore-config.json`, local-only projects, and `ACTION: None...` lines, unless
+  `--all`. `--human` prints the grouped view instead (text, not under this contract). Exit 0, 2 usage, 20 vault
+  resolution failed. The generated `## Next across the vault` section of `index.md` is the same collection in
+  plain text (`index_set_next`, sourced by `vault-check.sh` and `lore-checkpoint.sh`), written wherever the index
+  rows are, byte-identical when nothing changed. The SessionStart orientation adds one `Vault focus` line when
+  `brief.critical_path` of `lore-config.json` names a vault note.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed

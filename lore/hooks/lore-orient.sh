@@ -586,6 +586,11 @@ fi
 [ -n "$HEALTH" ] && OUTPUT="${OUTPUT}${NL}${HEALTH}${NL}"
 
 OUTPUT="${OUTPUT}${NL}When this session runs a check whose result decides a Next item (a dry run, a test, a verification), record it before ending: lore checkpoint --result \"<words from the ACTION line>\" \"<result>\".${NL}"
+# The vault's current focus (#814): one line, only when brief.critical_path names a note.
+if [ -n "${SQUAD_COMMON_OK:-}" ] && [ -f "$HOOK_DIR/lore-next.sh" ]; then
+  _focus="$( . "$HOOK_DIR/lore-next.sh" >/dev/null 2>&1; lore_next_focus "$VAULT" "$DISPLAY" 2>/dev/null )"
+  [ -n "$_focus" ] && OUTPUT="${OUTPUT}${NL}${_focus}${NL}"
+fi
 OUTPUT="${OUTPUT}${NL}If the status looks stale next to the evidence, run /lore recover to rebuild it.${NL}"
 OUTPUT="${OUTPUT}${NL}Reading the vault: go from the least text to the most. 1. lore notes [<project>] (one line per note, no text). 2. lore links <file> / lore near <file> / lore find <text> (one line per result, no grep over the vault). 3. lore read <file>#<section> (one section; --rules for the active decision rules). 4. A whole file, last.${NL}"
 

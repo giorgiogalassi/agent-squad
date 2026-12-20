@@ -11,6 +11,7 @@
 1 lore/scripts/test-lore-tidy.sh
 1 lore/scripts/test-lore-break.sh
 1 lore/scripts/test-lore-notes.sh
+1 lore/scripts/test-lore-next.sh
 1 lore/scripts/test-lore-view.sh
 1 lore/scripts/test-lore-mapverb.sh
 1 lore/scripts/test-public-name.sh
