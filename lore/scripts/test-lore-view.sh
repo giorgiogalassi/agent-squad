@@ -126,8 +126,8 @@ has "touched note rebuilds" "LINK_IN=projects/q/zlink.md" "$(vw links knowledge/
 # 5b. freshness: same-second edit, same-count replacement, and no rebuild when nothing changed
 G="$(ls -d "$LORE_VIEW_DIR"/*/ | head -1)graph.tsv"
 vw links knowledge/z.md >/dev/null
-m1="$(cksum < "$G")"; sleep 1; vw links knowledge/z.md >/dev/null
-check "no change: index not rebuilt" "$m1" "$(cksum < "$G")"
+printf 'X\tsentinel\n' >> "$G"; vw links knowledge/z.md >/dev/null
+has "no change: index not rebuilt (sentinel survives)" "X	sentinel" "$(cat "$G")"
 printf '# Same\n' > "$V/projects/q/same.md"; vw links knowledge/z.md >/dev/null
 printf '# Same\n[x](/knowledge/z.md)\n' > "$V/projects/q/same.md"
 touch -r "$G" "$V/projects/q/same.md"
