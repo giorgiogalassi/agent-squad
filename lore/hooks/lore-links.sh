@@ -102,7 +102,9 @@ _LORE_AWK_PROSE='
 # fence reset in _LORE_AWK_PROSE hold per file whatever the batching.
 _lore_awk_files() {
   local prog="$1"; shift
-  printf '%s\0' "$@" | xargs -0 -n "${LORE_LINK_BATCH:-200}" awk "$prog"
+  local batch="${LORE_LINK_BATCH:-200}"
+  case "$batch" in ''|*[!0-9]*|0*) batch=200 ;; esac   # anything but a positive integer: default
+  printf '%s\0' "$@" | xargs -0 -n "$batch" awk "$prog"
 }
 
 lore_link_scan() {

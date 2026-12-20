@@ -57,9 +57,16 @@ split="$(LORE_LINK_BATCH=2 lore_link_table "$BV" "$TMPROOT/blist")"
 check "table: 5 rows, fences reset per file" "5" "$(printf '%s\n' "$full" | wc -l | tr -d ' ')"
 check "table: identical when batched in 2s" "$full" "$split"
 check "scan: identical when batched" "$(lore_link_scan "$BV"/n/f*.md)" "$(LORE_LINK_BATCH=1 lore_link_scan "$BV"/n/f*.md)"
-# Real ARG_MAX: more path bytes than one exec accepts.
-LD="$TMPROOT/big/$(printf 'd%.0s' $(seq 1 120))"; mkdir -p "$LD"
-am="$(getconf ARG_MAX)"; cnt=$(( am / 100 + 200 )); [ "$cnt" -gt 12000 ] && cnt=12000
+# An invalid LORE_LINK_BATCH (0, non-numeric, empty) falls back to the default.
+for bad in 0 abc ""; do
+  check "table: LORE_LINK_BATCH='$bad' = default" "$full" "$(LORE_LINK_BATCH="$bad" lore_link_table "$BV" "$TMPROOT/blist")"
+  check "scan: LORE_LINK_BATCH='$bad' = default" "$(lore_link_scan "$BV"/n/f*.md)" "$(LORE_LINK_BATCH="$bad" lore_link_scan "$BV"/n/f*.md)"
+done
+# Real ARG_MAX: total path bytes at least 1.5x what one exec accepts. Long paths (two 200-byte
+# directories, under PATH_MAX) keep the file count, and the runtime, low on macOS and Linux.
+LD="$TMPROOT/big/$(printf 'd%.0s' $(seq 1 200))/$(printf 'e%.0s' $(seq 1 200))"; mkdir -p "$LD"
+am="$(getconf ARG_MAX)"; plen=$(( ${#LD} + 12 ))
+cnt=$(( am * 3 / 2 / plen + 1 ))
 i=0; : > "$TMPROOT/biglist"
 while [ "$i" -lt "$cnt" ]; do echo "[a](/n.md)" > "$LD/f$i.md"; echo "${LD#$TMPROOT/big/}/f$i.md" >> "$TMPROOT/biglist"; i=$((i+1)); done
 check "table: complete past ARG_MAX" "$cnt" "$(lore_link_table "$TMPROOT/big" "$TMPROOT/biglist" | wc -l | tr -d ' ')"
