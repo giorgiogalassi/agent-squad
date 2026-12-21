@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.0 — 2026-12-21
+
+### Added
+
+- [#826] lore brief: ranked start-of-session brief (#854; closes #826)
+
 ## 1.10.0 — 2026-12-20
 
 ### Added
