@@ -121,7 +121,7 @@ index_set_next() {
 # `brief.critical_path` key of lore-config.json (the same key `lore brief` reads, #826) names a
 # note, a vault-relative path. The focus is the first ACTION line of that note, else its first list
 # item, as plain text of at most 25 words; the project is on the critical path when the note links
-# to /projects/<project>/ or names it.
+# to /projects/<project>/.
 lore_next_focus() {
   local v="$1" proj="$2" rel f line on=no
   command -v jq >/dev/null 2>&1 || return 0
@@ -143,7 +143,8 @@ lore_next_focus() {
         for (i = 1; i <= n && i <= 25; i++) o = o (i > 1 ? " " : "") w[i]
         print o (n > 25 ? " ..." : "") }')"
   [ -n "$line" ] || return 0
-  { grep -qF -- "projects/$proj/" "$f" || grep -qiwF -- "$proj" "$f"; } && on=yes
+  # only a link counts: a bare-word match misfires on short project names ("api", "web")
+  grep -qF -- "projects/$proj/" "$f" && on=yes
   printf 'Vault focus (%s): %s This project is %s the critical path.\n' "$rel" "$line" "$([ "$on" = yes ] && echo on || echo not on)"
 }
 

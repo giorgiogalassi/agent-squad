@@ -23,6 +23,7 @@
 #   lore notes [<project>] [--all] [--propose] [--vault <dir>]   lore-notes.sh notes (#822)
 #   lore read <file>[#<anchor>] [--rules] [--vault <dir>]   lore-notes.sh read (#822)
 #   lore next [--all] [--human] [--vault <dir>]  open ACTION/RESULT lines of active projects (#814)
+#   lore brief [--vault <dir>] [--today <date>] [--no-gh] | --check <file>   start-of-session brief inputs (#826)
 #   lore view [--cold] [--no-open] [--out <file>]   lore-view.sh view (#821): index + offline page
 #   lore links <file> | near <file> [--depth <n>] | find <text>   [--cold] [--all]   lore-view.sh (#821)
 #   lore break [--vault <dir>] [--timeout <s>] [--close] [--resume <project>=<text>]...   lore-break.sh (#817)
@@ -1098,7 +1099,7 @@ cmd_index_path() {
   lore_emit INDEX_PATH "$(lore_index_path "$vault")"
 }
 
-LORE_USAGE="usage: lore <commit|root|carry|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|index-path|pr|tidy|break|notes|read|view|links|near|find|next> ..."
+LORE_USAGE="usage: lore <commit|root|carry|event|fold|push|map|project|version|resolve|stamp|migrate|progress|checkpoint|decide|check|status-seed|journal-pointer|index-path|pr|tidy|break|notes|read|view|links|near|find|next|brief> ..."
 VERB="${1:-}"; [ $# -gt 0 ] && shift
 case "$VERB" in
   commit|root|carry) exec bash "$CORE_HOOKS/lore-core" "$VERB" "$@" ;;
@@ -1128,6 +1129,7 @@ case "$VERB" in
   break)   exec bash "$HOOK_DIR/lore-break.sh" "$@" ;;
   notes|read) exec bash "$HOOK_DIR/lore-notes.sh" "$VERB" "$@" ;;
   next)    exec bash "$HOOK_DIR/lore-next.sh" "$@" ;;
+  brief)   exec bash "$HOOK_DIR/lore-brief.sh" "$@" ;;
   view|links|near|find) exec bash "$HOOK_DIR/lore-view.sh" "$VERB" "$@" ;;
   --help|-h|help) echo "$LORE_USAGE"; exit 0 ;;
   *) lore_fail 2 "$LORE_USAGE" ;;

@@ -2,7 +2,7 @@
 name: lore
 description: >
   Slash-command entrypoint for the Lore second-brain agent. Triggers:
-  /lore start (first contact, migration, re-mapping), /lore prefer "<decision>", /lore decide, /lore supersede, /lore audit, /lore check, /lore recover, /lore tidy, /lore break, /lore notes, /lore read, /lore next, /lore view, /lore links, /lore near, /lore find.
+  /lore start (first contact, migration, re-mapping), /lore prefer "<decision>", /lore decide, /lore supersede, /lore audit, /lore check, /lore recover, /lore tidy, /lore break, /lore notes, /lore read, /lore next, /lore brief, /lore view, /lore links, /lore near, /lore find.
   This skill exists so Lore's subcommands work as slash-commands; it
   delegates immediately to the Lore agent and does no work itself.
   Do NOT use for planning, implementation, architecture, or code review.
@@ -28,6 +28,7 @@ arguments exactly as received:
 - `/lore tidy [--merge [<repo>#]<n>]...`  → lore tidy with the same arguments (cleanup, no checkpoint)
 - `/lore break [--close] [--resume <project>=<text>]...`  → lore break; pass the user's own words verbatim with it, the agent reads them for short break vs end of day
 - `/lore next [--all] [--human]`  → lore next with the same arguments (open ACTION/RESULT lines of active projects, grouped, owner-marked)
+- `/lore brief [--check <file>]`  → lore brief with the same arguments (inputs of the ranked start-of-session brief; the agent writes it within max_lines)
 - `/lore notes [<project>] [--all] [--propose]`  → lore notes with the same arguments (one line per note, no text)
 - `/lore view [--cold] [--no-open]`  → lore view with the same arguments (offline link graph page)
 - `/lore links <file>`, `/lore near <file> [--depth <n>]`, `/lore find <text>`  → the same lore verb with the same arguments (one line per result)
