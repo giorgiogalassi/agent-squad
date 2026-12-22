@@ -43,7 +43,8 @@ the cap of Phase 2e; missing means 2; `0` means the same as `--no-review`). Miss
 **Flags.**
 - `--area <name>`: connected only. The batch is the open issues of one area
   label (Phase 1). `<name>` and `area:<name>` are the same. It cannot be
-  combined with `--parent` or issue IDs: refuse and stop.
+  combined with `--parent` or issue IDs: refuse and stop. In detached mode,
+  refuse with one line and stop.
 - `--no-review`: skip Phase 2e for the whole batch; the batch then runs
   exactly as it did before review existed.
 - `--atlas`: opt-in. After an issue's review ends `APPROVED` (step 3 of
@@ -91,7 +92,7 @@ error and stop:
 
   | Exit | Action |
   |------|--------|
-  | 0 | Print the batch and each non-empty skip list. Then continue with the dependency graph. |
+  | 0 | Print the batch, each non-empty skip list and any stderr warning (200-issue cap). Then continue with the dependency graph. |
   | 2 | Stop and report as a Ralph bug. |
   | 10 | Print `REASON`, the stderr line and each non-empty skip list. Stop. |
   | 20 | Stop and report the stderr reason. |
@@ -190,7 +191,8 @@ On a cycle:
   or in the batch file (detached mode). Stop.
 
 Without `--area`, a blocker outside the current batch (already merged,
-other repo) counts as resolved.
+other repo) counts as resolved. With `--area`, a closed blocker counts as
+resolved (`blockedBy` still returns it).
 
 ## Phase 1b: branch assignment
 
@@ -822,7 +824,8 @@ its last 30 lines into Cody; the file itself is never truncated):
 
 - Never write code; always delegate to Cody.
 - Never skip an issue without logging why; never proceed past a cycle.
-- Without `--area`, blockers outside the batch count as resolved.
+- Without `--area`, blockers outside the batch count as resolved. With it,
+  closed blockers do.
 - Containers are never nodes: never claimed, retried, escalated,
   state-changed, or commented on.
 - Review rounds (Phase 2e) never count against the 3 attempts; a Cody
