@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.50.0 — 2026-12-22
+
+### Added
+
+- [#868] Pass area labels to core create-ticket and ensure (#873; closes #868)
+
 ## 1.49.0 — 2026-12-20
 
 ### Added
