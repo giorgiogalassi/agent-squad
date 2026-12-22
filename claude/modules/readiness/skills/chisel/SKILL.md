@@ -46,7 +46,7 @@ required fields, read it silently and proceed; else run the
 configuration flow first.
 
 **Preflight (connected mode, before the first ticket is created).** Runs once the drafts
-exist (see "Drafts") and the area check ("Area check") exited 0, as the `--preflight` form of the create verb:
+exist (see "Drafts") and, when it applies, the area check ("Area check") exited 0, as the `--preflight` form of the create verb:
 
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --preflight --batch-dir <STATE_DIR>/drafts/<batch-id>
@@ -588,7 +588,9 @@ Apply on (parent included when created; `exists` drafts count as created):
 
 When the area check ran, add `Area: none (<n>): <ids>` before the closing "Review them"
 line, naming the drafts that carry `Area: none` (`DRAFTS_NONE` counts them; omit the line
-when it is 0), so the user can pick an area by hand. When the readiness check was unavailable, add `readiness check unavailable` as a
+when it is 0), so the user can pick an area by hand.
+
+When the readiness check was unavailable, add `readiness check unavailable` as a
 line before the closing "Review them" line. When some issues were marked blocked,
 add `Blocked by readiness (<n> open): <ids>` before it.
 
