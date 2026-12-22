@@ -119,5 +119,11 @@ run "$TMP/nodir" >/dev/null 2>&1; rc=$?
 python3 -I "$CA" check-drafts --config "$TMP/cfg.json" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "missing --batch-dir exits 2" || bad "missing --batch-dir: rc=$rc"
 
+B="$TMP/e2"; mk "$B" 'D1=Kind: fix\nArea: okf'
+printf '{not json' > "$B/D2.json"
+printf '{"batch_id":"c1","created":{"D2":{"key":"#2","url":"u"}}}' > "$B/created.json"
+run "$B" >/dev/null 2>&1; rc=$?
+[ "$rc" = 0 ] && ok "unreadable draft of an already created issue is skipped" || bad "corrupt created draft: rc=$rc"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]

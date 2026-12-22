@@ -97,8 +97,9 @@ def max_per_issue(block):
 def validate_areas(config):
     """-> list of refusal strings (field and value named); empty when valid."""
     block = areas_block(config)
-    if block is None:
-        return []
+    chisel = config.get("chisel") if isinstance(config, dict) else None
+    if block is None and not (isinstance(chisel, dict) and "areas" in chisel):
+        return []  # absent key: the feature is off
     errors = []
     if not isinstance(block, dict):
         return ["chisel.areas: expected an object, got %r" % (block,)]
@@ -133,6 +134,8 @@ def validate_areas(config):
         label = item.get("label")
         if isinstance(label, str) and label.strip():
             low = label.lower()
+            if label != label.strip() or re.search(r"\s", label):
+                errors.append("%s.label: must not contain whitespace, got %r" % (where, label))
             if not low.startswith(PREFIX) or len(low) == len(PREFIX):
                 errors.append("%s.label: must start with '%s' and name an area, got %r" % (where, PREFIX, label))
             if low in reserved:
@@ -262,6 +265,8 @@ def cmd_check_drafts(args):
         stem = os.path.basename(path)[:-len(".json")]
         if stem.endswith(".readiness") or not re.match(r"^D[0-9]+$", stem):
             continue
+        if stem in created:
+            continue  # already created: an unreadable draft must not block a resume
         try:
             draft = read_json(path)
         except (OSError, ValueError) as exc:

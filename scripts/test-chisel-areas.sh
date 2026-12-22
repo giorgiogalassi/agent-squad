@@ -53,6 +53,10 @@ refuses "missing apply_when refused" 'del c["chisel"]["areas"]["items"][0]["appl
 refuses "missing description refused" 'del c["chisel"]["areas"]["items"][0]["description"]' "items[0].description"
 refuses "unknown item key refused" 'c["chisel"]["areas"]["items"][0]["colour"]="x"' "colour"
 refuses "areas not an object refused" 'c["chisel"]["areas"]=[]' "chisel.areas"
+refuses "areas null refused" 'c["chisel"]["areas"]=None' "chisel.areas: expected an object"
+refuses "label with trailing space refused" 'c["chisel"]["areas"]["items"][0]["label"]="area:x "' "whitespace"
+refuses "label with leading space refused" 'c["chisel"]["areas"]["items"][0]["label"]=" area:x"' "whitespace"
+refuses "label with internal space refused" 'c["chisel"]["areas"]["items"][0]["label"]="area:x y"' "whitespace"
 
 python3 -I "$CA" check-config --config "$TMP/missing.json" >/dev/null 2>&1; rc=$?
 [ "$rc" = 20 ] && ok "unreadable config exits 20" || bad "unreadable config: rc=$rc"
