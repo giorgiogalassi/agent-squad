@@ -173,7 +173,7 @@ if [ "$READINESS" = blocked ]; then
 $BL"
 fi
 if [ "$HAVE_EXTRA" = 1 ]; then LABELS="$LABELS
-$(tr -d '\r' < "$EXTRA")"; fi
+$(tr -d '\r' < "$EXTRA" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"; fi
 LABELS="$(printf '%s\n' "$LABELS" | awk 'NF && !seen[$0]++')"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/create-ticket.XXXXXX")" || fail20 write-failed "mktemp failed"

@@ -182,6 +182,10 @@ run --draft "$B/D1.json" --batch-dir "$B" --extra-labels "$TMP/extra.txt"
 check "CT-10 exit" 0 "$RC"
 check "CT-10 create carries extras once, plus bump" 1 "$(grep 'issue create' "$GH_SHIM_LOG" | grep -c -- '--label area:okf --label area:privacy')"
 check "CT-10 bump label not duplicated" 1 "$(grep 'issue create' "$GH_SHIM_LOG" | grep -o -- '--label enhancement' | wc -l | tr -d ' ')"
+fresh a10e true; mkdraft D1 "Slice" "$(printf 'Body\nKind: behaviour\n')" - - -
+printf '  area:okf \t\narea:okf\n   \n' > "$TMP/extra-ws.txt"
+run --draft "$B/D1.json" --batch-dir "$B" --extra-labels "$TMP/extra-ws.txt"
+check "CT-10 whitespace trimmed, dedup holds" 1 "$(grep 'issue create' "$GH_SHIM_LOG" | grep -o -- '--label area:okf' | wc -l | tr -d ' ')"
 fresh a10b true; mkdraft D1 "Slice" "$(printf 'Body\nKind: behaviour\n')" - - -
 run --draft "$B/D1.json" --batch-dir "$B"; BASE_CALL="$(grep 'issue create' "$GH_SHIM_LOG")"
 fresh a10c true; mkdraft D1 "Slice" "$(printf 'Body\nKind: behaviour\n')" - - -
