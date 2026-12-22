@@ -815,7 +815,9 @@ of Phases 1b to 3 where they differ.
 - **One unit:** set the `State` of all proven rows together (every member until
   the parser names them), also with `--no-review`. On resume of an `--area` run,
   rows that share a `Branch` are that group; do not group again. With its PR
-  open, run the parser with the PR body as both `--from` and `--body`.
+  open, run the parser with the PR body as both `--from` and `--body`; if every
+  proven member reads `Refs` there, the PR was already unclosed: accept that
+  exit 10 and go on to `needs-review`.
 - **2a:** one Cody run and one PR. Give Cody the full text of every member and
   the line `group: #<a>, #<b> (lead #<lead>)`. Commits carry `[#<lead>]`, so
   2b checks the lead's ID. `Size: large` on any member applies to the run. Every
@@ -862,6 +864,9 @@ of Phases 1b to 3 where they differ.
   ```
   Read `OUTCOME` and `CHANGED`. Exit codes as for `apply`: 0 continue; 2 fix the
   call and retry once; 10 and 20 note the stderr reason in the report and continue.
+  For an unclosed PR the report says that a human who approves it must restore
+  the `Closes` lines; on exit 20, that it still closes its issues and must not be
+  merged as it is.
 
 ## Phase 3: end of batch report
 

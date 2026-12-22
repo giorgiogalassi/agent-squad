@@ -104,7 +104,7 @@ if [ "$NL" -eq 0 ] && [ "$NA" -eq 0 ] && [ -z "$NONE" ]; then
 fi
 
 # --- refuse items that touch Closes/Refs (rule: SCRIPT_CONTRACT.md) -----------
-CLOSING_RE='(^|[^a-z0-9_])(close[sd]?|fix(es|ed)?|resolve[sd]?|refs)[[:space:]]*:?[[:space:]]*([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
+CLOSING_RE="(^|[^a-z0-9])($SQUAD_CLOSE_WORDS|refs)$SQUAD_ISSUE_TAIL"
 closing() {
   local low; low="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   [[ "$low" =~ $CLOSING_RE ]]

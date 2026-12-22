@@ -59,7 +59,7 @@ with these changes:
   that shows them, or, when it has none, a check that fails on the base and
   passes on the branch.
 - Before the final commit, take out an unproven follower's own partial code and
-  the tests you added for it in this run, and say so in its reason. Never remove
+  the tests this branch added for it, and say so in its reason. Never remove
   or weaken a test that exists on the base. The step 5 red-test and commit-when-
   green rules apply to what stays.
 - Your final summary carries this block, and the PR body carries the same one,
@@ -78,7 +78,8 @@ with these changes:
   update it with `gh pr edit --body-file`. <!-- lint:gh-ok -->
 - The claim and `review` calls of step 6 run only for proven issues.
 - Statuses are fixed when the PR opens. In a review fix round never edit them or
-  the `Closes`/`Refs` lines; a proven issue you cannot fix is `ESCALATE`. A
+  the `Closes`/`Refs` lines; a proven issue you cannot fix is `ESCALATE`. Only a
+  retry that corrects a body mismatch may edit those lines. A
   contest line uses `--issue <lead>`.
 
 ## Workflow (in order, no skipping)

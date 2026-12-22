@@ -61,7 +61,7 @@ check "fence-only lines are skipped" "0/12/14" "$RC/$(key PROVEN)/$(key UNPROVEN
 # --body: Closes lines must equal PROVEN, Refs lines must equal UNPROVEN
 BODY="$TMPROOT/body.md"
 EV=$'## Group evidence\n#12: proven | t\n#14: unproven | r\n'
-body() { printf '%s' "$1" > "$BODY"; }
+body() { printf '%s\n## Summary\n%s' "$EV" "$1" > "$BODY"; }
 body $'## Summary\r\nSee #14, refs elsewhere.\r\n\r\nCloses #12\r\nRefs #14\r\n'
 run "$EV" --issues 12,14 --lead 12 --body "$BODY"
 check "body matches (CRLF): exit 0" "0/12" "$RC/$(key PROVEN)"
@@ -75,9 +75,25 @@ grep -qF "body: unexpected 'Refs #12'" <<<"$ERR" && ok "body: names the extra Re
 body $'Closes #12\nRefs #14\nCloses #99\n'
 bad_block "body closes an outsider" "body: unexpected 'Closes #99'" "$EV" --issues 12,14 --lead 12 --body "$BODY"
 # resume: the block is read from the PR body itself, another heading after it
-body "$EV"$'\n## Summary\n- a\n\nCloses #12\nRefs #14\n- Not acted on: x\n'
+body $'- a\n\nCloses #12\nRefs #14\n- Not acted on: x\n'
 OUT="$(bash "$P" --from "$BODY" --body "$BODY" --issues 12,14 --lead 12 2>/dev/null)"; RC=$?
 check "block and lines from one PR body" "0/12/14" "$RC/$(key PROVEN)/$(key UNPROVEN)"
+
+# a closing keyword anywhere else in the body is a mismatch, in every form
+for f in '- Fixes #14' '**Closes** #12' '**Closes:** #12' 'closed: owner/repo#14' 'Resolves GH-14' \
+  'fix https://github.com/o/r/issues/14' 'Closes #12 ' 'Closes #12, fixes #99' 'see: RESOLVE #7'; do
+  body $'Closes #12\nRefs #14\n'"$f"$'\n'
+  bad_block "body form [$f]" "body: closing keyword outside a 'Closes #<n>' line: $f" "$EV" --issues 12,14 --lead 12 --body "$BODY"
+done
+body $'Closes #12\nRefs #14\nprefixes #3, fixed in 14 places, closes the gap; see GH-14\n'
+run "$EV" --issues 12,14 --lead 12 --body "$BODY"
+check "harmless text passes" "0" "$RC"
+
+# the block must also parse out of the body
+printf '%s\nCloses #12\nRefs #14\n' "$EV" > "$BODY"
+bad_block "no heading after the block in the body" "body: evidence block: malformed line: Closes #12" "$EV" --issues 12,14 --lead 12 --body "$BODY"
+printf 'Closes #12\nRefs #14\n' > "$BODY"
+bad_block "body without the block" "body: evidence block: no '## Group evidence'" "$EV" --issues 12,14 --lead 12 --body "$BODY"
 
 printf 'x' > "$IN"
 usage() { local n="$1"; shift; OUT="$(bash "$P" "$@" 2>/dev/null)"; RC=$?; check "usage: $n: exit 2, no stdout" "2/" "$RC/$OUT"; }

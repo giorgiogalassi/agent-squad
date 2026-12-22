@@ -91,8 +91,9 @@ Blank lines and lines holding only a code fence are ignored; every other line is
 `#<n>: unproven | <reason>`, one per issue of `--issues`. Keys: `OUTCOME=unchanged`,
 `CHANGED=no`, `PROVEN`, `UNPROVEN` (comma lists), `LEAD_PROVEN=yes|no` and one
 `REASON=<n> <text>` line per unproven issue (repeated key). `--body` is the PR body: its exact
-`Closes #<n>` lines must equal `PROVEN` and its exact `Refs #<n>` lines `UNPROVEN`, else exit 10
-with each difference on stderr. Exit 0 ok, 2 usage (including a
+`Closes #<n>` lines must equal `PROVEN` and its exact `Refs #<n>` lines `UNPROVEN`; no other line
+may hold closing text (the rule under `squad-pr-desc.sh`, without `refs`); and the body's own
+evidence block must parse. Else exit 10 with each difference on stderr, prefixed `body:`. Exit 0 ok, 2 usage (including a
 `--lead` outside `--issues` or a missing file; no stdout), 10 missing block, malformed line, or
 a missing, repeated or unknown issue, or a `--body` difference (keys printed best effort,
 stderr names each problem).
@@ -102,7 +103,9 @@ stderr names each problem).
 `claude/hooks/squad-pr-desc.sh` never changes, adds or removes a `Closes` or `Refs` line. It
 refuses a `line:`/`to:` pair (either side) or an `add:` item that holds one of `close`, `closes`,
 `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved` or `refs` (whole word, any
-case), then optional spaces and `:`, then `#<number>` or `<owner>/<repo>#<number>`. A refused
+case), then optional spaces, `**` and `:`, then `#<number>`, `<owner>/<repo>#<number>`,
+`GH-<number>` or a full GitHub issue or PR URL (`SQUAD_CLOSE_WORDS`, `SQUAD_ISSUE_TAIL` in
+`squad-common.sh`). A refused
 item is not applied or recorded, is counted in `MISSED` and is named on stderr. `MISSED` is
 emitted in both modes.
 

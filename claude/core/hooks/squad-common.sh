@@ -195,6 +195,11 @@ squad_record_local() {
   return 0
 }
 
+# Text that closes an issue, matched on lowercased input (#888): a closing word, then
+# SQUAD_ISSUE_TAIL (optional "**" and ":", then #N, owner/repo#N, GH-N or an issue URL).
+SQUAD_CLOSE_WORDS='close[sd]?|fix(es|ed)?|resolve[sd]?'
+SQUAD_ISSUE_TAIL='[[:space:]*_]*:?[[:space:]*_]*(([a-z0-9_.-]+/[a-z0-9_.-]+)?#|gh-|https?://github[.]com/[a-z0-9_.-]+/[a-z0-9_.-]+/(issues|pull)/)[0-9]+'
+
 # squad_emit KEY value: print KEY=value on stdout. KEY must match
 # ^[A-Z_]+$ ([[:upper:]] class: a-z range globs accept lowercase under UTF-8
 # locales in bash 3.2), value must be single-line; backslash is escaped as \\.

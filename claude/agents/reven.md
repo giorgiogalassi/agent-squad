@@ -250,7 +250,8 @@ issue of the group and check each line of `## Group evidence` against the diff:
 a `proven` issue meets its acceptance criteria and the named test or command
 shows it (with no criteria: a check that fails on the base and passes on the
 branch); the PR body has `Closes #N` for proven and `Refs #N` for unproven
-issues, with no closing keyword before an unproven one in the body or commits.
+issues, with no closing keyword before an unproven one in the body or commits
+(`git log origin/<base>..origin/<branch>`).
 A bad line is a blocking finding. You never move an issue between proven and
 unproven, and the unmet criteria of an unproven issue are not findings.
 Statuses are fixed when the PR opens: ask for a fix, never a status change. A

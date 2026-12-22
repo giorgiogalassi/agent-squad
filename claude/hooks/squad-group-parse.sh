@@ -13,7 +13,8 @@
 #   --issues  the group's issue numbers, comma list
 #   --lead    the lead's number; one of --issues
 #   --body    the PR body: its "Closes #<n>" lines must equal PROVEN and its
-#             "Refs #<n>" lines must equal UNPROVEN
+#             "Refs #<n>" lines must equal UNPROVEN; no other line may hold text
+#             that closes an issue, and its own evidence block must parse
 #
 # Stdout: OUTCOME=unchanged, CHANGED=no (read-only), PROVEN=, UNPROVEN= (comma lists
 # in --issues order), LEAD_PROVEN=yes|no, one REASON=<n> <text> per unproven issue.
@@ -103,7 +104,21 @@ body_check() {
   for n in $want; do case "$have" in *" $n "*) ;; *) problem "body: missing '$1 #$n'" ;; esac; done
   for n in $have; do case "$want" in *" $n "*) ;; *) problem "body: unexpected '$1 #$n'" ;; esac; done
 }
-if [ "$HAVE_BODY" = 1 ]; then body_check Closes "$PROVEN"; body_check Refs "$UNPROVEN"; fi
+if [ "$HAVE_BODY" = 1 ]; then
+  body_check Closes "$PROVEN"; body_check Refs "$UNPROVEN"
+  closing_re="(^|[^a-z0-9])($SQUAD_CLOSE_WORDS)$SQUAD_ISSUE_TAIL"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^Closes\ #[0-9]+$ ]] && continue
+    low="$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')"
+    [[ "$low" =~ $closing_re ]] && problem "body: closing keyword outside a 'Closes #<n>' line: $line"
+  done < "$BODY"
+  # The block must parse out of the body too: a resume reads it from there.
+  if [ "$BODY" != "$FROM" ]; then
+    body_err="$(bash "${BASH_SOURCE[0]}" --from "$BODY" --issues "$ISSUES" --lead "$LEAD" 2>&1 >/dev/null)" \
+      || while IFS= read -r line; do problem "body: evidence block: $line"; done <<<"$body_err"
+  fi
+fi
 
 squad_emit OUTCOME unchanged; squad_emit CHANGED no
 squad_emit PROVEN "$PROVEN"; squad_emit UNPROVEN "$UNPROVEN"; squad_emit LEAD_PROVEN "$LEAD_PROVEN"
