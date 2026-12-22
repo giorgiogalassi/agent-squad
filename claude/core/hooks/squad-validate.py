@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """squad-validate.py -- validate a JSON document against a contract schema.
 
-Usage: squad-validate.py --schema issue-shape|readiness-result|draft --file <path>
+Usage: squad-validate.py --schema issue-shape|readiness-result|draft|areas --file <path>
 
 Schemas live in claude/core/schemas/<name>.schema.json. Python 3.8+ standard
 library only; no jsonschema. Supported subset: type (string, integer, boolean,
@@ -19,7 +19,7 @@ import json
 import os
 import sys
 
-SCHEMAS = ("issue-shape", "readiness-result", "draft")
+SCHEMAS = ("issue-shape", "readiness-result", "draft", "areas")
 TYPES = {
     "string": lambda v: isinstance(v, str),
     "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
@@ -72,7 +72,7 @@ def check(value, schema, path):
 
 def usage(msg):
     sys.stderr.write("squad-validate: %s\n" % msg)
-    sys.stderr.write("usage: squad-validate.py --schema issue-shape|readiness-result|draft --file <path>\n")
+    sys.stderr.write("usage: squad-validate.py --schema issue-shape|readiness-result|draft|areas --file <path>\n")
     return 2
 
 

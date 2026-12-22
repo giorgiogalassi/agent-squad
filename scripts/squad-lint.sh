@@ -99,6 +99,7 @@
 #  26. legacy vault index name (#657): the upper-case spelling of the vault index file name
 #      appears only in the fallback helper, the migration, CHANGELOG.md, JOURNAL.md, this
 #      script and tests; everything else says index.md.
+#  27. the chisel.areas fixture matches claude/core/schemas/areas.schema.json (#867).
 #
 # Exit code is non-zero if any check reports a violation. No external
 # dependency beyond bash, grep, find, and diff — all already required by
@@ -985,6 +986,28 @@ check_legacy_index_literal() {
   [ "$VIOLATIONS" -eq "$before" ] && ok "no legacy $lit literal outside the allowlist"
 }
 
+# 27. The areas fixture config matches claude/core/schemas/areas.schema.json (#867).
+check_areas_fixture_schema() {
+  local before="$VIOLATIONS" fx="scripts/fixtures/areas/config-13.json" sc="claude/core/schemas/areas.schema.json" t
+  section "27. the chisel.areas fixture config matches areas.schema.json"
+  if [ ! -f "$sc" ]; then
+    fail "$sc: missing"
+  elif [ ! -f "$fx" ]; then
+    ok "no areas fixture in this tree; check skipped"
+    return 0
+  else
+    t="$(mktemp)" || { fail "mktemp failed"; return 0; }
+    if python3 -I -c 'import json,sys; json.dump(json.load(open(sys.argv[1]))["chisel"]["areas"], open(sys.argv[2],"w"))' "$fx" "$t" 2>/dev/null; then
+      python3 -I claude/core/hooks/squad-validate.py --schema areas --file "$t" >/dev/null 2>&1 \
+        || fail "$fx: chisel.areas does not match $sc"
+    else
+      fail "$fx: no chisel.areas block to validate"
+    fi
+    rm -f "$t"
+  fi
+  [ "$VIOLATIONS" -eq "$before" ] && ok "the areas fixture matches areas.schema.json"
+}
+
 check_path_resolution_protocol
 check_parity
 check_config_field_cross_references
@@ -1011,6 +1034,7 @@ check_lore_through_squad_lore
 check_tests_wired
 check_lore_hooks_ban_list
 check_legacy_index_literal
+check_areas_fixture_schema
 
 printf '\n== summary ==\n'
 if [ "$VIOLATIONS" -gt 0 ]; then

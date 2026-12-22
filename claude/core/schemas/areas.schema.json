@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "areas/v0",
+  "title": "chisel.areas block",
+  "description": "The chisel.areas value of chisel-config.json. Value rules (label prefix, duplicates, reserved names, colour, description length) are checked by chisel-areas.py check-config.",
+  "type": "object",
+  "properties": {
+    "max_per_issue": {
+      "type": "integer"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "title", "description", "apply_when"],
+        "additionalProperties": false,
+        "properties": {
+          "label": {"type": "string"},
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "apply_when": {"type": "string"},
+          "why": {"type": "string"},
+          "color": {"type": "string"}
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}
