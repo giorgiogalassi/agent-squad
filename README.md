@@ -623,6 +623,23 @@ hold write access to company tools, or as a fallback when the tracker MCP
 is down. The thinking layers (Forge, Archy, Seed, Lore, Reven's review
 logic) are identical in both modes.
 
+### Area labels (optional)
+
+`chisel.areas` in `chisel-config.json` lets a project group its issues by area. It is empty by
+default: without it, Chisel behaves as before. Each item has `label` (must start with `area:`),
+`title`, `description`, `apply_when` and optionally `why` and `color`; `max_per_issue` (default 2)
+caps the labels on one issue.
+
+When the block has items, Chisel writes an `Area:` line after `Kind:` on every work draft
+(`Area: none` when nothing fits) and checks all drafts with `chisel-areas.py check-drafts` before
+it creates anything. An unknown area or too many areas stops the batch with no issue and no label
+created. In connected mode Chisel then creates the missing `area:*` labels
+(`squad-labels.sh ensure --labels`; existing labels are never changed) and each issue carries its
+labels. In detached mode each batch entry carries the `Area:` line and the handoff lists the
+labels to create and to apply. The squad never removes an area label, and an area label never
+changes a plugin version bump. Validate the block with
+`chisel-areas.py check-config --config <chisel-config.json>`.
+
 ### Installing the issue-lifecycle workflow (connected mode)
 
 `.github/workflows/issue-lifecycle.yml` in *this* repository is what

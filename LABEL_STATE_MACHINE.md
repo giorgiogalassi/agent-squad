@@ -49,10 +49,18 @@ config shape):
 | L10 | Block (unresolved readiness blocker) | Chisel / apply verb | `squad-labels.sh blocked` | connected | untouched | untouched | — | **+ add** (idempotent) |
 | L11 | Unblock (blockers resolved) | Apply verb / human | `squad-labels.sh unblocked` | connected | untouched | untouched | untouched | **− remove** (idempotent) |
 | L12 | Create (apply bump label from `Kind:` / `Breaking:`) | Chisel | not script-performed (`create-ticket` verb; `CT-9` tests in `scripts/test-create-ticket.sh`) | connected | — | — | — | — |
+| L13 | Create (apply area labels) | Chisel | not script-performed (`ensure --labels` creates the definitions, the `create-ticket --extra-labels` verb attaches them; tested in `scripts/test-chisel-areas-flow.sh`) | connected | — | — | — | — |
 | D | Every step | Ralph / Cody | `squad-labels.sh` with `--handoff` (tests prefixed `D-`) | detached | n/a — `review_label` is a connected-only config field | simulated via handoff checklist line | simulated via handoff checklist line | simulated via handoff checklist line |
 
 L1 ensures the label definitions exist in the repo; L5 is the separate act of
 attaching `review_label` to a new issue, which Chisel still does itself.
+
+L13 adds `area:*` labels, only when `chisel.areas` has items. `create-ticket` adds them from the
+`<Dn>.areas` file that Chisel's `chisel-areas.py check-drafts` wrote; `ensure --labels` first
+creates the missing label definitions and never changes an existing one. The squad never removes
+an area label: no Cody, Ralph or workflow step touches it. An area label never changes a plugin
+version bump (the bump reads only `breaking-change`, `enhancement` and `bug`). Detached mode
+writes the `Area:` line in the batch entry and lists the labels in the handoff.
 
 L12 attaches the bump label `plugin-version.yml` reads after merge, at creation, through the
 `create-ticket` verb (the mapping lives in that one place): `Kind: behaviour` -> `enhancement`,

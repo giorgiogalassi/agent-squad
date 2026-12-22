@@ -63,6 +63,7 @@
 3 lore/scripts/test-path-resolve.sh
 3 lore/scripts/test-vault-check.sh
 3 scripts/test-chisel-areas.sh
+3 scripts/test-chisel-areas-flow.sh
 3 scripts/test-chisel-check-drafts.sh
 3 scripts/test-chisel-config-validate.sh
 3 scripts/test-plugin-release-tag.sh

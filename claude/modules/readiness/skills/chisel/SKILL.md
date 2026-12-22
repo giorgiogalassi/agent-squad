@@ -46,7 +46,7 @@ required fields, read it silently and proceed; else run the
 configuration flow first.
 
 **Preflight (connected mode, before the first ticket is created).** Runs once the drafts
-exist (see "Drafts"), as the `--preflight` form of the create verb:
+exist (see "Drafts") and, when it applies, the area check ("Area check") exited 0, as the `--preflight` form of the create verb:
 
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --preflight --batch-dir <STATE_DIR>/drafts/<batch-id>
@@ -136,7 +136,8 @@ Optional keys (both modes):
   optional `color`). Hand-written, never prompted for, never written by this
   flow. Absent or `items: []` means no area labels. Check it with
   `python3 ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/chisel-areas.py check-config --config <chisel-config.json>`
-  (exit 10 names the refused field and value).
+  (exit 10 names the refused field and value). With items, every work draft carries an
+  `Area:` line ("Area line"); a project without items sees no change.
 
 On every connected run:
 
@@ -227,7 +228,8 @@ already exists; never rewrite or drop existing rows.
 
 ## Size marker
 
-Chisel adds `Size: large` under the description (next to `Kind:`) when the
+Chisel adds `Size: large` under the description (after `Kind:`, and after `Area:` when
+that line exists) when the
 issue has 5 or more acceptance criteria, or creates 4 or more new files
 (scripts, adapters, tests count). Anything smaller carries no `Size:` line.
 Where a natural seam exists, prefer splitting into separate issues; otherwise
@@ -238,7 +240,9 @@ protection against a hard stop.
 
 ## Kind and premises
 
-Every code issue carries two lines under the description:
+Every code issue carries two lines under the description. When `chisel.areas` has items,
+`Area:` is the line directly after `Kind:`; `Breaking:`, `Size:`, `Premises:` and `Reason:`
+come after `Area:` (the area check reads only the line right after `Kind:`):
 `Kind: behaviour | enabler | refactor | hardening | fix` and
 `Premises: P1[, P2]`, the IDs from the input's `premises` (Forge YAML, or the
 PRD's `## Premises` section). Reference the IDs; never copy the evidence prose.
@@ -257,10 +261,10 @@ depend on `forge/output.yaml` still existing:
 `Kind` also sets the bump label that `plugin-version.yml` reads after merge:
 `behaviour` -> `enhancement`, `hardening` and `fix` -> `bug`, `enabler` and
 `refactor` -> none. A draft whose description carries `Breaking: yes` also gets
-`breaking-change`. Write the `Breaking: yes` line next to `Kind:` only for a
+`breaking-change`. Write the `Breaking: yes` line after `Kind:` (after `Area:` when present) only for a
 breaking change. In connected mode the create verb adds these labels (it owns the
 mapping, LABEL_STATE_MACHINE row L12); in detached mode write the same labels as a
-`Labels:` line next to `Kind:` in the batch entry.
+`Labels:` line after `Kind:` (after `Area:` when present) in the batch entry.
 
 A `behaviour` issue with no `gap confirmed` premise is not ready. Interactive:
 ask the user, with the premise status and evidence, whether to confirm the gap
@@ -272,6 +276,47 @@ step-2 reader re-run and just before step 4 (create the `### Blockers` heading
 when the block lacks it), so the same `squad-readiness.sh apply` call marks it
 blocked (connected: `state_labels.blocked`, row L10; detached:
 `Blocked: readiness`).
+
+## Area line
+
+Applies only when `chisel.areas` in the configuration has at least one item. Without the
+key, or with `items: []`, skip this section, the area check, the label calls and every
+`Area:` step below: drafts, issues and batch entries stay as they were.
+
+Every work draft (a draft that carries a `Kind:` line) gets one `Area:` line right after
+`Kind:`:
+
+```
+Kind: behaviour
+Area: okf, plugin-boundary
+```
+
+- Choose from the configured items, by each item's `apply_when` and `why`. Write the
+  names without the `area:` prefix, separated by commas, at most `max_per_issue`.
+- Write `Area: none` when no item fits. `none` stands alone.
+- Containers (the parent draft of a batch) and docs-only drafts carry no `Kind:` line and
+  get no `Area:` line.
+- Never invent an area. A name that is not in the configuration stops the batch (area check).
+
+## Area check
+
+Runs once every draft is written and the readiness check is done, before the preflight, in
+both modes, and only when the "Area line" section applies:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/chisel-areas.py check-drafts --config <STATE_DIR>/chisel-config.json --batch-dir <STATE_DIR>/drafts/<batch-id>
+```
+
+Read `OUTCOME`, `CHANGED`, `DRAFTS_CHECKED`, `DRAFTS_NONE`, `LABELS`. `OUTCOME=applied` means
+the script wrote `<Dn>.areas` (one label per line) for each checked draft and `labels.tsv`
+in the batch directory. Act on the exit code:
+
+| Exit | Action |
+|------|--------|
+| 0 | `OUTCOME=applied`: continue with the preflight. `OUTCOME=unchanged`: areas are off, nothing was written; no area step below runs. Keep `DRAFTS_NONE` for the summary. |
+| 2 | Usage error: print the stderr line and stop; no issue and no label is created. |
+| 10 | Print the stderr lines (`<key>: <reason>`) and stop. No issue and no label is created and no batch file is written. Fix the `Area:` line of the named draft, then re-run `/chisel`. |
+| 20 | Print the stderr line and stop; no issue and no label is created. |
 
 ## Readiness check
 
@@ -371,6 +416,28 @@ noun, <=60 chars. For each draft in order:
 bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/<batch-id>/<Dn>.json --batch-dir <STATE_DIR>/drafts/<batch-id> --blocked-label <state_labels.blocked>
 ```
 
+When the area check wrote `<batch-id>/labels.tsv` (`OUTCOME=applied`), first create the
+missing area labels, once, before the first create call:
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/squad-labels.sh ensure --labels <STATE_DIR>/drafts/<batch-id>/labels.tsv
+```
+
+Read `OUTCOME`, `CHANGED`, `LABELS_CREATED` (say which labels were created when
+`CHANGED=yes`). Act on the exit code:
+
+| Exit | Action |
+|------|--------|
+| 0 | Continue with the first create call. |
+| 2 | Bad label file: print the stderr line and stop; no issue is created. |
+| 10 | Report the stderr reason and stop before creating issues. |
+| 20 | Report the stderr reason and stop before creating issues. |
+
+Then add `--extra-labels <STATE_DIR>/drafts/<batch-id>/<Dn>.areas` to the create call of
+every draft that has a `<Dn>.areas` file (an `Area: none` draft has an empty file; a
+container has none, so its call stays as shown). The verb adds each listed label to the
+issue next to the labels below. An existing area label is never changed or removed.
+
 `<state_labels.blocked>` is the value from this skill's configuration (`blocked` by default).
 The verb reads no Chisel config itself.
 
@@ -383,7 +450,7 @@ Read `KEY`, `URL`, `OUTCOME`, `READINESS`, `PROJECT_ADD`. Act on the exit code:
 | 10 | Print `REASON` and the stderr line and stop (`dependency-not-created` means a blocker or parent earlier in the order was skipped). |
 | 20 | Print `REASON` and the stderr line, list what was and was not created, and stop. Re-running `/chisel` resumes: the verb skips every draft already in `created.json`. |
 
-The verb applies the labels (the draft's `labels`, the bump label from `Kind:` / `Breaking:`, `meta.review_label`, and the `--blocked-label` value
+The verb applies the labels (the draft's `labels`, the bump label from `Kind:` / `Breaking:`, the `--extra-labels` file, `meta.review_label`, and the `--blocked-label` value
 (`state_labels.blocked`) when the readiness verdict is blocked, LABEL_STATE_MACHINE row L10), wires the parent and the
 blockers natively, and adds the issue to `chisel.project`. Chisel is the only place that ever
 adds `review_label`; `LABEL_STATE_MACHINE.md` says where and why it is removed later.
@@ -425,6 +492,7 @@ Parent: [SQ-1]
 <description: context, what and why>
 Owner: <concept>: <owning lib/module>   (only when the issue introduces a new shared concept)
 Kind: behaviour | enabler | refactor | hardening | fix
+Area: <name>[, <name>] | none   (only when chisel.areas has items; the line directly after Kind:; containers and docs-only entries omit it)
 Labels: enhancement | bug | breaking-change   (from Kind / Breaking; omit for enabler and refactor)
 Size: large   (only when the Size marker rule applies)
 Premises: P1   (IDs from the input; `Reason: <why>` instead for non-behaviour kinds)
@@ -479,6 +547,17 @@ Then print:
   parent/sub-issue links, create the parent entry first so sub-issues can
   reference its real key.
 
+When the area check wrote `labels.tsv` (`OUTCOME=applied`), add this checklist after those
+lines. Read the labels from `labels.tsv` (first column) and the per-issue labels from each
+`<Dn>.areas`; list only labels the batch uses:
+
+  Area labels to create in your tracker (skip any that exist):
+  - area:<name>  (<description from labels.tsv>)
+  Area labels to apply per issue:
+  - [ISSUE-ID] area:<name>[, area:<name>]
+
+An `Area: none` entry is not listed. Without `labels.tsv` print nothing of this.
+
 ## Dependency format (detached)
 
 Hard dependency on a same-batch issue → FIRST line of the description:
@@ -506,6 +585,10 @@ Apply on (parent included when created; `exists` drafts count as created):
   - #<parent-number> <parent title> (parent)
   - #<issue-number> <title>
   Review them on the tracker before invoking /ralph.
+
+When the area check ran, add `Area: none (<n>): <ids>` before the closing "Review them"
+line, naming the drafts that carry `Area: none` (`DRAFTS_NONE` counts them; omit the line
+when it is 0), so the user can pick an area by hand.
 
 When the readiness check was unavailable, add `readiness check unavailable` as a
 line before the closing "Review them" line. When some issues were marked blocked,
