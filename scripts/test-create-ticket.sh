@@ -196,5 +196,21 @@ fresh a10d true; mkdraft D1 "Slice" "Body" - - -
 run --draft "$B/D1.json" --batch-dir "$B" --extra-labels "$TMP/nope.txt"
 check "CT-10 missing file: exit 2, nothing created" "2/0" "$RC/$(creates)"
 
+# CT-11 risk follow-up inherits source areas (#871): the Ralph step 2e derivation, then create-ticket
+risk() { # <source n>
+  gh issue view "$1" --json labels | jq -r '.labels[].name | select(startswith("area:"))' > "$TMP/N1.areas"
+  mkdraft D1 "Risk note" "Body" - - -; jq '.meta.labels=["bug"]' "$B/D1.json" > "$B/D1.j" && mv "$B/D1.j" "$B/D1.json"
+  run --draft "$B/D1.json" --batch-dir "$B" --extra-labels "$TMP/N1.areas"
+}
+export GH_SHIM_FIXTURES="$TMP/fx"; mkdir -p "$GH_SHIM_FIXTURES"
+printf '{"number":5,"labels":[{"name":"bug"},{"name":"area:okf"}]}\n' > "$GH_SHIM_FIXTURES/issue-5.json"
+printf '{"number":6,"labels":[{"name":"bug"}]}\n' > "$GH_SHIM_FIXTURES/issue-6.json"
+fresh a11 true; risk 5
+check "CT-11 areas file holds area:okf only" "area:okf" "$(cat "$TMP/N1.areas")"
+check "CT-11 create carries bug and area:okf" 1 "$(grep 'issue create' "$GH_SHIM_LOG" | grep -c -- '--label bug.*--label area:okf')"
+fresh a11b true; risk 6
+check "CT-11 no area: exit 0, empty file" "0/0" "$RC/$(wc -c < "$TMP/N1.areas" | tr -d ' ')"
+check "CT-11 no area: create carries bug, no area" "1/0" "$(grep 'issue create' "$GH_SHIM_LOG" | grep -c -- '--label bug')/$(grep 'issue create' "$GH_SHIM_LOG" | grep -c 'area:')"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -628,10 +628,13 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
        `dk` `N<n>`, `title` from the note, `parent` empty, `blocked_by` `[]`,
        `review` `none`, `project` empty; then set `meta.labels` to
        `["bug"]` (the jq writes `labels:[]`; `create-ticket` reads
-       `.meta.labels`), then:
+       `.meta.labels`). Connected: the follow-up inherits the source issue's
+       areas, written to `N<n>.areas` (empty when none):
        ```bash
-       bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/ralph-<ID>/N<n>.json --batch-dir <STATE_DIR>/drafts/ralph-<ID>
+       gh issue view <ID> --json labels | jq -r '.labels[].name | select(startswith("area:"))' > <STATE_DIR>/drafts/ralph-<ID>/N<n>.areas
+       bash ${CLAUDE_PLUGIN_ROOT}/core/hooks/create-ticket --draft <STATE_DIR>/drafts/ralph-<ID>/N<n>.json --batch-dir <STATE_DIR>/drafts/ralph-<ID> --extra-labels <STATE_DIR>/drafts/ralph-<ID>/N<n>.areas
        ```
+       Detached: no `.areas` file and no `--extra-labels`.
        Read `OUTCOME`, `KEY`, `URL` and `REASON`. Act on the exit code:
 
        | Exit | Action |
@@ -648,7 +651,8 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
        appends them as handoff checklist lines), with the same exit table.
        No issue is created.
      Then record each note: `squad-lore progress append`
-     `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`.
+     `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`;
+     `risk no issue` ends with ` (areas: <a>, <b>)` from the `Area:` line of the source entry (issue body, or batch file entry in detached mode), when it has one.
      The Phase 3 `Notes:` line reads these lines back from `progress.txt`.
    - `INCOMPLETE` (Reven names what it did not read): not a fix request
      and not yet a round. Re-run Reven once per review round with
