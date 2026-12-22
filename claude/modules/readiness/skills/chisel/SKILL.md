@@ -130,6 +130,14 @@ when the vault check reports `ARCHITECTURE_DRIFT` (#404): `architecture.md`
 older than `days` with more than `commits` structural commits since;
 hand-editable, never prompted for, 60 and 30 when absent.
 
+Optional keys (both modes):
+- `areas` — the area-label taxonomy: `max_per_issue` (integer >= 1, 2 when
+  absent) and `items` (`label`, `title`, `description`, `apply_when`, `why`,
+  optional `color`). Hand-written, never prompted for, never written by this
+  flow. Absent or `items: []` means no area labels. Check it with
+  `python3 ${CLAUDE_PLUGIN_ROOT}/modules/readiness/hooks/chisel-areas.py check-config --config <chisel-config.json>`
+  (exit 10 names the refused field and value).
+
 On every connected run:
 
 ```bash

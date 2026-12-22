@@ -6,7 +6,8 @@ The schema (allowed keys per mode, and the connected-mode disavowed key
 list) is parsed at runtime from the SKILL.md's "## Configuration flow"
 section — specifically the two fenced ```json blocks (detached shape,
 then connected shape) and the "Disavowed keys" bullet list that follows
-them. This script carries no hardcoded copy of the schema: change the MD
+them. The "Optional keys (both modes)" list names keys allowed in both modes that
+the fences never write (chisel.areas). This script carries no hardcoded copy of the schema: change the MD
 and this script follows, with no code edit.
 
 Usage: chisel-config-validate.py [--prune]
@@ -58,6 +59,10 @@ MODE_VALUES = {"detached", "connected"}
 PROJECT_KEYS = {"owner", "number"}
 RALPH_KEYS = {"review_rounds"}
 DRIFT_KEYS = {"days", "commits"}
+# chisel.areas (#867): optional block, not in the config fences. Its key sets stay
+# hard-coded here, beside RALPH_KEYS; chisel-areas.py check-config validates the values.
+AREAS_KEYS = {"max_per_issue", "items"}
+AREA_ITEM_KEYS = {"label", "title", "description", "apply_when", "why", "color"}
 
 # This script lives in <plugin root>/modules/readiness/hooks/. Chisel's SKILL.md is
 # looked up under the plugin root (and the project checkout), never by a path
@@ -214,9 +219,23 @@ def parse_schema(skill_md_path):
                 key, reason = bullet_match.groups()
                 disavowed[key] = reason.strip()
 
+    # Optional keys (both modes) bullet list, e.g.:
+    # Optional keys (both modes):
+    # - `areas` — the area-label taxonomy ...
+    # They are allowed in either mode but never written by the fences.
+    optional = set()
+    optional_match = re.search(
+        r"Optional keys \(both modes\):\n((?:.*\n?)+?)(?=\n\S|\Z)", section
+    )
+    if optional_match:
+        for line in optional_match.group(1).splitlines():
+            bullet_match = re.match(r"- `([^`]+)`", line)
+            if bullet_match:
+                optional.add(bullet_match.group(1))
+
     return {
-        "detached": {"allowed": detached_allowed},
-        "connected": {"allowed": connected_allowed, "disavowed": disavowed},
+        "detached": {"allowed": detached_allowed | optional},
+        "connected": {"allowed": connected_allowed | optional, "disavowed": disavowed},
         "state_label_keys": state_label_keys,
     }
 
@@ -402,6 +421,50 @@ def validate_config(data, schema):
                                 "path": None,
                             }
                         )
+        if key == "areas":
+            areas = chisel[key]
+            if not isinstance(areas, dict):
+                violations.append(
+                    {
+                        "message": (
+                            f"chisel.areas: expected an object, got "
+                            f"{type(areas).__name__}"
+                        ),
+                        "path": None,
+                    }
+                )
+            else:
+                for inner_key in areas.keys():
+                    if inner_key not in AREAS_KEYS:
+                        violations.append(
+                            {
+                                "message": (
+                                    f"chisel.areas.{inner_key}: unknown "
+                                    f"key under mode={mode}"
+                                ),
+                                "path": ("chisel", "areas", inner_key),
+                            }
+                        )
+                items = areas.get("items")
+                if isinstance(items, list):
+                    for idx, item in enumerate(items):
+                        if not isinstance(item, dict):
+                            continue  # shape errors are check-config's
+                        for inner_key in item.keys():
+                            if inner_key not in AREA_ITEM_KEYS:
+                                violations.append(
+                                    {
+                                        "message": (
+                                            f"chisel.areas.items[{idx}]."
+                                            f"{inner_key}: unknown key "
+                                            f"under mode={mode}"
+                                        ),
+                                        "path": (
+                                            "chisel", "areas", "items",
+                                            idx, inner_key,
+                                        ),
+                                    }
+                                )
         if key == "project":
             project = chisel[key]
             if not isinstance(project, dict):
@@ -448,12 +511,14 @@ def prune_config(data, violations):
         for step in path[:-1]:
             if isinstance(container, dict) and step in container:
                 container = container[step]
+            elif isinstance(container, list) and isinstance(step, int) and step < len(container):
+                container = container[step]
             else:
                 ok = False
                 break
         if ok and isinstance(container, dict) and path[-1] in container:
             del container[path[-1]]
-            removed.append(".".join(path))
+            removed.append(".".join(str(step) for step in path))
     return removed
 
 
