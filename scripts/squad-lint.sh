@@ -990,11 +990,11 @@ check_legacy_index_literal() {
 check_areas_fixture_schema() {
   local before="$VIOLATIONS" fx="scripts/fixtures/areas/config-13.json" sc="claude/core/schemas/areas.schema.json" t
   section "27. the chisel.areas fixture config matches areas.schema.json"
-  if [ ! -f "$sc" ]; then
-    fail "$sc: missing"
-  elif [ ! -f "$fx" ]; then
+  if [ ! -f "$fx" ]; then
     ok "no areas fixture in this tree; check skipped"
     return 0
+  elif [ ! -f "$sc" ]; then
+    fail "$sc: missing (the fixture $fx exists)"
   else
     t="$(mktemp)" || { fail "mktemp failed"; return 0; }
     if python3 -I -c 'import json,sys; json.dump(json.load(open(sys.argv[1]))["chisel"]["areas"], open(sys.argv[2],"w"))' "$fx" "$t" 2>/dev/null; then
