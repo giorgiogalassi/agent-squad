@@ -49,7 +49,7 @@ config shape):
 | L10 | Block (unresolved readiness blocker) | Chisel / apply verb | `squad-labels.sh blocked` | connected | untouched | untouched | — | **+ add** (idempotent) |
 | L11 | Unblock (blockers resolved) | Apply verb / human | `squad-labels.sh unblocked` | connected | untouched | untouched | untouched | **− remove** (idempotent) |
 | L12 | Create (apply bump label from `Kind:` / `Breaking:`) | Chisel | not script-performed (`create-ticket` verb; `CT-9` tests in `scripts/test-create-ticket.sh`) | connected | — | — | — | — |
-| L13 | Create (apply area labels) | Chisel | `squad-labels.sh ensure --labels` (definitions), then `create-ticket --extra-labels` (attach); tests in `scripts/test-chisel-areas-flow.sh` | connected | — | — | — | — |
+| L13 | Create (apply area labels) | Chisel | not script-performed (`ensure --labels` creates the definitions, the `create-ticket --extra-labels` verb attaches them; tested in `scripts/test-chisel-areas-flow.sh`) | connected | — | — | — | — |
 | D | Every step | Ralph / Cody | `squad-labels.sh` with `--handoff` (tests prefixed `D-`) | detached | n/a — `review_label` is a connected-only config field | simulated via handoff checklist line | simulated via handoff checklist line | simulated via handoff checklist line |
 
 L1 ensures the label definitions exist in the repo; L5 is the separate act of
