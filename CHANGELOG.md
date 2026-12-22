@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.52.0 — 2026-12-22
+
+### Added
+
+- [#869] Add check-drafts: validate Area lines, derive labels (#876; closes #869)
+
 ## 1.51.0 — 2026-12-22
 
 ### Added
