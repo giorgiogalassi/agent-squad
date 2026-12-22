@@ -8,7 +8,8 @@
 #   squad-run.sh run-row --issue <ID> --set <Column>=<value> [--set ...]
 #   squad-run.sh run-rename --issue <ID> --branch <new> [--base <b>] [--head <sha>]
 #                                                    a batch branch was renamed or squashed after Ralph (#479):
-#                                                    row Branch (+Base, +Head), stacked rows' Base, one progress line
+#                                                    Branch (+Base, +Head) of that row and of every row sharing its
+#                                                    branch, stacked rows' Base, one progress line
 #   squad-run.sh run-status --value <Status>         set the "Status:" header line
 #   squad-run.sh env-write --from <file>             replace cody-checkpoint.env atomically
 #   squad-run.sh where --file run|env                print the current copy's path
@@ -219,12 +220,15 @@ case "$VERB" in
     case "$BRANCH$NBASE$NHEAD" in *'|'*|*"
 "*) squad_fail 2 "--branch/--base/--head cannot contain '|' or a newline" ;; esac
     ANY=no
+    SNAP="$W/$REL.snap.$$"
     # All-or-nothing (#622): the rows are edited first, the progress line appended last; any
     # failure puts the write root's ralph-run.md back as it was (or removes the staged copy
     # when there was none, so reads fall back to the read root again).
     BK="$W/$REL.bak.$$"; HAD=0
+    mkdir -p "$W" && cp "$CUR" "$SNAP" || squad_fail 20 "cannot snapshot $REL"
     if [ -f "$W/$REL" ]; then cp "$W/$REL" "$BK" && HAD=1 || squad_fail 20 "cannot back up $REL"; fi
     rollback() {
+      rm -f "$SNAP"
       if [ "$HAD" = 1 ]; then mv -f "$BK" "$W/$REL"; else rm -f "$W/$REL" "$BK"; fi
     }
     run_set() {  # run_set <issue> <set>...: the run-row edit, in a subshell of this invocation
@@ -234,16 +238,28 @@ case "$VERB" in
     }
     SETA=("Branch=$BRANCH" "Head=$NHEAD"); [ -n "$NBASE" ] && SETA+=("Base=$NBASE")
     run_set "$ID" "${SETA[@]}" || { rc=$?; rollback; exit $rc; }
-    # Stacked rows named the old branch as their base.
-    if [ -n "$OLD" ] && [ "$OLD" != "$BRANCH" ]; then
-      for _i in $(OLDB="$OLD" awk '
+    # rows_with <column> <value>: the issue ids of the rows (as they were) holding that value.
+    rows_with() {
+      SQUAD_COL="$1" SQUAD_VAL="$2" awk '
         function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
         /^\|/ { n = split($0, c, "|")
-          if (!idx) { for (i = 2; i < n; i++) if (trim(c[i]) == "Base") idx = i; next }
-          if (idx && trim(c[idx]) == ENVIRON["OLDB"]) { v = trim(c[2]); sub(/^#/, "", v); print v } }' "$CUR"); do
+          if (!idx) { for (i = 2; i < n; i++) if (trim(c[i]) == ENVIRON["SQUAD_COL"]) idx = i; next }
+          if (idx && trim(c[idx]) == ENVIRON["SQUAD_VAL"]) { v = trim(c[2]); sub(/^#/, "", v); print v } }' "$SNAP"
+    }
+    # Rows sharing the old branch (a group or chain, #888) follow it; stacked rows named
+    # the old branch as their base.
+    if [ -n "$OLD" ] && [ "$OLD" != - ]; then
+      for _i in $(rows_with Branch "$OLD"); do
+        [ "$_i" = "$ID" ] && continue
+        run_set "$_i" "${SETA[@]}" || { rc=$?; rollback; exit $rc; }
+      done
+    fi
+    if [ -n "$OLD" ] && [ "$OLD" != "$BRANCH" ]; then
+      for _i in $(rows_with Base "$OLD"); do
         run_set "$_i" "Base=$BRANCH" || { rc=$?; rollback; exit $rc; }
       done
     fi
+    rm -f "$SNAP"
     if [ "$OLD" != "$BRANCH" ]; then DESC="branch renamed: $OLD -> $BRANCH"; else DESC="branch rewritten: $BRANCH"; fi
     # Row already in line (a repeat): nothing to record.
     if [ "$ANY" != yes ]; then rm -f "$BK"; unchanged; fi

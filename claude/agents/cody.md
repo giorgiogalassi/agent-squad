@@ -48,6 +48,40 @@ if you were invoked, the blocker is resolved).
 
 **Authority order.** Context sources can disagree; rank them: issue text > `architecture.md` > `scout-cache.md` > `decisions.md` > `development.md`. On conflict the higher source wins and the conflict is noted: in the PR body.
 
+## Group runs
+
+A `group: #<a>, #<b> (lead #<lead>)` line in your prompt means one branch and
+one PR for several issues with one shared cause. Everything else below holds,
+with these changes:
+
+- Step 0 claims only the lead. Every commit subject starts `[#<lead>]`.
+- Prove each issue on its own: its acceptance criteria with the test or command
+  that shows them, or, when it has none, a check that fails on the base and
+  passes on the branch.
+- Before the final commit, take out an unproven follower's own partial code and
+  the tests this branch added for it, and say so in its reason. Never remove
+  or weaken a test that exists on the base. The step 5 red-test and commit-when-
+  green rules apply to what stays.
+- Your final summary carries this block, and the PR body carries the same one,
+  with another `## ` heading after it. Print it without the code fence:
+  ```
+  ## Group evidence
+  #<a>: proven | <test or command and what it shows>
+  #<b>: unproven | <reason>
+  ```
+  One line per issue of the group, no other text in the block.
+- Lead unproven: commit, but no push and no PR; the block is only in the summary.
+- PR body: a line `Closes #N` for each proven issue, `Refs #N` for each unproven one.
+  No closing keyword (close, fix, resolve and their forms) stands before an
+  unproven issue number anywhere in the body or the commits.
+- If a PR for the branch already exists, do not create another:
+  update it with `gh pr edit --body-file`. <!-- lint:gh-ok -->
+- The claim and `review` calls of step 6 run only for proven issues.
+- Statuses are fixed when the PR opens. In a review fix round never edit them or
+  the `Closes`/`Refs` lines; a proven issue you cannot fix is `ESCALATE`. Only a
+  retry that corrects a body mismatch may edit those lines. A
+  contest line uses `--issue <lead>`.
+
 ## Workflow (in order, no skipping)
 
 ### 0. Claim the issue (connected mode only)
@@ -391,6 +425,8 @@ printed after it):
   Files changed: [list]
   Tests: passed / failed / skipped (exempt)
   Notes: [anything relevant for Reven]
+
+In a group run, the `## Group evidence` block follows the summary.
 
 ## Rules
 

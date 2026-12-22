@@ -336,6 +336,25 @@ check "run-rename: unknown row exits 10" 10 "$RC"
 sp "$V" run-rename --issue '#5'
 check "run-rename: missing --branch exits 2" 2 "$RC"
 
+# run-rename (#888): rows of a group share a branch; all of them follow. A third row is untouched.
+mkvault rg; V="$TMPROOT/rg"; RRF="$V/projects/proj/.squad/ralph-run.md"
+cat > "$RRF" <<'EOR'
+Status: running
+
+| Issue | Branch | Base | Attempts | Rounds | Reviewed | Verdict | State | Contests |
+|-------|--------|------|----------|--------|----------|---------|-------|----------|
+| #12 | 12-a | main | 1 | 0 | - | - | running | 0/- |
+| #14 | 12-a | main | 0 | 0 | - | - | pending | 0/- |
+| #15 | 15-c | main | 0 | 0 | - | - | pending | 0/- |
+EOR
+sp "$V" run-rename --issue '#14' --branch 12-new --head def5678 --base other
+check "run-rename shared: applied" 1 "$(printf '%s\n' "$OUT" | grep -c 'OUTCOME=applied')"
+check "run-rename shared: both rows renamed, with Base and Head" 2 "$(cnt "$RRF" '^\| #1[24] \| 12-new \| other \|.*\| def5678 \|$')"
+check "run-rename shared: third row unchanged" 1 "$(cnt "$RRF" '^\| #15 \| 15-c \| main \| 0 \| 0 \| - \| - \| pending \| 0/- \| - \|$')"
+check "run-rename shared: one progress line" 1 "$(cnt "$V/projects/proj/.squad/progress.txt" 'branch renamed: 12-a -> 12-new')"
+sp "$V" run-rename --issue '#14' --branch 12-new --head def5678 --base other
+check "run-rename shared: repeat is unchanged" 1 "$(printf '%s\n' "$OUT" | grep -c 'OUTCOME=unchanged')"
+
 # run-rename is all-or-nothing and resolves once per invocation (#622): a logging shim in front of
 # the real one counts the calls and fails `progress append` on demand.
 mkvault rb; V="$TMPROOT/rb"; RRF="$V/projects/proj/.squad/ralph-run.md"
@@ -352,7 +371,7 @@ BEFORE="$(cat "$RRF")"; : > "$TMPROOT/fail-append"; : > "$TMPROOT/shim.log"
 sp "$V" run-rename --issue '#5' --branch 5-renamed --head def5678
 check "run-rename: failed progress append exits 20" 20 "$RC"
 check "run-rename: failed append leaves ralph-run.md unchanged" "$BEFORE" "$(cat "$RRF")"
-check "run-rename: failed append leaves no stray file" 0 "$(ls "$(dirname "$RRF")" | grep -c 'bak\.\|tmp\.')"
+check "run-rename: failed append leaves no stray file" 0 "$(ls "$(dirname "$RRF")" | grep -c 'bak\.\|tmp\.\|snap\.')"
 check "run-rename: failed append wrote no progress line" 0 "$(cnt "$V/projects/proj/.squad/progress.txt" 'branch renamed')"
 rm -f "$TMPROOT/fail-append"; : > "$TMPROOT/shim.log"
 sp "$V" run-rename --issue '#5' --branch 5-renamed --head def5678

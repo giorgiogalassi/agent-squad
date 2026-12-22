@@ -124,5 +124,60 @@ check "D-2 detached re-run: unchanged" "0/unchanged/no" "$RC/$(key OUTCOME)/$(ke
 run "$TMPROOT/shimbin" apply --block "$BLK" --issue 9
 check "D-3 detached without --handoff: rc 2" "2" "$RC"
 
+# C- drift never changes, adds or removes a Closes/Refs line (#888)
+OLDBODY="$GH_STUB_BODY"
+export GH_STUB_BODY='## Summary
+- adds the foo flag
+
+Closes #12
+Refs #14'
+fixture connected
+write_block '## Description drift' '- line: Closes #12' '  to: Refs #12' '- line: Refs #14' '  to:' \
+  '- line: - adds the foo flag' '  to: - fixes: #14 too' '- add: Resolved owner/repo#14'
+run "$S" apply --block "$BLK" --pr 7
+check "C-1 refused items: unchanged, MISSED=4, no write" "0/unchanged/0/0/4/" \
+  "$RC/$(key OUTCOME)/$(key REPLACED)/$(key ADDED)/$(key MISSED)/$(cat "$GH_SHIM_LOG")"
+grep -q 'refused.*Closes #12' <<<"$ERR" && ok "C-1 stderr names a refused item" || bad "C-1 stderr [$ERR]"
+fixture connected
+write_block '## Description drift' '- add: CLOSE #14' '- add: Not acted on: the helper name reads badly' \
+  '- line: - adds the foo flag' '  to: - adds the foo flag (see #14, prefixes #3)'
+run "$S" apply --block "$BLK" --pr 7
+check "C-2 other text applies, refused one counted" "0/applied/1/1/1" "$RC/$(key OUTCOME)/$(key REPLACED)/$(key ADDED)/$(key MISSED)"
+check "C-2 Closes/Refs lines kept" $'Closes #12\nRefs #14' "$(grep -E '^(Closes|Refs|CLOSE|- CLOSE)' "$GH_EDIT_BODY")"
+export GH_STUB_BODY="$OLDBODY"
+fixture detached
+write_block '## Description drift' '- add: closed #14' '- add: extra'
+HO="$TMPROOT/handoff-c.md"
+run "$TMPROOT/shimbin" apply --block "$BLK" --issue 9 --handoff "$HO"
+check "C-3 detached: refused item not recorded" "0/1/1/0" "$RC/$(key ITEMS)/$(key MISSED)/$(grep -c 'closed #14' "$HO")"
+
+# C-4 GH-N, issue URL and bold forms are refused too
+fixture connected
+write_block '## Description drift' '- add: **Closes** #14' '- add: fixes GH-14' \
+  '- add: Resolves https://github.com/o/r/issues/14' '- add: **Refs:** #14'
+run "$S" apply --block "$BLK" --pr 7
+check "C-4 all refused" "0/unchanged/0/4/" "$RC/$(key OUTCOME)/$(key ADDED)/$(key MISSED)/$(cat "$GH_SHIM_LOG")"
+
+# U- unclose: a group PR that ends without approval closes nothing (#888)
+export GH_STUB_BODY=$'## Summary\r\n- Closes #9 is mentioned here\r\nCloses #12\r\nCloses #14\r\nRefs #15\r'
+fixture connected
+run "$S" unclose --pr 7
+check "U-1 unclose: rc/outcome/replaced" "0/applied/yes/2" "$RC/$(key OUTCOME)/$(key CHANGED)/$(key REPLACED)"
+check "U-1 only exact lines change" $'## Summary\n- Closes #9 is mentioned here\nRefs #12\nRefs #14\nRefs #15' "$(cat "$GH_EDIT_BODY")"
+export GH_STUB_BODY="$(cat "$GH_EDIT_BODY")"
+fixture connected
+run "$S" unclose --pr 7
+check "U-2 repeat: unchanged, no write" "0/unchanged/no/0/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(key REPLACED)/$(cat "$GH_SHIM_LOG")"
+run "$S" unclose
+check "U-3 without --pr: rc 2" "2" "$RC"
+export GH_STUB_BODY='Closes #12'
+fixture connected
+GH_STUB_RC=1 run "$S" unclose --pr 7
+check "U-4 gh pr edit fails: rc 20" "20" "$RC"
+fixture detached
+run "$TMPROOT/shimbin" unclose --pr 7
+check "U-5 detached: rc 10, no gh" "10/" "$RC/$(cat "$GH_SHIM_LOG")"
+export GH_STUB_BODY="$OLDBODY"
+
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]
