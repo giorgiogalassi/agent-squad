@@ -73,6 +73,7 @@
 3 scripts/test-squad-common.sh
 3 scripts/test-squad-env.sh
 3 scripts/test-squad-lore.sh
+3 scripts/test-ralph-select.sh
 3 scripts/test-squad-pr-desc.sh
 3 scripts/test-squad-stats.sh
 4 lore/scripts/test-lore-client.sh

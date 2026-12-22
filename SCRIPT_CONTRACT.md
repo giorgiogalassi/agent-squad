@@ -69,6 +69,20 @@ to `--out` (default: the batch dir). Stdout: `OUTCOME=applied|unchanged`, `CHANG
 written. Exit 2 usage, 10 refused (stderr: one `<draft key>: <reason>` line per refusal; no file
 written), 20 environment (config or drafts unreadable).
 
+## `ralph-select.sh` (#887)
+
+`claude/hooks/ralph-select.sh --area <name>|area:<name>`: the open issues of one area label, for
+`/ralph --area`. It reads with `gh` and takes the state and review label names from
+`chisel-config.json`; it writes nothing (`OUTCOME=unchanged`, `CHANGED=no`). Keys: `AREA` (the label
+as the tracker spells it), `BATCH_IDS` (comma list, ascending; absent when the batch is empty) and
+`SKIPPED_CONTAINER`, `SKIPPED_SPIKE`, `SKIPPED_BLOCKED`, `SKIPPED_REVIEW`, `SKIPPED_ACTIVE`,
+`SKIPPED_OPEN_BLOCKER` (comma lists, empty when none). An issue is listed under the first reason that
+applies, in that order. `SKIPPED_OPEN_BLOCKER` means an open blocker that is not in the batch; the
+rule repeats until nothing changes. It reads at most 200 issues and warns on stderr at 200. Exit 0
+done, 2 usage, 10 with `REASON=detached` (no `gh` call), `unknown-area` or `empty-batch` (`AREA` and
+the `SKIPPED_*` keys are still printed), 20 `gh` or `jq` failure, or `chisel-config.json` or a
+required `state_labels` key missing or unreadable.
+
 ## Exception: `squad-incidents.sh record`
 
 `record` writes nothing to stdout and always exits 0, even on its own I/O
