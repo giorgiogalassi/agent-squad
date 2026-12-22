@@ -83,6 +83,26 @@ done, 2 usage, 10 with `REASON=detached` (no `gh` call), `unknown-area` or `empt
 the `SKIPPED_*` keys are still printed), 20 `gh` or `jq` failure, or `chisel-config.json` or a
 required `state_labels` key missing or unreadable.
 
+## `squad-group-parse.sh` (#888)
+
+`claude/hooks/squad-group-parse.sh --from <file> --issues <n,n,...> --lead <n>`: read-only
+parser of Cody's `## Group evidence` block (heading to the next `## ` heading or end of file).
+Blank lines are ignored; every other line is `#<n>: proven | <evidence>` or
+`#<n>: unproven | <reason>`, one per issue of `--issues`. Keys: `OUTCOME=unchanged`,
+`CHANGED=no`, `PROVEN`, `UNPROVEN` (comma lists), `LEAD_PROVEN=yes|no` and one
+`REASON=<n> <text>` line per unproven issue (repeated key). Exit 0 ok, 2 usage (including a
+`--lead` outside `--issues` or a missing file; no stdout), 10 missing block, malformed line, or
+a missing, repeated or unknown issue (keys printed best effort, stderr names each problem).
+
+## `squad-pr-desc.sh apply`: refused drift items (#888)
+
+`claude/hooks/squad-pr-desc.sh` never changes, adds or removes a `Closes` or `Refs` line. It
+refuses a `line:`/`to:` pair (either side) or an `add:` item that holds one of `close`, `closes`,
+`closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved` or `refs` (whole word, any
+case), then optional spaces and `:`, then `#<number>` or `<owner>/<repo>#<number>`. A refused
+item is not applied or recorded, is counted in `MISSED` and is named on stderr. `MISSED` is
+emitted in both modes.
+
 ## Exception: `squad-incidents.sh record`
 
 `record` writes nothing to stdout and always exits 0, even on its own I/O
@@ -612,7 +632,8 @@ must guard it, because a return of 1 aborts them:
 (as `squad-progress where` did), the read root's copy only when the write root has none, so a
 vault checkout off its default branch (no write root, exit 10 from `lore root`) still answers from
 the read root. `run-rename` is all-or-nothing: it edits the rows, then appends the progress line
-last, and on any failure puts `ralph-run.md` back as it was. Every invocation resolves once
+last, and on any failure puts `ralph-run.md` back as it was. Every row sharing the old `Branch`
+(a group or chain, #888) gets the new `Branch`, `Head` and, when given, `Base`. Every invocation resolves once
 (`lore root --read` and `lore root`, one call each; `lore resolve` only when `run-rename` needs the
 project root for the Head sha); `run-rename` edits its rows in the same process. `env-write --from <file>`
 replaces `cody-checkpoint.env` atomically (temp file, then `mv`); emits `OUTCOME=applied|unchanged`,

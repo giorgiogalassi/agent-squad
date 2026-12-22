@@ -44,7 +44,8 @@ the cap of Phase 2e; missing means 2; `0` means the same as `--no-review`). Miss
 - `--area <name>`: connected only. The batch is the open issues of one area
   label (Phase 1). `<name>` and `area:<name>` are the same. It cannot be
   combined with `--parent` or issue IDs: refuse and stop. In detached mode,
-  refuse with one line and stop.
+  refuse with one line and stop. Issues with one shared cause can run as a
+  group (Phase 1, then **Groups**).
 - `--no-review`: skip Phase 2e for the whole batch; the batch then runs
   exactly as it did before review existed.
 - `--atlas`: opt-in. After an issue's review ends `APPROVED` (step 3 of
@@ -194,12 +195,26 @@ Without `--area`, a blocker outside the current batch (already merged,
 other repo) counts as resolved. With `--area`, a closed blocker counts as
 resolved (`blockedBy` still returns it).
 
+### Group shared causes (`--area` only)
+
+After the dependency and `Units:` edges and before the branches, read every
+selected issue body and propose groups. A group is 2 to 4 issues that one code
+change fixes: propose it only when you can name the one location (`file:line`,
+read in the code) whose change fixes every member. No member has an edge to an
+issue outside the group (a closed blocker is no edge). An issue with a
+`leftover of group` line in the full `progress.txt` (path from `where --file
+progress`) runs as a single. Every other issue is a single.
+
+Print each group with its issues, location and one-line cause, and ask once for
+all groups: accept, or name the groups to split into singles. With no user to
+ask, every issue runs as a single.
+
 ## Phase 1b: branch assignment
 
 ### Connected mode: one branch and one PR per sub-issue (stacked)
 
-No chain bundling. Every issue gets its own branch and PR, using the
-Phase 1 graph directly:
+No chain bundling for ungrouped issues. Every ungrouped issue gets its own
+branch and PR, using the Phase 1 graph directly (a group: see **Groups**):
 
 - **Branch name:** `<issue-id>-<short-description>`.
 - **Base:** in-degree-0 issues branch from `main`. A blocked issue
@@ -524,7 +539,8 @@ After 3 attempts (stalls + retryable failures share the counter):
 
 For each chain (connected component with ≥2 issues; singletons never),
 once every issue in it finished Phase 2 successfully, run once, branches
-in bottom-to-top topological order:
+in bottom-to-top topological order (a shared branch listed once; fewer than
+two branches: skip):
 
 ```bash
 gh stack init <branch-1> ... <branch-N>
@@ -788,6 +804,48 @@ issue's state, labels or `ralph-run.md` row. A failure of any kind
 for the report as `[ID] atlas failed: <reason>` and the batch continues;
 Atlas never escalates, retries or fails the batch.
 
+## Groups
+
+These rules apply only to an accepted group. They replace the per-issue rules
+of Phases 1b to 3 where they differ.
+
+- **Rows and branch:** one `ralph-run.md` row per member, adjacent, with the
+  same `Branch` and base `main`. The lead is the lowest issue number; the branch
+  is `<lead>-<short-description>`. On resume of an `--area` run, rows that
+  share a `Branch` are that group; do not group again.
+- **2a:** one Cody run and one PR. Give Cody the full text of every member and
+  the line `group: #<a>, #<b> (lead #<lead>)`. Commits carry `[#<lead>]`, so
+  2b checks the lead's ID. `Size: large` on any member applies to the run.
+- **2b:** `Attempts` lives on the lead's row. After every implementation run
+  (not a review fix or `small` run), save Cody's summary to a `mktemp` file and run
+  ```bash
+  bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-group-parse.sh --from <file> --issues <a,b> --lead <lead>
+  ```
+  Read `PROVEN`, `UNPROVEN`, `LEAD_PROVEN` and each `REASON`. Act on the exit code:
+
+  | Exit | Action |
+  |------|--------|
+  | 0 | `LEAD_PROVEN=yes` and the 2b checks pass: success. `LEAD_PROVEN=no`: a retryable failure. |
+  | 2 | Bad call: fix the call and retry once, else treat as exit 10. |
+  | 10 | A failed attempt (stall rules). |
+
+  A group has no no-op success. `PROVEN` and `UNPROVEN` are fixed at success.
+  For each unproven member: set its row `State=skipped` and
+  `squad-lore progress append` `[#N] leftover of group #<lead>: <reason>` (the
+  text of its `REASON`). For each proven member, record the usual
+  `resolved. PR:` line.
+- **Lead not proven** after the last attempt, or an immediate escalation: no PR.
+  Escalate the lead through 2c. Every other member is `skipped` with a leftover
+  line (reason: its `REASON`, else `lead #<lead> not proven`) and is not
+  escalated.
+- **Structural trail:** once, with `--issue <lead>`.
+- **2e:** once per group, on the lead's row (`Attempts`, `Rounds`, `Reviewed`,
+  `Verdict`, `Contests`). Reven and each fix-round Cody get every member's text
+  and the `group:` line; Reven also gets the `## Group evidence` block. Copy the
+  final state to every proven member. Label calls (`needs-review`, or
+  `escalate` after the PR opened) run once per proven member, never for an
+  unproven one.
+
 ## Phase 3: end of batch report
 
 Detached: first set `Status: executed` in the batch file. Set `Status: complete` with `squad-run.sh run-status`.
@@ -801,6 +859,7 @@ Detached: first set `Status: executed` in the batch file. Set `Status: complete`
   Atlas:     [#12 <page path>, #14 failed: <reason>]   (only with --atlas)
   Escalated: [#13] -- <reason>
   Skipped:   [#15] -- blocked by escalated issue
+  Leftovers: [#16 of group #14 -- <reason>]   (unproven group members; omit when empty)
   Queued last: [#31, ...]   (risk issues created from review notes; omit when empty)
   Notes:     one line per note, `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`   (omit when none)
 

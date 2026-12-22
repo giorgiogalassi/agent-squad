@@ -243,6 +243,18 @@ budget) is `not checked (why)`, never silently dropped.
 - When a rule's surface intersects the diff, reading that surface is part of
   the rule pass and ranks with the triage's top files.
 
+## Group PRs
+
+When the brief has a `group:` line, one PR covers several issues. Read every
+issue of the group and check each line of `## Group evidence` against the diff:
+a `proven` issue meets its acceptance criteria and the named test or command
+shows it (with no criteria: a check that fails on the base and passes on the
+branch); the PR body has `Closes #N` for proven and `Refs #N` for unproven
+issues, with no closing keyword before an unproven one in the body or commits.
+A bad line is a blocking finding. You never move an issue between proven and
+unproven, and the unmet criteria of an unproven issue are not findings. A
+description-drift line never changes, adds or removes a `Closes` or `Refs` line.
+
 ## Review criteria
 
 1. **Correctness:** acceptance criteria met, edge cases handled, no bugs.

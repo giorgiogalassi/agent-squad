@@ -124,5 +124,32 @@ check "D-2 detached re-run: unchanged" "0/unchanged/no" "$RC/$(key OUTCOME)/$(ke
 run "$TMPROOT/shimbin" apply --block "$BLK" --issue 9
 check "D-3 detached without --handoff: rc 2" "2" "$RC"
 
+# C- drift never changes, adds or removes a Closes/Refs line (#888)
+OLDBODY="$GH_STUB_BODY"
+export GH_STUB_BODY='## Summary
+- adds the foo flag
+
+Closes #12
+Refs #14'
+fixture connected
+write_block '## Description drift' '- line: Closes #12' '  to: Refs #12' '- line: Refs #14' '  to:' \
+  '- line: - adds the foo flag' '  to: - fixes: #14 too' '- add: Resolved owner/repo#14'
+run "$S" apply --block "$BLK" --pr 7
+check "C-1 refused items: unchanged, MISSED=4, no write" "0/unchanged/0/0/4/" \
+  "$RC/$(key OUTCOME)/$(key REPLACED)/$(key ADDED)/$(key MISSED)/$(cat "$GH_SHIM_LOG")"
+grep -q 'refused.*Closes #12' <<<"$ERR" && ok "C-1 stderr names a refused item" || bad "C-1 stderr [$ERR]"
+fixture connected
+write_block '## Description drift' '- add: CLOSE #14' '- add: Not acted on: the helper name reads badly' \
+  '- line: - adds the foo flag' '  to: - adds the foo flag (see #14, prefixes #3)'
+run "$S" apply --block "$BLK" --pr 7
+check "C-2 other text applies, refused one counted" "0/applied/1/1/1" "$RC/$(key OUTCOME)/$(key REPLACED)/$(key ADDED)/$(key MISSED)"
+check "C-2 Closes/Refs lines kept" $'Closes #12\nRefs #14' "$(grep -E '^(Closes|Refs|CLOSE|- CLOSE)' "$GH_EDIT_BODY")"
+export GH_STUB_BODY="$OLDBODY"
+fixture detached
+write_block '## Description drift' '- add: closed #14' '- add: extra'
+HO="$TMPROOT/handoff-c.md"
+run "$TMPROOT/shimbin" apply --block "$BLK" --issue 9 --handoff "$HO"
+check "C-3 detached: refused item not recorded" "0/1/1/0" "$RC/$(key ITEMS)/$(key MISSED)/$(grep -c 'closed #14' "$HO")"
+
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

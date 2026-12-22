@@ -12,6 +12,8 @@
 #     to: <replacement line; empty removes the line>
 #   - add: <new bullet text, appended as "- <text>" when not already present>
 #   - none: <reason>
+# An item whose line:, to: or add: text has a closing keyword or Refs before an
+# issue number is refused (#888): not applied, counted in MISSED, named on stderr.
 # A block with `none:` and no other item changes nothing. A missing section,
 # or a section with no valid item, is a precondition failure (10): the
 # section is mandatory in every Reven review.
@@ -21,7 +23,7 @@
 # exact whole-line match, first occurrence; unmatched `line:` items are
 # counted in MISSED and left for the caller to report, never guessed.
 # Detached: zero gh calls; appends one checklist line per item to --handoff.
-# Emits: OUTCOME, CHANGED, REPLACED, ADDED, MISSED (connected) or ITEMS
+# Emits: OUTCOME, CHANGED, REPLACED, ADDED, MISSED (connected) or ITEMS, MISSED
 # (detached). Exit: 0 ok, 2 usage, 10 block missing/invalid, 20 gh/io failure.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
@@ -73,6 +75,27 @@ if [ "$NL" -eq 0 ] && [ "$NA" -eq 0 ] && [ -z "$NONE" ]; then
   squad_fail 10 "Description drift section has no valid item (line/to, add or none: <reason>)"
 fi
 
+# --- refuse items that touch Closes/Refs (rule: SCRIPT_CONTRACT.md) -----------
+CLOSING_RE='(^|[^a-z0-9_])(close[sd]?|fix(es|ed)?|resolve[sd]?|refs)[[:space:]]*:?[[:space:]]*([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
+closing() {
+  local low; low="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  [[ "$low" =~ $CLOSING_RE ]]
+}
+REFUSED=0
+refuse() { REFUSED=$((REFUSED+1)); printf 'refused (closing keyword or Refs): %s\n' "$1" >&2; }
+KO=(); KN=(); KA=(); i=0
+while [ "$i" -lt "$NL" ]; do
+  if closing "${OLD[$i]}" || closing "${NEW[$i]}"; then refuse "${OLD[$i]} -> ${NEW[$i]}"
+  else KO[${#KO[@]}]="${OLD[$i]}"; KN[${#KN[@]}]="${NEW[$i]}"; fi
+  i=$((i+1))
+done
+i=0
+while [ "$i" -lt "$NA" ]; do
+  if closing "${ADD[$i]}"; then refuse "${ADD[$i]}"; else KA[${#KA[@]}]="${ADD[$i]}"; fi
+  i=$((i+1))
+done
+NL=${#KO[@]}; NA=${#KA[@]}
+
 squad_resolve || squad_fail_incident squad-pr-desc 20 "cannot resolve project paths"
 
 # --- detached: record only, no gh calls of any kind --------------------------
@@ -81,18 +104,19 @@ if [ "$TRACKER_MODE" != connected ]; then
   [ -n "$ISSUE" ] || squad_fail 2 "--issue is required in detached mode"
   CH=no; i=0
   while [ "$i" -lt "$NL" ]; do
-    squad_record_local "$HANDOFF" "- [ ] PR description of $ISSUE: replace \"${OLD[$i]}\" with \"${NEW[$i]}\""; rc=$?
+    squad_record_local "$HANDOFF" "- [ ] PR description of $ISSUE: replace \"${KO[$i]}\" with \"${KN[$i]}\""; rc=$?
     case "$rc" in 0) CH=yes ;; 1) ;; *) squad_fail 20 "cannot write handoff $HANDOFF" ;; esac
     i=$((i+1))
   done
   i=0
   while [ "$i" -lt "$NA" ]; do
-    squad_record_local "$HANDOFF" "- [ ] PR description of $ISSUE: add bullet \"${ADD[$i]}\""; rc=$?
+    squad_record_local "$HANDOFF" "- [ ] PR description of $ISSUE: add bullet \"${KA[$i]}\""; rc=$?
     case "$rc" in 0) CH=yes ;; 1) ;; *) squad_fail 20 "cannot write handoff $HANDOFF" ;; esac
     i=$((i+1))
   done
   if [ "$CH" = yes ]; then OUT=recorded-local; else OUT=unchanged; fi
   squad_emit OUTCOME "$OUT"; squad_emit CHANGED "$CH"; squad_emit ITEMS "$((NL+NA))"
+  squad_emit MISSED "$REFUSED"
   exit 0
 fi
 
@@ -100,7 +124,7 @@ fi
 [ -n "$PR" ] || squad_fail 2 "--pr is required in connected mode"
 if [ "$NL" -eq 0 ] && [ "$NA" -eq 0 ]; then
   squad_emit OUTCOME unchanged; squad_emit CHANGED no
-  squad_emit REPLACED 0; squad_emit ADDED 0; squad_emit MISSED 0
+  squad_emit REPLACED 0; squad_emit ADDED 0; squad_emit MISSED "$REFUSED"
   exit 0
 fi
 BODY="$(gh pr view "$PR" --json body -q .body)" || squad_fail_incident squad-pr-desc 20 "gh pr view $PR failed"
@@ -112,9 +136,9 @@ while IFS= read -r raw || [ -n "$raw" ]; do
   l="${raw%$'\r'}"; out="$l"; drop=0; i=0
   while [ "$i" -lt "$NL" ]; do
     case " $USED " in *" $i "*) ;; *)
-      if [ "$l" = "${OLD[$i]}" ]; then
+      if [ "$l" = "${KO[$i]}" ]; then
         USED="$USED $i"; REPLACED=$((REPLACED+1))
-        if [ -n "${NEW[$i]}" ]; then out="${NEW[$i]}"; else drop=1; fi
+        if [ -n "${KN[$i]}" ]; then out="${KN[$i]}"; else drop=1; fi
         break
       fi ;;
     esac
@@ -124,10 +148,10 @@ while IFS= read -r raw || [ -n "$raw" ]; do
 done <<EOB
 $BODY
 EOB
-MISSED=$((NL-REPLACED)); ADDED=0; i=0
+MISSED=$((NL-REPLACED+REFUSED)); ADDED=0; i=0
 while [ "$i" -lt "$NA" ]; do
-  if ! grep -qxF -- "- ${ADD[$i]}" "$TMP"; then
-    printf '%s\n' "- ${ADD[$i]}" >> "$TMP"; ADDED=$((ADDED+1))
+  if ! grep -qxF -- "- ${KA[$i]}" "$TMP"; then
+    printf '%s\n' "- ${KA[$i]}" >> "$TMP"; ADDED=$((ADDED+1))
   fi
   i=$((i+1))
 done
