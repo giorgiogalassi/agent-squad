@@ -118,5 +118,5 @@ printf '{"batch_id":"c1","created":{"D2":{"key":"#2","url":"u"}}}' > "$B/created
 run "$B" >/dev/null 2>&1; rc=$?
 [ "$rc" = 0 ] && ok "unreadable draft of an already created issue is skipped" || bad "corrupt created draft: rc=$rc"
 
-echo "passed=$PASS" failed=$FAIL"
+echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]
