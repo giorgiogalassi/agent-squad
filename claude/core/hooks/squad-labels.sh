@@ -149,7 +149,7 @@ finish() {  # finish <outcome> <changed> <from> <to>
 }
 
 if [ "$VERB" = ensure ]; then
-  LIST="$(gh label list -R "$REPO" --json name)" || squad_fail_incident squad-labels 20 "gh label list failed"
+  LIST="$(gh label list -R "$REPO" --limit 1000 --json name)" || squad_fail_incident squad-labels 20 "gh label list failed"
   HAVE="$(printf '%s' "$LIST" | names_of)"
   CREATED=""
   for n in "$L_RV" "$L_IP" "$L_IR" "$L_BL"; do

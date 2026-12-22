@@ -50,7 +50,8 @@ touched. The state/review-label step runs as without the flag. Besides `OUTCOME`
 names, empty when none. Exit 2 (nothing created): an unreadable file, a line that
 is not 3 tab-separated fields or has an empty label name (stderr names the line),
 `--sync` without `--labels`. Detached mode makes no tracker call
-(`OUTCOME=unchanged`). Without `--labels` the verb is unchanged.
+(`OUTCOME=unchanged`); there the file is still validated (exit 2 on a bad file) but
+`LABELS_CREATED` and `LABELS_UPDATED` are absent, not empty. Without `--labels` the verb is unchanged.
 
 ## Exception: `squad-incidents.sh record`
 

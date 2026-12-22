@@ -80,7 +80,12 @@ json_names() {
 case "$1 $2" in
   "repo view") echo "$line" >> "$GH_READ_LOG"; echo '{"nameWithOwner":"fixture-owner/fixture-repo"}' ;;
   "issue view") echo "$line" >> "$GH_READ_LOG"; echo "{\"labels\":[$(json_names "${GH_STUB_LABELS:-}")]}" ;;
-  "label list") echo "$line" >> "$GH_READ_LOG"; echo "[$(json_names "${GH_STUB_EXISTING:-}")]" ;;
+  "label list")
+    echo "$line" >> "$GH_READ_LOG"
+    # Like gh: only the first --limit labels (default 30) are returned.
+    lim=30; prev=""
+    for a in "$@"; do [ "$prev" = "--limit" ] && lim="$a"; prev="$a"; done
+    echo "[$(json_names "$(printf '%s' "${GH_STUB_EXISTING:-}" | tr ',' '\n' | head -n "$lim" | paste -sd, -)")]" ;;
   "issue edit"|"issue comment"|"label create"|"label edit")
     echo "$line" >> "$GH_SHIM_LOG"
     # GH_STUB_FAIL_CALL=N fails only the Nth write call in the log.
@@ -144,6 +149,11 @@ check "L1 labels sync: keys" "area:okf/area:config" "$(key LABELS_CREATED)/$(key
 : > "$GH_SHIM_LOG"
 GH_STUB_EXISTING="$ALL,area:okf,area:config" lab "$TMPROOT/$C" ensure --labels "$AL"
 check "L1 labels: all present is unchanged" "0/unchanged/no/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(writes)"
+# More than 30 repo labels: the list call must pass --limit or labels past 30 look missing.
+: > "$GH_SHIM_LOG"
+MANY="$ALL"; for i in $(seq 1 40); do MANY="$MANY,filler-$i"; done
+GH_STUB_EXISTING="$MANY,area:okf,area:config" lab "$TMPROOT/$C" ensure --labels "$AL"
+check "L1 labels: >30 repo labels, existing area labels still seen" "0/unchanged/no/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(writes)"
 printf 'area:okf%s0e8a16\n' "$TAB" > "$TMPROOT/bad.tsv"
 GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure --labels "$TMPROOT/bad.tsv"
 check "L1 labels: malformed line exits 2, nothing created" "2/" "$RC/$(writes)"
