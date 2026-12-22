@@ -53,6 +53,22 @@ is not 3 tab-separated fields or has an empty label name (stderr names the line)
 (`OUTCOME=unchanged`); there the file is still validated (exit 2 on a bad file) but
 `LABELS_CREATED` and `LABELS_UPDATED` are absent, not empty. Without `--labels` the verb is unchanged.
 
+## `chisel-areas.py check-config` and `check-drafts`
+
+`python3 claude/modules/readiness/hooks/chisel-areas.py check-config --config <file>` validates
+the `chisel.areas` block. Stdout: `OUTCOME=unchanged`, `CHANGED=no`, `AREAS=<n>`,
+`MAX_PER_ISSUE=<n>`. Exit 0 valid (absent block or `items: []` means off, `AREAS=0`), 10 refused
+(stderr: one line per refusal naming the field and value), 2 usage, 20 the config cannot be read.
+
+`chisel-areas.py check-drafts --config <file> --batch-dir <dir> [--out <dir>]` runs the same
+checks, then validates the `Area:` line right after `Kind:` in every `D*.json` draft that
+`created.json` does not list. Every draft is validated before any file is written. It writes
+`<Dn>.areas` (one label per line, empty for `Area: none`) and `labels.tsv` (`label<TAB>color<TAB>description`)
+to `--out` (default: the batch dir). Stdout: `OUTCOME=applied|unchanged`, `CHANGED=yes|no`,
+`DRAFTS_CHECKED`, `DRAFTS_NONE`, `LABELS` (counts). Areas off: exit 0, `OUTCOME=unchanged`, nothing
+written. Exit 2 usage, 10 refused (stderr: one `<draft key>: <reason>` line per refusal; no file
+written), 20 environment (config or drafts unreadable).
+
 ## Exception: `squad-incidents.sh record`
 
 `record` writes nothing to stdout and always exits 0, even on its own I/O

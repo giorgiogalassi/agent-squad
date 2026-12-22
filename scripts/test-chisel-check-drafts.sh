@@ -53,6 +53,13 @@ out="$(run "$B" 2>&1)"; rc=$?
 [ "$(wc -l < "$B/labels.tsv" | tr -d ' ')" = 3 ] && grep -q "$(printf 'area:ci-release\t0e8a16\tthe ci-release area')" "$B/labels.tsv" && ok "labels.tsv has 3 lines with color and description" || bad "labels.tsv: $(cat "$B/labels.tsv")"
 [ ! -e "$B/D1.areas" ] && ok "container D1 gets no .areas file" || bad "D1.areas exists"
 
+# The documented order (SKILL.md): Area directly after Kind, then Breaking/Size/Premises/Reason.
+B="$TMP/b5"; mk "$B" 'D2=Body\nKind: behaviour\nArea: okf\nBreaking: yes\nSize: large\nPremises: P1 (trigger a:1; state a:2)\nReason: x'
+out="$(run "$B" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$B/D2.areas")" = "area:okf" ] && ok "documented line order passes" || bad "documented order: rc=$rc $out"
+B="$TMP/r9"; mk "$B" 'D2=Kind: behaviour\nSize: large\nArea: okf'
+refused "Size between Kind and Area refused" "D2: missing" "$B"
+
 B="$TMP/b2"; mk "$B" 'D2=Kind: fix\nArea: area:okf'
 run "$B" >/dev/null 2>&1; [ "$(cat "$B/D2.areas")" = "area:okf" ] && ok "full label normalised" || bad "full label"
 
