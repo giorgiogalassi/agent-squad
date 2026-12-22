@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.56.0 — 2026-12-22
+
+### Added
+
+- [#888] Group issues with one shared cause in area runs (#890; closes #888)
+
 ## 1.55.0 — 2026-12-22
 
 ### Added
