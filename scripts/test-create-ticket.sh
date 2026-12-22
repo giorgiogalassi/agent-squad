@@ -175,5 +175,22 @@ grep -q -- '--label enhancement --label breaking-change' "$GH_SHIM_LOG" || grep 
 bumpcase a9g - -
 grep -qE -- '--label (bug|enhancement|breaking-change)' "$GH_SHIM_LOG"; check "CT-9 no Kind -> no bump label" 1 $?
 
+# CT-10 --extra-labels (#868)
+fresh a10 true; mkdraft D1 "Slice" "$(printf 'Body\nKind: behaviour\n')" - - -
+printf 'area:okf\n\narea:privacy\nenhancement\n' > "$TMP/extra.txt"
+run --draft "$B/D1.json" --batch-dir "$B" --extra-labels "$TMP/extra.txt"
+check "CT-10 exit" 0 "$RC"
+check "CT-10 create carries extras once, plus bump" 1 "$(grep 'issue create' "$GH_SHIM_LOG" | grep -c -- '--label area:okf --label area:privacy')"
+check "CT-10 bump label not duplicated" 1 "$(grep 'issue create' "$GH_SHIM_LOG" | grep -o -- '--label enhancement' | wc -l | tr -d ' ')"
+fresh a10b true; mkdraft D1 "Slice" "$(printf 'Body\nKind: behaviour\n')" - - -
+run --draft "$B/D1.json" --batch-dir "$B"; BASE_CALL="$(grep 'issue create' "$GH_SHIM_LOG")"
+fresh a10c true; mkdraft D1 "Slice" "$(printf 'Body\nKind: behaviour\n')" - - -
+: > "$TMP/empty.txt"
+run --draft "$B/D1.json" --batch-dir "$B" --extra-labels "$TMP/empty.txt"
+check "CT-10 empty file: same call as without the flag" "$BASE_CALL" "$(grep 'issue create' "$GH_SHIM_LOG")"
+fresh a10d true; mkdraft D1 "Slice" "Body" - - -
+run --draft "$B/D1.json" --batch-dir "$B" --extra-labels "$TMP/nope.txt"
+check "CT-10 missing file: exit 2, nothing created" "2/0" "$RC/$(creates)"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

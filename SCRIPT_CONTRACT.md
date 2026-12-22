@@ -37,6 +37,21 @@ gh and git exit codes are never passed through (gh's own 4 means auth
 required; it surfaces as 20). Stderr carries one human-readable reason
 line.
 
+## `squad-labels.sh ensure --labels` (area labels)
+
+`squad-labels.sh ensure [--labels <tsv> [--sync]]`. `--labels` names a file of
+`label<TAB>color<TAB>description` lines (blank lines ignored; the module that owns
+the taxonomy writes it, core opens no module config, ADR-0006). `ensure` creates
+each listed label that is missing, with its color and description; an existing
+label is never changed or deleted. `--sync` (only with `--labels`) also updates the
+color and description of listed labels that exist. Labels not in the file are never
+touched. The state/review-label step runs as without the flag. Besides `OUTCOME` and
+`CHANGED` it emits `LABELS_CREATED` and `LABELS_UPDATED`: comma-separated label
+names, empty when none. Exit 2 (nothing created): an unreadable file, a line that
+is not 3 tab-separated fields or has an empty label name (stderr names the line),
+`--sync` without `--labels`. Detached mode makes no tracker call
+(`OUTCOME=unchanged`). Without `--labels` the verb is unchanged.
+
 ## Exception: `squad-incidents.sh record`
 
 `record` writes nothing to stdout and always exits 0, even on its own I/O
@@ -460,7 +475,7 @@ tracker CLIs and MCP tools, including quoted and variable-prefixed paths
 
 ## The `create-ticket` verb
 
-`claude/core/hooks/create-ticket --draft <file> --batch-dir <dir> [--config <file>] [--blocked-label <label>]` creates one
+`claude/core/hooks/create-ticket --draft <file> --batch-dir <dir> [--config <file>] [--blocked-label <label>] [--extra-labels <file>]` creates one
 ticket from a draft (#542; ADR-0002, ADR-0003). Chisel writes drafts and calls it per draft in
 topological order; Chisel itself runs no tracker CLI. The tracker comes from the config
 (`--config`, else `<SQUAD_DIR>/config.json`, default `github`) and selects
@@ -480,7 +495,9 @@ topological order; Chisel itself runs no tracker CLI. The tracker comes from the
   readiness verdict is `blocked`, the blocked state label (`--blocked-label`, else `blocked`; Chisel passes
   `state_labels.blocked` from its config, core opens no module config, ADR-0006). The issue does
   not exist yet, so `squad-labels.sh` cannot apply it. File missing or invalid: no label,
-  `READINESS=missing`.
+  `READINESS=missing`. `--extra-labels <file>` (one label per line, blank lines ignored) adds
+  every listed label to the others, deduplicated; without the flag nothing changes. A missing or
+  unreadable file exits 2 and creates nothing.
 - GitHub: `gh issue create --title --body [--parent <n>] [--blocked-by <n>,...] [--label <l>]...`
   (`--repo` only when the config sets `github.repo`), then `gh project item-add <number> --owner
   <owner> --url <url>` when `meta.project` (`<owner>/<number>`) is set. Writes go through

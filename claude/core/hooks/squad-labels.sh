@@ -3,7 +3,7 @@
 # Contract: SCRIPT_CONTRACT.md. Bash 3.2 compatible; no jq needed.
 #
 # Usage:
-#   squad-labels.sh ensure   [--handoff <p>]
+#   squad-labels.sh ensure   [--labels <tsv> [--sync]] [--handoff <p>]
 #   squad-labels.sh claim    --issue <n> [--handoff <p>]
 #   squad-labels.sh review   --issue <n> [--handoff <p>]
 #   squad-labels.sh escalate --issue <n> --reason <text> [--handoff <p>]
@@ -29,6 +29,11 @@
 #             the other labels are untouched); both are idempotent. blocked is
 #             the readiness gate's label (row L10), escalate stays the
 #             retry-budget path (row L4).
+# ensure --labels <tsv> (`label<TAB>color<TAB>description` per line, blank lines ignored) also
+#   creates each listed label that is missing; an existing one is left alone unless --sync (only
+#   with --labels) updates its color and description. Labels not in the file are never touched.
+#   A bad file or line exits 2 before any label is created. Emits LABELS_CREATED and
+#   LABELS_UPDATED (comma-separated names, empty when none). Core reads no module config.
 # Detached: zero gh calls; appends a checklist line to --handoff (required).
 # Exit: 0 ok, 2 usage, 10 illegal transition or no project mapped, 20 gh/io failure.
 
@@ -39,22 +44,34 @@ VERB="${1:-}"
 shift
 case "$VERB" in ensure|claim|review|escalate|needs-review|blocked|unblocked) ;; *) squad_fail 2 "unknown verb '$VERB'" ;; esac
 
-ISSUE=""; REASON=""; HANDOFF=""; HAVE_REASON=0
+ISSUE=""; REASON=""; HANDOFF=""; HAVE_REASON=0; LABELS_FILE=""; SYNC=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --issue|--reason|--handoff)
+    --issue|--reason|--handoff|--labels)
       [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
       case "$1" in
         --issue) ISSUE="$2" ;;
         --reason) REASON="$2"; HAVE_REASON=1 ;;
         --handoff) HANDOFF="$2" ;;
+        --labels) LABELS_FILE="$2" ;;
       esac
       shift 2 ;;
+    --sync) SYNC=1; shift ;;
     *) squad_fail 2 "unknown argument '$1'" ;;
   esac
 done
 if [ "$VERB" != ensure ]; then
   [ -n "$ISSUE" ] || squad_fail 2 "$VERB requires --issue"
+fi
+[ "$SYNC" = 0 ] || [ -n "$LABELS_FILE" ] || squad_fail 2 "--sync requires --labels"
+[ -z "$LABELS_FILE" ] || [ "$VERB" = ensure ] || squad_fail 2 "--labels is only for ensure"
+LABEL_ROWS=""
+if [ -n "$LABELS_FILE" ]; then
+  [ -f "$LABELS_FILE" ] && [ -r "$LABELS_FILE" ] || squad_fail 2 "labels file not readable: $LABELS_FILE"
+  # Validate every line before anything is created: 3 tab-separated fields, a non-empty name.
+  BADLINE="$(tr -d '\r' < "$LABELS_FILE" | awk -F'\t' 'NF && !(NF==1 && $1=="") && (NF!=3 || $1=="") { print NR ": " $0; exit }')"
+  [ -z "$BADLINE" ] || squad_fail 2 "malformed --labels line $BADLINE"
+  LABEL_ROWS="$(tr -d '\r' < "$LABELS_FILE" | awk -F'\t' 'NF==3 && !seen[$1]++')"
 fi
 if [ "$VERB" = escalate ]; then
   [ "$HAVE_REASON" = 1 ] && [ -n "$REASON" ] || squad_fail 2 "escalate requires --reason"
@@ -142,9 +159,35 @@ if [ "$VERB" = ensure ]; then
     CREATED="$CREATED$n
 "
   done
-  if [ -n "$CREATED" ]; then OUT=applied; CH=yes; else OUT=unchanged; CH=no; fi
+  UPDATED=""
+  if [ -n "$LABEL_ROWS" ]; then
+    HAVE="$HAVE
+$CREATED"
+    TAB="$(printf '\t')"
+    while IFS= read -r row; do
+      lname="${row%%"$TAB"*}"; rest="${row#*"$TAB"}"
+      lcolor="${rest%%"$TAB"*}"; ldesc="${rest#*"$TAB"}"
+      lcolor="${lcolor#\#}"
+      if in_list "$HAVE" "$lname"; then
+        [ "$SYNC" = 1 ] || continue
+        squad_gh_write label edit "$lname" -R "$REPO" --color "$lcolor" --description "$ldesc" \
+          || squad_fail_incident squad-labels 20 "gh label edit $lname failed"
+        UPDATED="$UPDATED$lname
+"
+      else
+        squad_gh_write label create "$lname" -R "$REPO" --color "$lcolor" --description "$ldesc" \
+          || squad_fail_incident squad-labels 20 "gh label create $lname failed"
+        CREATED="$CREATED$lname
+"
+      fi
+    done <<EOR
+$LABEL_ROWS
+EOR
+  fi
+  if [ -n "$CREATED" ] || [ -n "$UPDATED" ]; then OUT=applied; CH=yes; else OUT=unchanged; CH=no; fi
   squad_emit OUTCOME "$OUT"; squad_emit CHANGED "$CH"
   squad_emit LABELS_CREATED "$(join "$CREATED")"
+  squad_emit LABELS_UPDATED "$(join "$UPDATED")"
   exit 0
 fi
 

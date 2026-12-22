@@ -5,6 +5,7 @@
 #
 # Usage:
 #   create-ticket --draft <file> --batch-dir <dir> [--config <file>] [--blocked-label <label>]
+#                 [--extra-labels <file>]
 #   create-ticket --preflight --batch-dir <dir> [--config <file>]
 #
 # Config: --config, else <SQUAD_DIR>/config.json; no file means tracker `github`. `tracker`
@@ -25,7 +26,9 @@
 #      result next to the draft (<draft dir>/<draft basename without .json>.readiness.json) has
 #      verdict `blocked`, the blocked state label (--blocked-label, else `blocked`; core reads no
 #      module config, Chisel passes the label from its own). That file
-#      missing or unreadable: no label, READINESS=missing
+#      missing or unreadable: no label, READINESS=missing. --extra-labels <file> (one label per
+#      line, blank lines ignored, deduplicated with the rest) adds every listed label; the file
+#      is read as given (core opens no module config); unreadable exits 2 before anything is created
 #   6. the tracker script creates the ticket; created.json is rewritten (temp file, then mv) right
 #      after, so a partial run leaves it consistent
 # Stdout: KEY, URL, OUTCOME=created|exists, READINESS=ready|blocked|missing, and
@@ -40,12 +43,12 @@
 
 . "$(dirname "${BASH_SOURCE[0]}")/squad-common.sh"
 
-DRAFT=""; BATCH=""; CONFIG=""; HAVE_CONFIG=0; PRE=0; BLOCKED_LABEL=""
+DRAFT=""; BATCH=""; CONFIG=""; HAVE_CONFIG=0; PRE=0; BLOCKED_LABEL=""; EXTRA=""; HAVE_EXTRA=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --draft|--batch-dir|--config|--blocked-label)
+    --draft|--batch-dir|--config|--blocked-label|--extra-labels)
       [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
-      case "$1" in --draft) DRAFT="$2" ;; --batch-dir) BATCH="$2" ;; --config) CONFIG="$2"; HAVE_CONFIG=1 ;; --blocked-label) BLOCKED_LABEL="$2" ;; esac
+      case "$1" in --draft) DRAFT="$2" ;; --batch-dir) BATCH="$2" ;; --config) CONFIG="$2"; HAVE_CONFIG=1 ;; --blocked-label) BLOCKED_LABEL="$2" ;; --extra-labels) EXTRA="$2"; HAVE_EXTRA=1 ;; esac
       shift 2 ;;
     --preflight) PRE=1; shift ;;
     *) squad_fail 2 "unknown argument '$1'" ;;
@@ -57,6 +60,7 @@ else
   [ -n "$DRAFT" ] && [ -n "$BATCH" ] || squad_fail 2 "usage: create-ticket --draft <file> --batch-dir <dir> [--config <file>]"
 fi
 [ "$HAVE_CONFIG" = 0 ] || [ -f "$CONFIG" ] || squad_fail 2 "config file not found: $CONFIG"
+[ "$HAVE_EXTRA" = 0 ] || { [ -f "$EXTRA" ] && [ -r "$EXTRA" ]; } || squad_fail 2 "extra-labels file not readable: $EXTRA"
 [ -d "$BATCH" ] || squad_fail 2 "batch dir not found: $BATCH"
 
 fail20() { squad_emit REASON "$1"; squad_fail 20 "$2"; }
@@ -168,6 +172,8 @@ if [ "$READINESS" = blocked ]; then
   LABELS="$LABELS
 $BL"
 fi
+if [ "$HAVE_EXTRA" = 1 ]; then LABELS="$LABELS
+$(tr -d '\r' < "$EXTRA")"; fi
 LABELS="$(printf '%s\n' "$LABELS" | awk 'NF && !seen[$0]++')"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/create-ticket.XXXXXX")" || fail20 write-failed "mktemp failed"
