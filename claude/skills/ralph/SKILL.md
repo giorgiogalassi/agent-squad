@@ -652,7 +652,7 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
        No issue is created.
      Then record each note: `squad-lore progress append`
      `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`;
-     `risk no issue` ends with ` (areas: <a>, <b>)` from the source entry's `Area:` line, when it has one.
+     `risk no issue` ends with ` (areas: <a>, <b>)` from the `Area:` line of the source entry (issue body, or batch file entry in detached mode), when it has one.
      The Phase 3 `Notes:` line reads these lines back from `progress.txt`.
    - `INCOMPLETE` (Reven names what it did not read): not a fix request
      and not yet a round. Re-run Reven once per review round with
