@@ -151,5 +151,26 @@ HO="$TMPROOT/handoff-c.md"
 run "$TMPROOT/shimbin" apply --block "$BLK" --issue 9 --handoff "$HO"
 check "C-3 detached: refused item not recorded" "0/1/1/0" "$RC/$(key ITEMS)/$(key MISSED)/$(grep -c 'closed #14' "$HO")"
 
+# U- unclose: a group PR that ends without approval closes nothing (#888)
+export GH_STUB_BODY=$'## Summary\r\n- Closes #9 is mentioned here\r\nCloses #12\r\nCloses #14\r\nRefs #15\r'
+fixture connected
+run "$S" unclose --pr 7
+check "U-1 unclose: rc/outcome/replaced" "0/applied/yes/2" "$RC/$(key OUTCOME)/$(key CHANGED)/$(key REPLACED)"
+check "U-1 only exact lines change" $'## Summary\n- Closes #9 is mentioned here\nRefs #12\nRefs #14\nRefs #15' "$(cat "$GH_EDIT_BODY")"
+export GH_STUB_BODY="$(cat "$GH_EDIT_BODY")"
+fixture connected
+run "$S" unclose --pr 7
+check "U-2 repeat: unchanged, no write" "0/unchanged/no/0/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(key REPLACED)/$(cat "$GH_SHIM_LOG")"
+run "$S" unclose
+check "U-3 without --pr: rc 2" "2" "$RC"
+export GH_STUB_BODY='Closes #12'
+fixture connected
+GH_STUB_RC=1 run "$S" unclose --pr 7
+check "U-4 gh pr edit fails: rc 20" "20" "$RC"
+fixture detached
+run "$TMPROOT/shimbin" unclose --pr 7
+check "U-5 detached: rc 10, no gh" "10/" "$RC/$(cat "$GH_SHIM_LOG")"
+export GH_STUB_BODY="$OLDBODY"
+
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

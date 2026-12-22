@@ -52,6 +52,33 @@ bad_block "no evidence text" "malformed line: #14: proven |" "$B"$'#14: proven |
 bad_block "stray prose in block" "malformed line: All good." "$B"$'#14: proven | t\nAll good.\n' --issues 12,14 --lead 12
 bad_block "second block repeats" "repeated issue #12" "$B"$'#14: proven | t\n\n## Group evidence\n#12: proven | t\n' --issues 12,14 --lead 12
 
+run $'## Group evidence\n#12: unproven | red\n#14: proven | t\n' --issues 12,14 --lead 12
+check "unproven lead, proven follower: LEAD_PROVEN=no" "0/no/14/12" "$RC/$(key LEAD_PROVEN)/$(key PROVEN)/$(key UNPROVEN)"
+
+run $'## Group evidence\n```\n#12: proven | t\n  ~~~\n#14: unproven | r\n```text\n' --issues 12,14 --lead 12
+check "fence-only lines are skipped" "0/12/14" "$RC/$(key PROVEN)/$(key UNPROVEN)"
+
+# --body: Closes lines must equal PROVEN, Refs lines must equal UNPROVEN
+BODY="$TMPROOT/body.md"
+EV=$'## Group evidence\n#12: proven | t\n#14: unproven | r\n'
+body() { printf '%s' "$1" > "$BODY"; }
+body $'## Summary\r\nSee #14, refs elsewhere.\r\n\r\nCloses #12\r\nRefs #14\r\n'
+run "$EV" --issues 12,14 --lead 12 --body "$BODY"
+check "body matches (CRLF): exit 0" "0/12" "$RC/$(key PROVEN)"
+body $'Closes #12\nCloses #14\n'
+bad_block "body closes an unproven issue" "body: unexpected 'Closes #14'" "$EV" --issues 12,14 --lead 12 --body "$BODY"
+grep -qF "body: missing 'Refs #14'" <<<"$ERR" && ok "body: names the missing Refs" || bad "missing Refs [$ERR]"
+check "body mismatch: keys still printed" "12" "$(key PROVEN)"
+body $'Refs #12\nRefs #14\n'
+bad_block "body lost a Closes" "body: missing 'Closes #12'" "$EV" --issues 12,14 --lead 12 --body "$BODY"
+grep -qF "body: unexpected 'Refs #12'" <<<"$ERR" && ok "body: names the extra Refs" || bad "extra Refs [$ERR]"
+body $'Closes #12\nRefs #14\nCloses #99\n'
+bad_block "body closes an outsider" "body: unexpected 'Closes #99'" "$EV" --issues 12,14 --lead 12 --body "$BODY"
+# resume: the block is read from the PR body itself, another heading after it
+body "$EV"$'\n## Summary\n- a\n\nCloses #12\nRefs #14\n- Not acted on: x\n'
+OUT="$(bash "$P" --from "$BODY" --body "$BODY" --issues 12,14 --lead 12 2>/dev/null)"; RC=$?
+check "block and lines from one PR body" "0/12/14" "$RC/$(key PROVEN)/$(key UNPROVEN)"
+
 printf 'x' > "$IN"
 usage() { local n="$1"; shift; OUT="$(bash "$P" "$@" 2>/dev/null)"; RC=$?; check "usage: $n: exit 2, no stdout" "2/" "$RC/$OUT"; }
 usage "no --from" --issues 12 --lead 12
@@ -61,6 +88,7 @@ usage "lead not in group" --from "$IN" --issues 12,14 --lead 15
 usage "bad issue id" --from "$IN" --issues 12,x --lead 12
 usage "repeated --issues id" --from "$IN" --issues 12,12 --lead 12
 usage "missing file" --from "$TMPROOT/none" --issues 12,14 --lead 12
+usage "missing body file" --from "$IN" --issues 12,14 --lead 12 --body "$TMPROOT/none"
 usage "unknown flag" --bogus
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

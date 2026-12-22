@@ -3,38 +3,44 @@
 # Contract: SCRIPT_CONTRACT.md. Bash 3.2 compatible; no jq.
 #
 # Usage:
-#   squad-group-parse.sh --from <file> --issues <n,n,...> --lead <n>
+#   squad-group-parse.sh --from <file> --issues <n,n,...> --lead <n> [--body <file>]
 #
 #   --from    Cody's summary. Only the "## Group evidence" section is parsed (heading
-#             to the next "## " heading or EOF). Blank lines are ignored; every
-#             other line must be
+#             to the next "## " heading or EOF). Blank and fence-only lines are
+#             ignored; every other line must be
 #               #<n>: proven | <evidence>
 #               #<n>: unproven | <reason>
 #   --issues  the group's issue numbers, comma list
 #   --lead    the lead's number; one of --issues
+#   --body    the PR body: its "Closes #<n>" lines must equal PROVEN and its
+#             "Refs #<n>" lines must equal UNPROVEN
 #
 # Stdout: OUTCOME=unchanged, CHANGED=no (read-only), PROVEN=, UNPROVEN= (comma lists
 # in --issues order), LEAD_PROVEN=yes|no, one REASON=<n> <text> per unproven issue.
 # Printed on exit 0 and on exit 10 (best effort). Nothing is printed on exit 2.
 # Exit: 0 every group issue answered once, 2 usage,
-#       10 missing block, malformed line, or a missing, repeated or unknown issue.
+#       10 missing block, malformed line, a missing, repeated or unknown issue,
+#          or a --body difference.
 # Stderr: one line per problem.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
-FROM=""; ISSUES=""; LEAD=""
+FROM=""; ISSUES=""; LEAD=""; BODY=""; HAVE_BODY=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --from|--issues|--lead)
+    --from|--issues|--lead|--body)
       [ $# -ge 2 ] || squad_fail 2 "$1 requires a value"
-      case "$1" in --from) FROM="$2" ;; --issues) ISSUES="$2" ;; --lead) LEAD="$2" ;; esac
+      case "$1" in --from) FROM="$2" ;; --issues) ISSUES="$2" ;; --lead) LEAD="$2" ;; --body) BODY="$2"; HAVE_BODY=1 ;; esac
       shift 2 ;;
     *) squad_fail 2 "unknown argument '$1'" ;;
   esac
 done
 [ -n "$FROM" ] && [ -n "$ISSUES" ] && [ -n "$LEAD" ] \
-  || squad_fail 2 "usage: squad-group-parse.sh --from <file> --issues <n,n> --lead <n>"
+  || squad_fail 2 "usage: squad-group-parse.sh --from <file> --issues <n,n> --lead <n> [--body <file>]"
 [ -f "$FROM" ] && [ -r "$FROM" ] || squad_fail 2 "input file not found: $FROM"
+if [ "$HAVE_BODY" = 1 ]; then
+  [ -f "$BODY" ] && [ -r "$BODY" ] || squad_fail 2 "body file not found: $BODY"
+fi
 
 ID_RE='^#?([0-9]+)$'
 GROUP=" "
@@ -63,10 +69,12 @@ else
 fi
 
 LINE_RE='^#([0-9]+):[[:space:]]+(proven|unproven)[[:space:]]+[|][[:space:]]*(.*[^[:space:]])[[:space:]]*$'
+FENCE_RE='^[[:space:]]*(```|~~~)[A-Za-z]*[[:space:]]*$'
 # One slot per issue number: V[n] verdict, R[n] text.
 V=(); R=()
 while IFS= read -r line || [ -n "$line" ]; do
   [ -n "${line//[[:space:]]/}" ] || continue
+  [[ "$line" =~ $FENCE_RE ]] && continue
   if ! [[ "$line" =~ $LINE_RE ]]; then problem "malformed line: $line"; continue; fi
   id="${BASH_REMATCH[1]}"; verdict="${BASH_REMATCH[2]}"; text="${BASH_REMATCH[3]}"
   case "$GROUP" in *" $id "*) ;; *) problem "#$id is not in the group"; continue ;; esac
@@ -86,6 +94,16 @@ for id in $GROUP; do
     *) problem "missing line for #$id" ;;
   esac
 done
+
+# body_check <keyword> <expected comma list>: the body's "<keyword> #<n>" lines name exactly that list.
+body_check() {
+  local have want n
+  have=" $(tr -d '\r' < "$BODY" | sed -n "s/^$1 #\([0-9][0-9]*\)$/\1/p" | tr '\n' ' ') "
+  want=" $(printf '%s' "$2" | tr ',' ' ') "
+  for n in $want; do case "$have" in *" $n "*) ;; *) problem "body: missing '$1 #$n'" ;; esac; done
+  for n in $have; do case "$want" in *" $n "*) ;; *) problem "body: unexpected '$1 #$n'" ;; esac; done
+}
+if [ "$HAVE_BODY" = 1 ]; then body_check Closes "$PROVEN"; body_check Refs "$UNPROVEN"; fi
 
 squad_emit OUTCOME unchanged; squad_emit CHANGED no
 squad_emit PROVEN "$PROVEN"; squad_emit UNPROVEN "$UNPROVEN"; squad_emit LEAD_PROVEN "$LEAD_PROVEN"

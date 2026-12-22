@@ -85,14 +85,17 @@ required `state_labels` key missing or unreadable.
 
 ## `squad-group-parse.sh` (#888)
 
-`claude/hooks/squad-group-parse.sh --from <file> --issues <n,n,...> --lead <n>`: read-only
+`claude/hooks/squad-group-parse.sh --from <file> --issues <n,n,...> --lead <n> [--body <file>]`: read-only
 parser of Cody's `## Group evidence` block (heading to the next `## ` heading or end of file).
-Blank lines are ignored; every other line is `#<n>: proven | <evidence>` or
+Blank lines and lines holding only a code fence are ignored; every other line is `#<n>: proven | <evidence>` or
 `#<n>: unproven | <reason>`, one per issue of `--issues`. Keys: `OUTCOME=unchanged`,
 `CHANGED=no`, `PROVEN`, `UNPROVEN` (comma lists), `LEAD_PROVEN=yes|no` and one
-`REASON=<n> <text>` line per unproven issue (repeated key). Exit 0 ok, 2 usage (including a
+`REASON=<n> <text>` line per unproven issue (repeated key). `--body` is the PR body: its exact
+`Closes #<n>` lines must equal `PROVEN` and its exact `Refs #<n>` lines `UNPROVEN`, else exit 10
+with each difference on stderr. Exit 0 ok, 2 usage (including a
 `--lead` outside `--issues` or a missing file; no stdout), 10 missing block, malformed line, or
-a missing, repeated or unknown issue (keys printed best effort, stderr names each problem).
+a missing, repeated or unknown issue, or a `--body` difference (keys printed best effort,
+stderr names each problem).
 
 ## `squad-pr-desc.sh apply`: refused drift items (#888)
 
@@ -102,6 +105,11 @@ refuses a `line:`/`to:` pair (either side) or an `add:` item that holds one of `
 case), then optional spaces and `:`, then `#<number>` or `<owner>/<repo>#<number>`. A refused
 item is not applied or recorded, is counted in `MISSED` and is named on stderr. `MISSED` is
 emitted in both modes.
+
+`squad-pr-desc.sh unclose --pr <n>` turns every body line that is exactly `Closes #<n>` into
+`Refs #<n>`, so a group PR that ends without approval closes nothing. Keys: `OUTCOME`
+(`applied`, or `unchanged` with no such line), `CHANGED`, `REPLACED`. Exit codes as for `apply`:
+0 ok, 2 usage, 10 detached mode, 20 `gh` or I/O failure.
 
 ## Exception: `squad-incidents.sh record`
 

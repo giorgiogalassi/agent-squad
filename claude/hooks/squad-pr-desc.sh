@@ -5,6 +5,10 @@
 # Usage:
 #   squad-pr-desc.sh apply --block <file> --pr <n>                 (connected)
 #   squad-pr-desc.sh apply --block <file> --issue <id> --handoff <p> (detached)
+#   squad-pr-desc.sh unclose --pr <n>                              (connected)
+# unclose turns every body line that is exactly "Closes #<n>" into "Refs #<n>"
+# (a group PR that ends without approval closes nothing, #888). Emits OUTCOME,
+# CHANGED, REPLACED; same exit codes.
 #
 # <file> holds Reven's review (or just its "## Description drift" section).
 # Block grammar, one item per entry; text is taken verbatim after the prefix:
@@ -29,7 +33,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../core/hooks/squad-common.sh"
 
 VERB="${1:-}"
-[ "$VERB" = apply ] || squad_fail 2 "usage: squad-pr-desc.sh apply --block <file> --pr <n> | --issue <id> --handoff <p>"
+case "$VERB" in apply|unclose) ;; *) squad_fail 2 "usage: squad-pr-desc.sh apply --block <file> --pr <n> | --issue <id> --handoff <p> | unclose --pr <n>" ;; esac
 shift
 BLOCK=""; PR=""; ISSUE=""; HANDOFF=""
 while [ $# -gt 0 ]; do
@@ -44,6 +48,30 @@ while [ $# -gt 0 ]; do
     *) squad_fail 2 "unknown argument '$1'" ;;
   esac
 done
+if [ "$VERB" = unclose ]; then
+  [ -n "$PR" ] || squad_fail 2 "unclose requires --pr"
+  squad_resolve || squad_fail_incident squad-pr-desc 20 "cannot resolve project paths"
+  [ "$TRACKER_MODE" = connected ] || squad_fail 10 "unclose needs connected mode"
+  BODY="$(gh pr view "$PR" --json body -q .body)" || squad_fail_incident squad-pr-desc 20 "gh pr view $PR failed"
+  TMP="$(mktemp "${TMPDIR:-/tmp}/squad-pr-desc.XXXXXX")" || squad_fail 20 "cannot create temp file"
+  trap 'rm -f "$TMP"' EXIT
+  REPLACED=0; : > "$TMP"
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    l="${raw%$'\r'}"
+    if [[ "$l" =~ ^Closes\ (#[0-9]+)$ ]]; then l="Refs ${BASH_REMATCH[1]}"; REPLACED=$((REPLACED+1)); fi
+    printf '%s\n' "$l" >> "$TMP"
+  done <<EOB
+$BODY
+EOB
+  if [ "$REPLACED" -eq 0 ]; then
+    squad_emit OUTCOME unchanged; squad_emit CHANGED no
+  else
+    squad_gh_write pr edit "$PR" --body-file "$TMP" || squad_fail_incident squad-pr-desc 20 "gh pr edit $PR failed"
+    squad_emit OUTCOME applied; squad_emit CHANGED yes
+  fi
+  squad_emit REPLACED "$REPLACED"
+  exit 0
+fi
 [ -n "$BLOCK" ] || squad_fail 2 "apply requires --block"
 [ -f "$BLOCK" ] && [ -r "$BLOCK" ] || squad_fail 10 "block file missing or unreadable: $BLOCK"
 

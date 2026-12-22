@@ -811,15 +811,22 @@ of Phases 1b to 3 where they differ.
 
 - **Rows and branch:** one `ralph-run.md` row per member, adjacent, with the
   same `Branch` and base `main`. The lead is the lowest issue number; the branch
-  is `<lead>-<short-description>`. On resume of an `--area` run, rows that
-  share a `Branch` are that group; do not group again.
+  is `<lead>-<short-description>`.
+- **One unit:** set the `State` of all proven rows together (every member until
+  the parser names them), also with `--no-review`. On resume of an `--area` run,
+  rows that share a `Branch` are that group; do not group again. With its PR
+  open, run the parser with the PR body as both `--from` and `--body`.
 - **2a:** one Cody run and one PR. Give Cody the full text of every member and
   the line `group: #<a>, #<b> (lead #<lead>)`. Commits carry `[#<lead>]`, so
-  2b checks the lead's ID. `Size: large` on any member applies to the run.
-- **2b:** `Attempts` lives on the lead's row. After every implementation run
-  (not a review fix or `small` run), save Cody's summary to a `mktemp` file and run
+  2b checks the lead's ID. `Size: large` on any member applies to the run. Every
+  retry gets the `group:` line and every member's text again.
+- **2b:** `Attempts` lives on the lead's row. A summary with `ESCALATION:` is an
+  immediate escalation; do not parse it. Else, after every implementation run
+  (not a review fix or `small` run), save Cody's summary to a `mktemp` file and
+  run the parser; with a PR open, add `--body` with a file holding the live body
+  (`gh pr view <n> --json body -q .body`):
   ```bash
-  bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-group-parse.sh --from <file> --issues <a,b> --lead <lead>
+  bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-group-parse.sh --from <file> --issues <a,b> --lead <lead> [--body <body file>]
   ```
   Read `PROVEN`, `UNPROVEN`, `LEAD_PROVEN` and each `REASON`. Act on the exit code:
 
@@ -827,7 +834,7 @@ of Phases 1b to 3 where they differ.
   |------|--------|
   | 0 | `LEAD_PROVEN=yes` and the 2b checks pass: success. `LEAD_PROVEN=no`: a retryable failure. |
   | 2 | Bad call: fix the call and retry once, else treat as exit 10. |
-  | 10 | A failed attempt (stall rules). |
+  | 10 | A failed attempt (stall rules). For a `body:` difference with the PR open, the retry's task is to correct the body. |
 
   A group has no no-op success. `PROVEN` and `UNPROVEN` are fixed at success.
   For each unproven member: set its row `State=skipped` and
@@ -841,10 +848,20 @@ of Phases 1b to 3 where they differ.
 - **Structural trail:** once, with `--issue <lead>`.
 - **2e:** once per group, on the lead's row (`Attempts`, `Rounds`, `Reviewed`,
   `Verdict`, `Contests`). Reven and each fix-round Cody get every member's text
-  and the `group:` line; Reven also gets the `## Group evidence` block. Copy the
+  and the `group:` line; Reven also gets the `## Group evidence` block. A fix
+  round never changes `PROVEN` or `UNPROVEN`; after each one run the parser again
+  with `--body`, `--from` the saved summary (a mismatch: as in 2b). Copy the
   final state to every proven member. Label calls (`needs-review`, or
   `escalate` after the PR opened) run once per proven member, never for an
   unproven one.
+- **No approval:** before those label calls (out of rounds, escalated finding,
+  second `INCOMPLETE`, or `escalate` after the PR opened), the PR must close
+  nothing:
+  ```bash
+  bash ${CLAUDE_PLUGIN_ROOT}/hooks/squad-pr-desc.sh unclose --pr <n>
+  ```
+  Read `OUTCOME` and `CHANGED`. Exit codes as for `apply`: 0 continue; 2 fix the
+  call and retry once; 10 and 20 note the stderr reason in the report and continue.
 
 ## Phase 3: end of batch report
 

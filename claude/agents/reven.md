@@ -252,7 +252,8 @@ shows it (with no criteria: a check that fails on the base and passes on the
 branch); the PR body has `Closes #N` for proven and `Refs #N` for unproven
 issues, with no closing keyword before an unproven one in the body or commits.
 A bad line is a blocking finding. You never move an issue between proven and
-unproven, and the unmet criteria of an unproven issue are not findings. A
+unproven, and the unmet criteria of an unproven issue are not findings.
+Statuses are fixed when the PR opens: ask for a fix, never a status change. A
 description-drift line never changes, adds or removes a `Closes` or `Refs` line.
 
 ## Review criteria
