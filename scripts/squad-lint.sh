@@ -392,11 +392,11 @@ check_delegation_tool() {
     [ -f "$f" ] || continue
     tools="$(grep -m1 '^allowed-tools:' "$f" || true)"
     body="$(awk '/^---$/{n++; next} n>=2' "$f")"
-    if printf '%s\n' "$tools" | grep -qE '(:|,) *Task *(,|$)'; then
+    if grep -qE '(:|,) *Task *(,|$)' <<< "$tools"; then
       fail "$f: allowed-tools uses legacy name \"Task\"; use \"Agent\""
     fi
-    if printf '%s\n' "$body" | grep -qE 'Agent tool|Task tool|\(Task\)|\(Agent\)|`Task`|`Agent`|subagent|[Ss]pawn(s|ed|ing)? (Cody|Ralph)'; then
-      if ! printf '%s\n' "$tools" | grep -qE '(:|,) *Agent *(,|$)'; then
+    if grep -qE 'Agent tool|Task tool|\(Task\)|\(Agent\)|`Task`|`Agent`|subagent|[Ss]pawn(s|ed|ing)? (Cody|Ralph)' <<< "$body"; then
+      if ! grep -qE '(:|,) *Agent *(,|$)' <<< "$tools"; then
         fail "$f: body delegates to an agent but allowed-tools does not list \"Agent\""
       fi
     fi
@@ -431,7 +431,7 @@ check_gh_write_ban() {
       case "$line" in ''|'#'*) continue ;; esac
       afile="${line%%|*}"; a_rest="${line#*|}"
       are="${a_rest%%|*}"; a_rest="${a_rest#*|}"
-      if [ "$a_rest" = "$line" ] || ! printf '%s\n' "$a_rest" | grep -Eq '^retires: *[A-Za-z0-9][A-Za-z0-9._-]*\|[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+      if [ "$a_rest" = "$line" ] || ! grep -Eq '^retires: *[A-Za-z0-9][A-Za-z0-9._-]*\|[0-9]{4}-[0-9]{2}-[0-9]{2}$' <<< "$a_rest"; then
         fail "$allow:$n: entry lacks 'retires: <batch>' tag and/or date -- want <file>|<regex>|retires: <batch>|<YYYY-MM-DD>"
         continue
       fi
@@ -481,7 +481,7 @@ check_gh_write_ban() {
         hit=0
         for ((n = 0; n < ${#a_files[@]}; n++)); do
           [ "${a_files[$n]}" = "$f" ] || continue
-          if printf '%s\n' "gh $rest" | grep -Eq -- "${a_res[$n]}"; then hit=1; break; fi
+          if grep -Eq -- "${a_res[$n]}" <<< "gh $rest"; then hit=1; break; fi
         done
         [ "$hit" -eq 1 ] && continue
         cmd="$(printf '%s' "$rest" | cut -c1-50)"
@@ -510,11 +510,11 @@ check_label_doc_tests() {
     if (by ~ /squad-labels\.sh/) print id }' "$doc")"
   tests="$(grep -oE 'check "(L[0-9]+ |D-)' "$tf" | sed -E 's/^check "//; s/ $//; s/^D-$/D/' | sort -u)"
   for id in $rows; do
-    printf '%s\n' "$tests" | grep -qx "$id" \
+    grep -qx "$id" <<< "$tests" \
       || fail "$doc: script-performed row $id has no test named \"$id ...\" (or \"D-...\") in $tf"
   done
   for t in $tests; do
-    printf '%s\n' "$rows" | grep -qx "$t" \
+    grep -qx "$t" <<< "$rows" \
       || fail "$tf: test id $t has no script-performed row in $doc"
   done
   # Rows that are not script-performed but name their test file: `tested in scripts/<file>`.
@@ -684,7 +684,7 @@ check_single_committer() {
   while IFS= read -r f; do
     base="${f##*/}"
     case "$base" in lore|lore-core|squad-common.sh) continue ;; esac
-    printf '%s\n' "$allow" | grep -qxF "$base" && continue
+    grep -qxF "$base" <<< "$allow" && continue
     hit="$(grep -nE 'squad_vault_commit|(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]-][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -vF 'lint:committer-ok')"
     [ -n "$hit" ] && while IFS= read -r line; do
       fail "$f:${line%%:*}: commits to the vault outside lore/hooks/lore (use lore commit) (${line#*:})"
@@ -818,7 +818,7 @@ check_module_agent_web_tools() {
       /^tools:/ {t=1; print; next}
       t && /^[[:space:]]*-/ {print; next}
       {t=0}' "$f")"
-    printf '%s\n' "$tools" | grep -qE 'WebFetch|WebSearch' || continue
+    grep -qE 'WebFetch|WebSearch' <<< "$tools" || continue
     grep -qE '<!-- *lint:web-ok +[^>]*[[:alnum:]][^>]*-->' "$f" && continue
     fail "$f: tools: lists WebFetch or WebSearch without <!-- lint:web-ok <reason> --> (a reason is required)"
   done < <(find claude/modules -path '*/agents/*' -type f -name '*.md' 2>/dev/null | sort)
@@ -946,7 +946,7 @@ check_tests_wired() {
     # Run, not mention: a comment line or a bare `paths:` list entry does not count.
     grep -rhE -- "scripts/$esc([^A-Za-z0-9_.-]|$)" .github/workflows 2>/dev/null \
       | grep -vE '^[[:space:]]*(-[[:space:]]+)?#|^[[:space:]]*-[[:space:]]+["'"'"']?(lore/)?scripts/' \
-      | grep -q . && continue
+      | grep . >/dev/null && continue
     if [ -f "$allow" ] && grep -qE "^$esc[[:space:]]+[^[:space:]#]" "$allow"; then continue; fi
     fail "$f: named in no workflow and not in $allow (wire it in hook-tests.yml/squad-lint.yml, or allowlist it with a reason)"
   done < <(find scripts lore/scripts -maxdepth 1 -type f -name 'test-*.sh' 2>/dev/null | sort)

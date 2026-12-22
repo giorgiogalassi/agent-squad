@@ -80,8 +80,13 @@ json_names() {
 case "$1 $2" in
   "repo view") echo "$line" >> "$GH_READ_LOG"; echo '{"nameWithOwner":"fixture-owner/fixture-repo"}' ;;
   "issue view") echo "$line" >> "$GH_READ_LOG"; echo "{\"labels\":[$(json_names "${GH_STUB_LABELS:-}")]}" ;;
-  "label list") echo "$line" >> "$GH_READ_LOG"; echo "[$(json_names "${GH_STUB_EXISTING:-}")]" ;;
-  "issue edit"|"issue comment"|"label create")
+  "label list")
+    echo "$line" >> "$GH_READ_LOG"
+    # Like gh: only the first --limit labels (default 30) are returned.
+    lim=30; prev=""
+    for a in "$@"; do [ "$prev" = "--limit" ] && lim="$a"; prev="$a"; done
+    echo "[$(json_names "$(printf '%s' "${GH_STUB_EXISTING:-}" | tr ',' '\n' | head -n "$lim" | paste -sd, -)")]" ;;
+  "issue edit"|"issue comment"|"label create"|"label edit")
     echo "$line" >> "$GH_SHIM_LOG"
     # GH_STUB_FAIL_CALL=N fails only the Nth write call in the log.
     [ "${GH_STUB_FAIL_CALL:-}" = "$(wc -l < "$GH_SHIM_LOG" | tr -d ' ')" ] && exit 1
@@ -127,6 +132,46 @@ check "L1 ensure: outcome" "applied/yes" "$(key OUTCOME)/$(key CHANGED)"
 : > "$GH_SHIM_LOG"
 GH_STUB_EXISTING="needs-review,in-progress,in-review,blocked" lab "$TMPROOT/$C" ensure
 check "L1 idempotent: ensure" "0/unchanged/no/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(writes)"
+# ---- L1 ensure --labels (area labels, #868)
+TAB="$(printf '\t')"
+AL="$TMPROOT/areas.tsv"
+printf 'area:okf%s0e8a16%sOKF area\narea:config%s1d76db%sNew config text\n\n' "$TAB" "$TAB" "$TAB" "$TAB" > "$AL"
+ALL="needs-review,in-progress,in-review,blocked"
+fixture connected
+GH_STUB_EXISTING="$ALL,area:config,area:old" lab "$TMPROOT/$C" ensure --labels "$AL"
+check "L1 labels: creates only the missing one" "gh label create area:okf $R --color 0e8a16 --description OKF area" "$(writes)"
+check "L1 labels: keys" "0/area:okf//applied" "$RC/$(key LABELS_CREATED)/$(key LABELS_UPDATED)/$(key OUTCOME)"
+: > "$GH_SHIM_LOG"
+GH_STUB_EXISTING="$ALL,area:config,area:old" lab "$TMPROOT/$C" ensure --labels "$AL" --sync
+check "L1 labels sync: updates existing, never area:old" "gh label create area:okf $R --color 0e8a16 --description OKF area
+gh label edit area:config $R --color 1d76db --description New config text" "$(writes)"
+check "L1 labels sync: keys" "area:okf/area:config" "$(key LABELS_CREATED)/$(key LABELS_UPDATED)"
+: > "$GH_SHIM_LOG"
+GH_STUB_EXISTING="$ALL,area:okf,area:config" lab "$TMPROOT/$C" ensure --labels "$AL"
+check "L1 labels: all present is unchanged" "0/unchanged/no/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(writes)"
+# More than 30 repo labels: the list call must pass --limit or labels past 30 look missing.
+: > "$GH_SHIM_LOG"
+MANY="$ALL"; for i in $(seq 1 40); do MANY="$MANY,filler-$i"; done
+GH_STUB_EXISTING="$MANY,area:okf,area:config" lab "$TMPROOT/$C" ensure --labels "$AL"
+check "L1 labels: >30 repo labels, existing area labels still seen" "0/unchanged/no/" "$RC/$(key OUTCOME)/$(key CHANGED)/$(writes)"
+printf 'area:okf%s0e8a16\n' "$TAB" > "$TMPROOT/bad.tsv"
+GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure --labels "$TMPROOT/bad.tsv"
+check "L1 labels: malformed line exits 2, nothing created" "2/" "$RC/$(writes)"
+check "L1 labels: stderr names the line" "1" "$(printf '%s' "$ERR" | grep -c 'line 1')"
+printf '%s0e8a16%sx\n' "$TAB" "$TAB" > "$TMPROOT/bad.tsv"
+GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure --labels "$TMPROOT/bad.tsv"
+check "L1 labels: empty name exits 2" "2/" "$RC/$(writes)"
+GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure --labels "$TMPROOT/missing.tsv"
+check "L1 labels: unreadable file exits 2" "2/" "$RC/$(writes)"
+GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure --sync
+check "L1 labels: --sync without --labels exits 2" "2/" "$RC/$(writes)"
+GH_STUB_EXISTING="needs-review" lab "$TMPROOT/$C" ensure --labels "$AL"
+check "L1 labels: also runs the state-label step" "gh label create in-progress $R
+gh label create in-review $R
+gh label create blocked $R
+gh label create area:okf $R --color 0e8a16 --description OKF area
+gh label create area:config $R --color 1d76db --description New config text" "$(writes)"
+
 fixture connected --labels-custom
 GH_STUB_EXISTING="" lab "$TMPROOT/$C" ensure
 check "L1 custom: ensure uses wip, skips review_label none" \
