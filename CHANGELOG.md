@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.54.0 — 2026-12-22
+
+### Added
+
+- [#871] Ralph risk follow-ups inherit source area labels (#874; closes #871)
+
 ## 1.53.0 — 2026-12-22
 
 ### Added
