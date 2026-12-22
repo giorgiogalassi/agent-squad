@@ -41,6 +41,9 @@ top-level `chisel` key): `mode`, `review_label`, `state_labels`, `ralph.review_r
 the cap of Phase 2e; missing means 2; `0` means the same as `--no-review`). Missing `mode` means `connected`.
 
 **Flags.**
+- `--area <name>`: connected only. The batch is the open issues of one area
+  label (Phase 1). `<name>` and `area:<name>` are the same. It cannot be
+  combined with `--parent` or issue IDs: refuse and stop.
 - `--no-review`: skip Phase 2e for the whole batch; the batch then runs
   exactly as it did before review existed.
 - `--atlas`: opt-in. After an issue's review ends `APPROVED` (step 3 of
@@ -77,7 +80,24 @@ error and stop:
 
 ### Connected mode: batch discovery
 
-- **No issue ID given** (optionally `--parent <n>`):
+- **`--area <name>` given:** first apply the `--area` rule under Run state.
+  Then run:
+  ```bash
+  bash ${CLAUDE_PLUGIN_ROOT}/hooks/ralph-select.sh --area <name>
+  ```
+  Read `AREA`, `BATCH_IDS`, `SKIPPED_CONTAINER`, `SKIPPED_SPIKE`,
+  `SKIPPED_BLOCKED`, `SKIPPED_REVIEW`, `SKIPPED_ACTIVE`,
+  `SKIPPED_OPEN_BLOCKER` and `REASON`. Act on the exit code:
+
+  | Exit | Action |
+  |------|--------|
+  | 0 | Print the batch and each non-empty skip list. Then continue with the dependency graph. |
+  | 2 | Stop and report as a Ralph bug. |
+  | 10 | Print `REASON`, the stderr line and each non-empty skip list. Stop. |
+  | 20 | Stop and report the stderr reason. |
+
+  The selected IDs are not "explicitly named": they override no gate.
+- **No issue ID given**, no `--area` (optionally `--parent <n>`):
   ```bash
   gh issue list -R <owner>/<repo> --state open -L 200 --json number,title,labels,subIssuesSummary,parent,createdAt
   ```
@@ -169,8 +189,8 @@ On a cycle:
   Cannot resolve. Fix the dependency manually on GitHub (connected mode)
   or in the batch file (detached mode). Stop.
 
-A blocker outside the current batch (already merged, other repo) counts
-as resolved.
+Without `--area`, a blocker outside the current batch (already merged,
+other repo) counts as resolved.
 
 ## Phase 1b: branch assignment
 
@@ -207,7 +227,8 @@ context; an auto-compaction mid-batch would reset the retry budget. Run
 state is persisted in the vault `.squad/`, next to `progress.txt`:
 
   Batch: [#12, #14, #15]
-  Parent: #10   (omit when explicit IDs were given)
+  Parent: #10   (omit when explicit IDs or --area were given)
+  Area: area:okf   (only with --area: the AREA key, whatever form was typed)
   Started: 2026-04-08 10:30
   Status: running
 
@@ -239,6 +260,13 @@ Detached mode uses the same file (branch = chain branch).
   Reviewed, Verdict, Contests, state). Set `Status: complete` at Phase 3. All of it
   through `squad-lore progress` and `squad-run.sh` (section Vault writes below), never by
   editing the file.
+- **`--area` rule,** before the selection: an unfinished run (defined in
+  **On start**) with `Area:` equal to the full label of `<name>` (ignore
+  case): offer to resume it. Yes: reuse it as **On start** says and do not
+  select. No: select. With no user to ask: stop and name that run. After the
+  selection, do not overwrite an unfinished run of another batch without a
+  yes from the user; with no user to ask, stop and name that run. This
+  replaces the "Different batch" notice below.
 - **On start,** before computing the order: if `ralph-run.md` (read from
   the path `squad-run.sh where --file run` returns) exists with
   `Status: running` and at least one issue not `resolved`/`escalated`/
@@ -794,7 +822,7 @@ its last 30 lines into Cody; the file itself is never truncated):
 
 - Never write code; always delegate to Cody.
 - Never skip an issue without logging why; never proceed past a cycle.
-- Blockers outside the batch count as resolved.
+- Without `--area`, blockers outside the batch count as resolved.
 - Containers are never nodes: never claimed, retried, escalated,
   state-changed, or commented on.
 - Review rounds (Phase 2e) never count against the 3 attempts; a Cody

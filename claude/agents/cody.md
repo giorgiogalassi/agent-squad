@@ -305,7 +305,8 @@ Then act on `open pr` (default `yes` when invoked directly):
   gh pr create --title "[CHAIN] title" --body "..." --base <base>
   ```
   Body: every issue on the branch with per-issue acceptance-criteria
-  checklists, plus notes for Reven. Always pass `--base` so a stacked
+  checklists, plus notes for Reven, and one `Closes #<n>` line per resolved
+  issue. Always pass `--base` so a stacked
   branch never targets main by accident. If `gh` is unavailable, run
   `assert`, push with `git push origin HEAD:<branch>` and print manual instructions. Immediately after the PR is created,
   for every covered issue `<n>`, first re-run the idempotent claim:
