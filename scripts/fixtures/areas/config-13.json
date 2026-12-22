@@ -1,0 +1,120 @@
+{
+  "chisel": {
+    "mode": "connected",
+    "review_label": "needs-review",
+    "state_labels": {
+      "in_progress": "in-progress",
+      "in_review": "in-review",
+      "blocked": "blocked"
+    },
+    "areas": {
+      "max_per_issue": 2,
+      "items": [
+        {
+          "label": "area:decisions",
+          "title": "Decisions",
+          "description": "Area decisions: fixture description",
+          "apply_when": "The issue changes decisions.",
+          "why": "Fixture rationale for decisions.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:okf",
+          "title": "Okf",
+          "description": "Area okf: fixture description",
+          "apply_when": "The issue changes okf.",
+          "why": "Fixture rationale for okf.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:plugin-boundary",
+          "title": "Plugin-Boundary",
+          "description": "Area plugin-boundary: fixture description",
+          "apply_when": "The issue changes plugin-boundary.",
+          "why": "Fixture rationale for plugin-boundary.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:vault-ops",
+          "title": "Vault-Ops",
+          "description": "Area vault-ops: fixture description",
+          "apply_when": "The issue changes vault-ops.",
+          "why": "Fixture rationale for vault-ops.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:labels",
+          "title": "Labels",
+          "description": "Area labels: fixture description",
+          "apply_when": "The issue changes labels.",
+          "why": "Fixture rationale for labels.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:tracker",
+          "title": "Tracker",
+          "description": "Area tracker: fixture description",
+          "apply_when": "The issue changes tracker.",
+          "why": "Fixture rationale for tracker.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:readiness",
+          "title": "Readiness",
+          "description": "Area readiness: fixture description",
+          "apply_when": "The issue changes readiness.",
+          "why": "Fixture rationale for readiness.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:ralph",
+          "title": "Ralph",
+          "description": "Area ralph: fixture description",
+          "apply_when": "The issue changes ralph.",
+          "why": "Fixture rationale for ralph.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:forge",
+          "title": "Forge",
+          "description": "Area forge: fixture description",
+          "apply_when": "The issue changes forge.",
+          "why": "Fixture rationale for forge.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:lint",
+          "title": "Lint",
+          "description": "Area lint: fixture description",
+          "apply_when": "The issue changes lint.",
+          "why": "Fixture rationale for lint.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:tests",
+          "title": "Tests",
+          "description": "Area tests: fixture description",
+          "apply_when": "The issue changes tests.",
+          "why": "Fixture rationale for tests.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:docs",
+          "title": "Docs",
+          "description": "Area docs: fixture description",
+          "apply_when": "The issue changes docs.",
+          "why": "Fixture rationale for docs.",
+          "color": "5319e7"
+        },
+        {
+          "label": "area:hooks",
+          "title": "Hooks",
+          "description": "Area hooks: fixture description",
+          "apply_when": "The issue changes hooks.",
+          "why": "Fixture rationale for hooks.",
+          "color": "5319e7"
+        }
+      ]
+    }
+  }
+}
