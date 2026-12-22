@@ -265,6 +265,8 @@ def cmd_check_drafts(args):
         stem = os.path.basename(path)[:-len(".json")]
         if stem.endswith(".readiness") or not re.match(r"^D[0-9]+$", stem):
             continue
+        if stem in created:
+            continue  # already created: an unreadable draft must not block a resume
         try:
             draft = read_json(path)
         except (OSError, ValueError) as exc:
