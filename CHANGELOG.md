@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.53.0 — 2026-12-22
+
+### Added
+
+- [#870] Wire areas into Chisel: Area line, checks, labels (#877; closes #870)
+
 ## 1.52.0 — 2026-12-22
 
 ### Added
