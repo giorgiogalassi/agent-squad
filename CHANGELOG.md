@@ -3,6 +3,12 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.55.0 — 2026-12-22
+
+### Added
+
+- [#887] Add ralph --area: select one area's open issues (#889; closes #887)
+
 ## 1.54.0 — 2026-12-22
 
 ### Added
