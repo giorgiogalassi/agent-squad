@@ -665,8 +665,10 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
        follows the fix loop below (the row stays unresolved until the
        final verdict). Its own `small` notes are handled as `other`: no
        second `small` run.
-     - `risk` notes: one issue each, through `create-ticket` (as Chisel
-       does). Write the body (link to the PR, quote of the note) to
+     - `risk` notes that start with `possible:`, or with neither word: no
+       issue. Handle them as `other`.
+     - `risk` notes that start with `seen:`: one issue each, through
+       `create-ticket` (as Chisel does). Write the body (link to the PR, quote of the note) to
        `<STATE_DIR>/drafts/ralph-<ID>/N<n>.md` (`mkdir -p`) and build
        `N<n>.json` with the `jq` under "Drafts" in
        `claude/modules/readiness/skills/chisel/SKILL.md` (schema
@@ -697,7 +699,7 @@ means skip to step 5 with `<X>` = the stored `Verdict`.
        appends them as handoff checklist lines), with the same exit table.
        No issue is created.
      Then record each note: `squad-lore progress append`
-     `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`;
+     `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | risk dropped | other dropped`;
      `risk no issue` ends with ` (areas: <a>, <b>)` from the `Area:` line of the source entry (issue body, or batch file entry in detached mode), when it has one.
      The Phase 3 `Notes:` line reads these lines back from `progress.txt`.
    - `INCOMPLETE` (Reven names what it did not read): not a fix request
@@ -883,7 +885,7 @@ Detached: first set `Status: executed` in the batch file. Set `Status: complete`
   Skipped:   [#15] -- blocked by escalated issue
   Leftovers: [#16 of group #14 -- <reason>]   (unproven group members; omit when empty)
   Queued last: [#31, ...]   (risk issues created from review notes; omit when empty)
-  Notes:     one line per note, `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | other dropped`   (omit when none)
+  Notes:     one line per note, `[ID] note <n>: small fixed | small not fixed | risk #<issue> | risk no issue | risk dropped | other dropped`   (omit when none)
 
 Archive `.squad/review-context.md` if it exists: move it to
 `.squad/review-context-archive/review-context-<YYYYMMDD-HHMM>.md` (like

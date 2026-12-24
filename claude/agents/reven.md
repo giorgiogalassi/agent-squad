@@ -330,8 +330,11 @@ PRE_EXISTING/FLAKY lines, base-not-resolved) may go untagged:
 - `small`: a fix of a few lines in files the PR already touches, with no
   behaviour change beyond the note. Example: a missing quote around a
   variable in a script the PR edits.
-- `risk`: a real bug, race or data-loss path. Example: two runs can write the
-  same state file at once and drop a line.
+- `risk`: a real bug or race that does not block this PR. Start the note with
+  `seen:` and the evidence (a log line, a failing run, a reproduction), or with
+  `possible:` when nobody saw it happen. Example: `possible: two runs can write
+  the same state file at once`. A path that this PR adds and that can lose or
+  leak data is a blocking finding, never a note.
 - `other`: everything else (style, naming, wording, test structure,
   pre-existing quirks with no failure scenario). Example: a helper name that
   reads badly.
