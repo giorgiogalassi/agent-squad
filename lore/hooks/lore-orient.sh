@@ -544,7 +544,8 @@ if [ -f "$STATE/session.log" ]; then
 fi
 
 # Staleness and budget signals. Each line is omitted when not applicable.
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null; }
+# GNU stat first: GNU `stat -f` prints file system text, so the BSD form first breaks Linux (#897).
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 SIGNALS=""
 vault_signals
 if [ -f "$SQUAD_DIR/architecture.md" ]; then
