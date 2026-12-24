@@ -65,6 +65,15 @@ printf '1 scripts/test-x.sh\n' > "$TMP/k/scripts/ci-shards.txt"
 printf '      - run: bash scripts/test-x.sh\n' >> "$TMP/k/.github/workflows/ci.yml"
 c24 "$TMP/k" | grep -q 'must run once' && ok "script on a shard and in a workflow step fails check 24" || bad "script on a shard and in a workflow step fails check 24"
 
+# lore/scripts/ tests follow the same rules (#783).
+fixture "$TMP/l"; mkdir -p "$TMP/l/lore/scripts"; printf 'exit 0\n' > "$TMP/l/lore/scripts/test-y.sh"
+printf '1 scripts/test-x.sh\n' > "$TMP/l/scripts/ci-shards.txt"
+c24 "$TMP/l" | grep -q 'FAIL.*lore/scripts/test-y.sh' && ok "unlisted lore test fails check 24" || bad "unlisted lore test fails check 24"
+printf '1 scripts/test-x.sh\n1 lore/scripts/test-y.sh\n2 lore/scripts/test-y.sh\n' > "$TMP/l/scripts/ci-shards.txt"
+c24 "$TMP/l" | grep -q 'lore/scripts/test-y.sh: listed 2 times' && ok "lore test on two shards fails check 24" || bad "lore test on two shards fails check 24"
+printf '1 scripts/test-x.sh\n1 lore/scripts/test-y.sh\n' > "$TMP/l/scripts/ci-shards.txt"
+c24 "$TMP/l" | grep -q '\[FAIL\]' && bad "listed lore test passes check 24" || ok "listed lore test passes check 24"
+
 c24 "$REPO_ROOT" | grep -q '\[FAIL\]' && bad "this repo passes check 24" || ok "this repo passes check 24"
 
 echo "passed=$PASS failed=$FAIL"
