@@ -303,5 +303,16 @@ c="$(ctx "$(run_orient "$TMPROOT/absent.tsv")")"
 [ "$(printf '%s\n' "$c" | grep -c 'lore checkpoint --result "<words from the ACTION line>" "<result>"')" = 1 ] && ok "result instruction appears once" || bad "result instruction appears once"
 case "$c" in *'record it before ending'*'/lore recover'*) ok "result instruction sits before the recover hint" ;; *) bad "result instruction order" ;; esac
 
+# #897: the stale architecture signal, on GNU and BSD stat. Explicit mtimes, no sleep.
+ARCH="$F_VAULT/projects/fixture/.squad/architecture.md"; mkdir -p "$(dirname "$ARCH")"
+echo '# Architecture' > "$ARCH"; echo '{}' > "$F_PROJECT/package.json"
+touch -t 202601010000 "$ARCH"; touch -t 202601020000 "$F_PROJECT/package.json"
+c="$(ctx "$(run_orient "$TMPROOT/absent.tsv")")"
+case "$c" in *"Architecture snapshot older than package.json; run /seed"*) ok "older architecture.md: signal names package.json" ;; *) bad "older architecture.md: no signal" ;; esac
+touch -t 202601030000 "$ARCH"
+c="$(ctx "$(run_orient "$TMPROOT/absent.tsv")")"
+case "$c" in *"Architecture snapshot older"*) bad "newer architecture.md: signal must be absent" ;; "") bad "newer architecture.md: no orientation output" ;; *) ok "newer architecture.md: no signal" ;; esac
+rm -f "$ARCH" "$F_PROJECT/package.json"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
