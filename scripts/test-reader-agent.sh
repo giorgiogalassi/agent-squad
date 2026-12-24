@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Tests for claude/modules/readiness/agents/reader.md: frontmatter, contract headings, lint.
+# Uses lore/: squad-lint checks both plugins.
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"

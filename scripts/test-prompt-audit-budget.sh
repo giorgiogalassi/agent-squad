@@ -63,9 +63,9 @@ grep -q 'prompt-audit.py budget --plugin-root claude' "$WF" && ok "squad-lint ru
 grep -q 'branches: \[main\]' "$WF" && ok "squad-lint runs on pull_request to main" || bad "no main filter"
 grep -q '^    paths' "$WF" && bad "squad-lint has a path filter" || ok "squad-lint has no path filter"
 HT="$REPO_ROOT/.github/workflows/hook-tests.yml"
-# hook-tests has no `paths:` filter (#737), so a prompt-audit module change always runs the ubuntu shards.
+# hook-tests has no `paths:` filter (#737), so a prompt-audit module change always runs the squad shards.
 grep -q '^    paths' "$HT" && bad "hook-tests has a path filter" || ok "hook-tests has no path filter (module changes always run it)"
-grep -Eq '^[0-9]+ scripts/test-prompt-audit-budget\.sh$' "$REPO_ROOT/scripts/ci-shards.txt" && ok "ci-shards.txt lists this test" || bad "test not wired"
+grep -Eq '^squad-[0-9]+ scripts/test-prompt-audit-budget\.sh$' "$REPO_ROOT/scripts/ci-shards.txt" && ok "ci-shards.txt lists this test" || bad "test not wired"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

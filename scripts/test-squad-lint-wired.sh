@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for check 24 of scripts/squad-lint.sh: every scripts/test-*.sh is run
 # by a workflow step or listed in scripts/lint-allowlist-unwired-tests.txt (#647).
+# Uses lore/: the shard list of this repo names its tests.
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,6 +60,11 @@ fixture "$TMP/j"
 printf '# no shards\n1 scripts/test-gone.sh\n' > "$TMP/j/scripts/ci-shards.txt"
 c24 "$TMP/j" | grep -q 'test-x.sh' && ok "script on no shard fails check 24" || bad "script on no shard fails check 24"
 c24 "$TMP/j" | grep -q 'does not exist' && ok "shard entry for a missing file fails check 24" || bad "shard entry for a missing file fails check 24"
+
+fixture "$TMP/k"
+printf '1 scripts/test-x.sh\n' > "$TMP/k/scripts/ci-shards.txt"
+printf '      - run: bash scripts/test-x.sh\n' >> "$TMP/k/.github/workflows/ci.yml"
+c24 "$TMP/k" | grep -q 'must run once' && ok "script on a shard and in a workflow step fails check 24" || bad "script on a shard and in a workflow step fails check 24"
 
 c24 "$REPO_ROOT" | grep -q '\[FAIL\]' && bad "this repo passes check 24" || ok "this repo passes check 24"
 
