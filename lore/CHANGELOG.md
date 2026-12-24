@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.1 — 2026-12-24
+
+### Fixed
+
+- [#897] Lore: report a stale architecture snapshot on Linux (#914; closes #897)
+
 ## 1.11.0 — 2026-12-21
 
 ### Added
