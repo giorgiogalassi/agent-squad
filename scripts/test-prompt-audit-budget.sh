@@ -57,14 +57,11 @@ AL="$(printf '%s\n' "$OUT" | sed -n 's/^ALWAYS_LOADED=//p')"
 BU="$(printf '%s\n' "$OUT" | sed -n 's/^BUDGET=//p')"
 [ "$BU" -ge "$AL" ] && [ $((BU - AL)) -lt 500 ] 2>/dev/null && ok "budget is the next 500 above the estimate (or a recorded raise)" || bad "budget $BU vs estimate $AL"
 
-# Workflow: budget step on pull_request to main, no path filter; hook-tests has no path filter and ci-shards.txt lists this test.
-WF="$REPO_ROOT/.github/workflows/squad-lint.yml"
-grep -q 'prompt-audit.py budget --plugin-root claude' "$WF" && ok "squad-lint runs the budget step" || bad "no budget step"
-grep -q 'branches: \[main\]' "$WF" && ok "squad-lint runs on pull_request to main" || bad "no main filter"
-grep -q '^    paths' "$WF" && bad "squad-lint has a path filter" || ok "squad-lint has no path filter"
-HT="$REPO_ROOT/.github/workflows/hook-tests.yml"
-# hook-tests has no `paths:` filter (#737), so a prompt-audit module change always runs the squad shards.
-grep -q '^    paths' "$HT" && bad "hook-tests has a path filter" || ok "hook-tests has no path filter (module changes always run it)"
+# Workflow: budget step on every pull request, no path filter; ci-shards.txt lists this test.
+WF="$REPO_ROOT/.github/workflows/ci.yml"
+grep -q 'prompt-audit.py budget --plugin-root claude' "$WF" && ok "ci.yml runs the budget step" || bad "no budget step"
+grep -q '^  pull_request:' "$WF" && ok "ci.yml runs on pull requests" || bad "no pull_request trigger"
+grep -q '^    paths' "$WF" && bad "ci.yml has a path filter" || ok "ci.yml has no path filter (module changes always run it)"
 grep -Eq '^squad-[0-9]+ scripts/test-prompt-audit-budget\.sh$' "$REPO_ROOT/scripts/ci-shards.txt" && ok "ci-shards.txt lists this test" || bad "test not wired"
 
 echo "$PASS passed, $FAIL failed"

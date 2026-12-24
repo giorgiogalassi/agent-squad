@@ -44,7 +44,7 @@ SessionEnd      lore-checkpoint hook (async) rebuilds status.md when stale (work
 Checks (this repo)
 Tier 1 (gate)   bash scripts/squad-lint.sh
                 bash scripts/test-squad-labels.sh ; bash scripts/test-squad-branch.sh
-                (and the other scripts/test-*.sh; hook-tests.yml on ubuntu + macOS, squad-lint.yml on ubuntu only)
+                (and the other scripts/test-*.sh; ci.yml runs them all on every PR)
 Tier 2 (advisory) claude plugin eval claude/ ...   (see "Evals (tier 2)"; never gates a PR)
 ```
 
@@ -712,7 +712,7 @@ describe the bump for `claude/`; `lore/` works the same way, with branches
 `.claude-plugin/marketplace.json` lists it (`source: ./claude`) so
 `claude plugin marketplace add` works on a clone or on the GitHub repo. CI
 runs `claude plugin validate claude/ --strict` and
-`claude plugin validate . --strict` (`squad-lint.yml`).
+`claude plugin validate . --strict` (`ci.yml`).
 
 An installed plugin updates only when `version` changes. Nobody bumps it by
 hand: `plugin-version.yml` runs after a PR merges into main and, if the PR
@@ -766,37 +766,17 @@ when the draft says `Breaking: yes`.
 Users then run `claude plugin update` to pick the new version up. The rule
 lives in `scripts/plugin-version-bump.sh`.
 
-## CI: sharded hook tests
+## CI
 
-**Pull requests run on Linux only.** `.github/workflows/hook-tests.yml` chooses the tests
-from the changed files (`scripts/ci-select.sh`):
+`.github/workflows/ci.yml` runs on every pull request, on Linux: `squad-lint.sh`, the token
+budget, `claude plugin validate`, and every test script. The tests run in six parallel shards
+(`scripts/ci-shards.txt`). squad-lint check 24 fails a script that is not on exactly one shard.
+Run a shard locally with `bash scripts/ci-run-shard.sh lore-1`. A new push cancels the run of
+the previous push on the same PR.
 
-| The PR changes | Tests that run |
-|---|---|
-| only `claude/` | the squad tests |
-| only `lore/` | the Lore tests, and the squad tests that use Lore |
-| workflows, shared test files, the shard list, or a path with no rule | everything |
-| only documentation | none (the lint still runs) |
-
-A new push cancels the run of the previous push on the same PR. The workflow has no `paths:`
-filter on purpose, so required checks never stay pending.
-
-**Shards.** Each script is on exactly one shard of `scripts/ci-shards.txt`: `lore-1` to
-`lore-3` hold the `lore/` tests, `squad-1` to `squad-3` the rest, with the tests of the lint.
-squad-lint check 24 fails a script that is listed twice, not listed, or also run by a workflow
-step. Run a shard locally with `bash scripts/ci-run-shard.sh <shard>`, for example `lore-1`.
-
-**Squad tests that use Lore.** A squad test uses Lore when its text contains the word "lore".
-There is no list to maintain. To prove that none is missed, the CI moves `lore/` away while the
-other squad tests run (`--isolate-lore`). If your test fails only there, it uses Lore: say so in
-a comment in the test.
-
-**macOS runs at night.** `.github/workflows/nightly-macos.yml` runs every shard and the lint on
-`main`, on bash 3.2 and BSD tools. You can also start it by hand from the Actions tab. If a run
-does not pass, it opens the issue "Nightly macOS run did not pass", or comments on the open one.
-The report keeps test failures apart from jobs that never got a runner. The accepted risk is that
-a defect that shows only on macOS is found the next day. The same is true for a change in
-`claude/` that breaks a Lore test: many of them still use squad files (#895).
+There is no macOS job, because GitHub often cannot assign a runner. The scripts must still work
+on macOS (bash 3.2, BSD tools): run the suite on a Mac before you open a PR. Ralph does this
+before each review, with `squad-suite.sh`.
 
 ## Evals (tier 2)
 

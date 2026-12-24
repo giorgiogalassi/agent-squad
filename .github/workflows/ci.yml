@@ -1,0 +1,43 @@
+name: CI
+
+# Lint and all tests of both plugins, on Linux, for every pull request (#918).
+# macOS (bash 3.2, BSD tools) is covered by the suite that runs on the owner's Mac.
+# No `paths:` filter: a workflow skipped by `paths:` leaves required checks pending.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/squad-lint.sh
+      - name: Check the always-loaded token budget
+        run: python3 claude/modules/prompt-audit/hooks/prompt-audit.py budget --plugin-root claude
+      - name: Validate the plugin manifests
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash || npm install -g @anthropic-ai/claude-code || true
+          export PATH="$HOME/.local/bin:$PATH"
+          if ! command -v claude >/dev/null 2>&1; then
+            echo "::notice::Claude Code could not be installed; manifests not validated."
+            exit 0
+          fi
+          for p in claude/ lore/ .; do claude plugin validate "$p" --strict; done
+
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [lore-1, lore-2, lore-3, squad-1, squad-2, squad-3]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci-run-shard.sh ${{ matrix.shard }}
