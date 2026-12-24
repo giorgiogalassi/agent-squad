@@ -518,7 +518,7 @@ subprocess and compares `ALWAYS_LOADED` with `always_loaded_budget_tokens` in `p
 `WARN=ralph-weighted|<value>|<limit>` only when `ralph_weighted_warn` is set (null means none) and the
 weighted total is above it (a warning never fails), then `OUTCOME=within|over`. Exit 0 within, 10 over
 with `REASON=over-budget`, 2 usage, 20 unreadable input or `load` exit 20. CI runs it on every pull request
-to main (`.github/workflows/squad-lint.yml`, no path filter); raising the budget is an explicit commit to
+(`.github/workflows/ci.yml`, no path filter); raising the budget is an explicit commit to
 `claude/core/prompt-budget.json`. Tests: `scripts/test-prompt-audit-budget.sh`.
 
 ## The `ste.sh` verb

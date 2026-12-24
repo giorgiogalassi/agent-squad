@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Tests for check 24 of scripts/squad-lint.sh: every scripts/test-*.sh is run
 # by a workflow step or listed in scripts/lint-allowlist-unwired-tests.txt (#647).
-# Uses lore/: the shard list of this repo names its tests.
 set -u
 export SQUAD_INCIDENTS=off
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"

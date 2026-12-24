@@ -918,7 +918,7 @@ EOF7
 # Check 24: every scripts/test-*.sh runs in a workflow (#647).
 # A test script no workflow step runs gives no CI protection, and one that runs twice
 # wastes time (#893). Either wire it
-# (hook-tests.yml / squad-lint.yml, or a shard of scripts/ci-shards.txt) or list it in
+# (a shard of scripts/ci-shards.txt) or list it in
 # scripts/lint-allowlist-unwired-tests.txt as `<script> <reason>`.
 # Skipped when the tree has no .github/workflows (lint fixtures).
 # ---------------------------------------------------------------------
@@ -952,7 +952,7 @@ check_tests_wired() {
     [ "$in_shard$in_step" = 11 ] && fail "$f: on a shard of $shards and also run by a workflow step (it must run once)"
     [ "$in_shard$in_step" = 00 ] || continue
     if [ -f "$allow" ] && grep -qE "^$esc[[:space:]]+[^[:space:]#]" "$allow"; then continue; fi
-    fail "$f: named in no workflow and not in $allow (wire it in hook-tests.yml/squad-lint.yml, or allowlist it with a reason)"
+    fail "$f: named in no workflow and not in $allow (add it to a shard in scripts/ci-shards.txt, or allowlist it with a reason)"
   done < <(find scripts lore/scripts -maxdepth 1 -type f -name 'test-*.sh' 2>/dev/null | sort)
   [ "$VIOLATIONS" -eq "$before" ] && ok "every scripts/test-*.sh is wired or allowlisted"
 }
