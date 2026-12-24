@@ -1,23 +1,20 @@
 name: Hook tests
 
-# Runs the executable test harnesses (scripts/ and lore/scripts/) on Linux and macOS,
-# split into 4 shards listed in scripts/ci-shards.txt (#737). A `changes` job decides
-# the matrix: macOS shards run only when the PR touches shell code or hooks; docs-
-# and prompt-only PRs run the ubuntu shards. There is deliberately no workflow-level
-# `paths:` filter: a workflow skipped by `paths:` leaves its required checks pending
-# forever, while a skipped matrix leg does not.
+# Runs the executable test scripts (scripts/ and lore/scripts/) on Linux for every pull
+# request, in the shards of scripts/ci-shards.txt (#737, #893). The `select` job chooses
+# the groups from the changed files (scripts/ci-select.sh):
+#   - only claude/: the squad tests
+#   - only lore/: the Lore tests and the squad tests that use Lore
+#   - workflows, shared test files, or a path with no rule: everything
+# There is deliberately no workflow-level `paths:` filter: a workflow skipped by `paths:`
+# leaves its required checks pending forever, while a skipped job does not.
 #
-# Dual-platform execution is load-bearing here, not general hygiene:
-# NEW-18a is a Linux-only defect (BSD `stat -f %m` returns the mtime;
-# GNU `stat -f %m` returns a mount point instead, since GNU `stat -f`
-# means "filesystem status", not "file status"). A harness that only
-# ever runs on macOS -- the author's own machine -- passes against the
-# broken implementation and reproduces exactly the blind spot that let
-# the bug ship twice. See scripts/test-worktree.sh's own header and
-# issue #110 for the full history.
+# macOS still matters: BSD and GNU tools differ (see the header of scripts/test-worktree.sh
+# and #110). GitHub often cannot assign a macOS runner, so those runs are nightly
+# (nightly-macos.yml). A macOS-only defect is found the next day.
 #
-# No dependencies are installed: git and coreutils/BSD stat already
-# ship on both ubuntu-latest and macos-latest GitHub-hosted runners.
+# lore-tests has no dependency on squad-tests: it can be copied to another repository.
+# No dependencies are installed: git and coreutils ship on the runner.
 
 on:
   pull_request:
@@ -25,39 +22,67 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  changes:
+  select:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
+      lore: ${{ steps.s.outputs.lore }}
+      squad: ${{ steps.s.outputs.squad }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Decide the matrix
-        id: m
+      - name: Choose the test groups
+        id: s
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          files="$(git diff --name-only "$BASE_SHA"...HEAD)"
-          # Shell code, hooks, test harnesses, fixtures and workflows.
-          if printf '%s\n' "$files" | grep -qE '\.sh$|^lore/hooks/|^lore/scripts/|^claude/hooks/|^claude/core/hooks/|^claude/modules/[^/]+/hooks/|^scripts/|^claude/evals/lib/|^\.github/workflows/'; then
-            echo 'matrix={"os":["ubuntu-latest","macos-latest"],"shard":[1,2,3,4]}' >> "$GITHUB_OUTPUT"
-          else
-            echo 'matrix={"os":["ubuntu-latest"],"shard":[1,2,3,4]}' >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          files="$(git diff --no-renames --name-only "$BASE_SHA"...HEAD)"
+          out="$(printf '%s\n' "$files" | bash scripts/ci-select.sh)"
+          printf '%s\n' "$out"
+          printf 'lore=%s\n' "$(printf '%s\n' "$out" | sed -n 's/^LORE=//p')" >> "$GITHUB_OUTPUT"
+          printf 'squad=%s\n' "$(printf '%s\n' "$out" | sed -n 's/^SQUAD=//p')" >> "$GITHUB_OUTPUT"
 
-  test-worktree:
-    needs: changes
+  lore-tests:
+    needs: select
+    if: needs.select.outputs.lore == 'true'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
+      matrix:
+        shard: [lore-1, lore-2, lore-3]
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run shard ${{ matrix.shard }} (scripts/ci-shards.txt)
+      - name: Run shard ${{ matrix.shard }}
         run: bash scripts/ci-run-shard.sh ${{ matrix.shard }}
+
+  squad-tests:
+    needs: select
+    if: needs.select.outputs.squad != 'none'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [squad-1, squad-2, squad-3]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run shard ${{ matrix.shard }}
+        env:
+          SQUAD: ${{ needs.select.outputs.squad }}
+        run: |
+          if [ "$SQUAD" = lore-users ]; then
+            bash scripts/ci-run-shard.sh ${{ matrix.shard }} --uses-lore
+          else
+            bash scripts/ci-run-shard.sh ${{ matrix.shard }} --isolate-lore
+          fi

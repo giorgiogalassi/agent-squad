@@ -768,19 +768,35 @@ lives in `scripts/plugin-version-bump.sh`.
 
 ## CI: sharded hook tests
 
-`.github/workflows/hook-tests.yml` runs the executable test harnesses (`scripts/` and
-`lore/scripts/`) as four shards on ubuntu and macOS. Each script is listed on exactly
-one shard in `scripts/ci-shards.txt` (balanced by measured macOS duration; squad-lint
-check 24 fails a script listed twice or not at all). Run a shard locally with
-`bash scripts/ci-run-shard.sh <n>`. A `changes` job runs the macOS shards only when
-the PR touches shell code, hooks, test scripts or workflows; docs-only and prompt-only
-PRs run the ubuntu shards (plus the lint on macOS). The workflow has no `paths:` filter
-on purpose, so required checks never stay pending.
+**Pull requests run on Linux only.** `.github/workflows/hook-tests.yml` chooses the tests
+from the changed files (`scripts/ci-select.sh`):
 
-**Fallback when a macOS job is cancelled for runner capacity** ("not acquired by Runner
-of type hosted"): re-run the job once. If it is cancelled again, run the shard locally
-on macOS (`bash scripts/ci-run-shard.sh <n>`, using the shard number from the job name)
-and record the shard, the result and the commit SHA in a PR comment.
+| The PR changes | Tests that run |
+|---|---|
+| only `claude/` | the squad tests |
+| only `lore/` | the Lore tests, and the squad tests that use Lore |
+| workflows, shared test files, the shard list, or a path with no rule | everything |
+| only documentation | none (the lint still runs) |
+
+A new push cancels the run of the previous push on the same PR. The workflow has no `paths:`
+filter on purpose, so required checks never stay pending.
+
+**Shards.** Each script is on exactly one shard of `scripts/ci-shards.txt`: `lore-1` to
+`lore-3` hold the `lore/` tests, `squad-1` to `squad-3` the rest, with the tests of the lint.
+squad-lint check 24 fails a script that is listed twice, not listed, or also run by a workflow
+step. Run a shard locally with `bash scripts/ci-run-shard.sh <shard>`, for example `lore-1`.
+
+**Squad tests that use Lore.** A squad test uses Lore when its text contains the word "lore".
+There is no list to maintain. To prove that none is missed, the CI moves `lore/` away while the
+other squad tests run (`--isolate-lore`). If your test fails only there, it uses Lore: say so in
+a comment in the test.
+
+**macOS runs at night.** `.github/workflows/nightly-macos.yml` runs every shard and the lint on
+`main`, on bash 3.2 and BSD tools. You can also start it by hand from the Actions tab. If a run
+does not pass, it opens the issue "Nightly macOS run did not pass", or comments on the open one.
+The report keeps test failures apart from jobs that never got a runner. The accepted risk is that
+a defect that shows only on macOS is found the next day. The same is true for a change in
+`claude/` that breaks a Lore test: many of them still use squad files (#895).
 
 ## Evals (tier 2)
 

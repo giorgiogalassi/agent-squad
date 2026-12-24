@@ -916,13 +916,14 @@ EOF7
 
 # ---------------------------------------------------------------------
 # Check 24: every scripts/test-*.sh runs in a workflow (#647).
-# A test script no workflow step runs gives no CI protection. Either wire it
+# A test script no workflow step runs gives no CI protection, and one that runs twice
+# wastes time (#893). Either wire it
 # (hook-tests.yml / squad-lint.yml, or a shard of scripts/ci-shards.txt) or list it in
 # scripts/lint-allowlist-unwired-tests.txt as `<script> <reason>`.
 # Skipped when the tree has no .github/workflows (lint fixtures).
 # ---------------------------------------------------------------------
 check_tests_wired() {
-  local before="$VIOLATIONS" f b esc allow="scripts/lint-allowlist-unwired-tests.txt"
+  local before="$VIOLATIONS" f b esc in_shard in_step allow="scripts/lint-allowlist-unwired-tests.txt"
   local shards="scripts/ci-shards.txt" n
   section "24. every scripts/test-*.sh is run by a workflow step or allowlisted"
   if [ ! -d .github/workflows ]; then
@@ -941,13 +942,15 @@ check_tests_wired() {
     done < <(grep -vE '^[[:space:]]*(#|$)' "$shards" | awk '{print $2}' | sort -u)
   fi
   while IFS= read -r f; do
-    b="${f##*/}"
-    if [ -f "$shards" ] && grep -vE '^[[:space:]]*(#|$)' "$shards" | awk -v p="$f" '$2 == p {found=1} END {exit !found}'; then continue; fi
+    b="${f##*/}"; in_shard=0; in_step=0
+    if [ -f "$shards" ] && grep -vE '^[[:space:]]*(#|$)' "$shards" | awk -v p="$f" '$2 == p {found=1} END {exit !found}'; then in_shard=1; fi
     esc="$(printf '%s' "$b" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"
     # Run, not mention: a comment line or a bare `paths:` list entry does not count.
     grep -rhE -- "scripts/$esc([^A-Za-z0-9_.-]|$)" .github/workflows 2>/dev/null \
       | grep -vE '^[[:space:]]*(-[[:space:]]+)?#|^[[:space:]]*-[[:space:]]+["'"'"']?(lore/)?scripts/' \
-      | grep . >/dev/null && continue
+      | grep . >/dev/null && in_step=1
+    [ "$in_shard$in_step" = 11 ] && fail "$f: on a shard of $shards and also run by a workflow step (it must run once)"
+    [ "$in_shard$in_step" = 00 ] || continue
     if [ -f "$allow" ] && grep -qE "^$esc[[:space:]]+[^[:space:]#]" "$allow"; then continue; fi
     fail "$f: named in no workflow and not in $allow (wire it in hook-tests.yml/squad-lint.yml, or allowlist it with a reason)"
   done < <(find scripts lore/scripts -maxdepth 1 -type f -name 'test-*.sh' 2>/dev/null | sort)
