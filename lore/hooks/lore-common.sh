@@ -983,13 +983,19 @@ lore_vault_in_head() { [ "$(git -C "$1" cat-file -t "HEAD:$2" 2>/dev/null)" = bl
 lore_vault_clean() { lore_vault_in_head "$1" "$2" && git -C "$1" diff --quiet HEAD -- "$2" 2>/dev/null; }
 
 # lore_vault_del_refusal <vault> <worktree> <path>: print why the deletion of <path> on one
-# side cannot be applied without dropping work on the other side; nothing when it can.
+# side cannot be applied without dropping work on the other side, and what the user can do
+# about it; nothing when it can.
 lore_vault_del_refusal() {
-  local v="$1" wt="$2" p="$3" mb
+  local v="$1" wt="$2" p="$3" mb drop keep
+  drop="To drop the checkout change: git -C $(lore_shq "$v") checkout HEAD -- $(lore_shq "$p")"
+  keep=". To keep it: make $(lore_shq "$wt/$p") match the checkout, then commit again"
   if [ -e "$v/$p" ]; then
     # Deleted in the worktree and not committed there yet, but the checkout has a new edit.
-    [ -e "$wt/$p" ] || ! lore_vault_in_head "$wt" "$p" || lore_vault_clean "$v" "$p" \
-      || echo "$p is deleted in $wt but edited in the vault checkout"
+    if [ -e "$wt/$p" ] || ! lore_vault_in_head "$wt" "$p" || lore_vault_clean "$v" "$p"; then return 0; fi
+    # A file new in the checkout has no HEAD copy to go back to.
+    lore_vault_in_head "$v" "$p" \
+      || drop="To drop the checkout file (its content is in no commit and is lost, so copy it elsewhere first if you need it): rm $(lore_shq "$v/$p")"
+    echo "$p is deleted in $wt but edited in the vault checkout; nothing committed, both left as they are. $drop$keep"
     return 0
   fi
   lore_vault_in_head "$v" "$p" || return 0
@@ -997,7 +1003,7 @@ lore_vault_del_refusal() {
   if ! lore_vault_in_head "$wt" "$p"; then
     # Fine only when the branch deleted it too.
     { [ ! -e "$wt/$p" ] && [ -n "$mb" ] && git -C "$wt" cat-file -e "$mb:$p" 2>/dev/null; } \
-      || echo "$p is deleted in the vault checkout but the session branch in $wt does not have it (it can be deleted once that branch's PR has merged)"
+      || echo "$p is deleted in the vault checkout but the session branch in $wt does not have it (it can be deleted once that branch's PR has merged); nothing committed, both left as they are. $drop"
     return 0
   fi
   [ -e "$wt/$p" ] || return 0
@@ -1005,7 +1011,7 @@ lore_vault_del_refusal() {
   [ "$(git -C "$wt" hash-object -- "$p" 2>/dev/null)" = "$(git -C "$v" rev-parse "HEAD:$p")" ] && return 0
   { [ -z "$(git -C "$wt" status --porcelain -- "$p" 2>/dev/null)" ] && [ -n "$mb" ] \
     && git -C "$wt" diff --quiet "$mb" HEAD -- "$p" 2>/dev/null; } \
-    || echo "$p is deleted in the vault checkout but changed in $wt"
+    || echo "$p is deleted in the vault checkout but changed in $wt; nothing committed, both left as they are. $drop$keep"
 }
 
 # lore_vault_commit <vault> <project> <message> <path>...: commit vault-relative
@@ -1051,7 +1057,7 @@ lore_vault_commit() {
     for p in "$@"; do
       why="$(lore_vault_del_refusal "$v" "$wt" "$p")"
       [ -z "$why" ] && continue
-      echo "squad: $why; nothing committed, both left as they are. To drop the checkout change: git -C $(lore_shq "$v") checkout HEAD -- $(lore_shq "$p"). To keep it: make $(lore_shq "$wt/$p") match the checkout, then commit again" >&2
+      echo "squad: $why" >&2
       rm -f "$base"
       return 10
     done

@@ -523,7 +523,6 @@ delcommit() {  # delcommit <path>...: sets out, rc; stderr in $TMP/err
   out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] del" --paths "$@" 2>"$TMP/err")"; rc=$?
 }
 changes() { git -C "$V" show --format= --name-status --find-renames "$BR" | tr '\t' ' '; }
-onbranch() { git -C "$V" cat-file -e "$BR:$1" 2>/dev/null && echo yes || echo no; }
 ahead() { git -C "$V" rev-list --count "main..$BR"; }
 
 delvault d1; rm "$W/$CUR"; delcommit "$CUR"
@@ -584,6 +583,19 @@ rm "$V/projects/p/newer.md"; delcommit projects/p/newer.md
 check "delete of a file the branch lacks: exit 10" 10 "$rc"
 has "delete of a file the branch lacks: reason" "does not have it" "$(cat "$TMP/err")"
 check "delete of a file the branch lacks: deletion kept" no "$([ -e "$V/projects/p/newer.md" ] && echo yes || echo no)"
+has "delete of a file the branch lacks: drop advised" "checkout HEAD -- 'projects/p/newer.md'" "$(cat "$TMP/err")"
+check "delete of a file the branch lacks: keep not offered" 0 "$(grep -c 'To keep it' "$TMP/err")"
+
+# new in the checkout, deleted in the worktree: there is no HEAD copy to check out
+delvault d8; NEW=projects/p/new.md
+echo branch > "$W/$NEW"; git -C "$W" add -A; git -C "$W" commit -qm new; rm "$W/$NEW"; echo fresh > "$V/$NEW"
+delcommit "$NEW"
+check "new checkout file of a deleted path: exit 10" 10 "$rc"
+check "new checkout file of a deleted path: content kept" fresh "$(cat "$V/$NEW")"
+check "new checkout file of a deleted path: no checkout HEAD advice" 0 "$(grep -c 'checkout HEAD' "$TMP/err")"
+has "new checkout file of a deleted path: loss stated" "content is in no commit and is lost" "$(cat "$TMP/err")"
+has "new checkout file of a deleted path: rm advised" "rm '" "$(cat "$TMP/err")"
+has "new checkout file of a deleted path: keep offered" "To keep it" "$(cat "$TMP/err")"
 
 # direct mode: unchanged
 V="$TMP/d7"; mkvault "$V"; git -C "$V" branch -M main
