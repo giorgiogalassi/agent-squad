@@ -79,6 +79,9 @@
 # Fix results: FIXED_OKF_KEY=<file> <key>, FIXED_OKF_FRONTMATTER=<file> (#825), INDEX_ROW_HEALED=<project> (a wikilink row and a CommonMark row for one
 #   project merged into one CommonMark row, #682), FIXED_INDEX_ROW_DATE, FIXED_INDEX_ROW_ADDED, FIXED_INDEX_NEXT (#814),
 #   FIXED_SESSION_CLOSED=<n> <tag>, DECISIONS_APPLIED_INVERSE.
+# Partial commit (#810): when the commit of a scope fails, stdout holds only the fix results of the
+# other scopes and one COMMIT=<project|_vault> per commit made (no findings, no VAULT_SCOPE); stderr
+# names each failed scope and where its fixes are left uncommitted; exit is that of the first failure.
 set -u
 # shellcheck source=lore-common.sh
 VC_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -998,6 +1001,7 @@ render() {
       FIXED_INDEX_ROW_DATE) echo "fixed: INDEX row date for $v" ;;
       FIXED_INDEX_NEXT) echo "fixed: INDEX Next across the vault section (after $v)" ;;
       FIXED_INDEX_ROW_ADDED) echo "fixed: INDEX row added for $v" ;;
+      COMMIT) echo "committed: $v" ;;
       FIXED_SESSION_CLOSED) echo "fixed: closed ${v%% *} orphaned session start(s) in ${v#* } as 'closed without teardown'" ;;
       DECISIONS_APPLIED_INVERSE) echo "fixed: decisions.md inverse marker $v" ;;
       FIXED_FRONTMATTER_GENERATED) echo "fixed: duplicated generated key in ${v#* } of ${v%% *}, kept the latest" ;;
@@ -1005,6 +1009,25 @@ render() {
   done
   [ "$any" = 1 ] && echo "Fix: lore decide --supersedes ..., or run lore check --fix for the mechanical ones (INDEX rows, orphaned session starts, decisions inverse markers, a duplicated generated key, x- renames and a title for a note with no frontmatter)."
   return 0
+}
+
+# partial_report <buffer> <failed scopes> (#810): the fix results of every scope not in <failed
+# scopes> (newline list). Findings are dropped: the run did not finish.
+partial_report() {
+  local line k v sc hdr=""
+  while IFS= read -r line; do
+    k="${line%%=*}"; v="${line#*=}"
+    case "$k" in
+      VAULT_SCOPE) hdr="$v"; continue ;;
+      INDEX_ROW_HEALED|FIXED_INDEX_*) sc="$SQUAD_VAULT_LEVEL" ;;
+      FIXED_SESSION_CLOSED) sc="${v#* }" ;;
+      FIXED_FRONTMATTER_GENERATED) sc="${v%% *}" ;;
+      DECISIONS_APPLIED_INVERSE) sc="$hdr" ;;
+      FIXED_OKF_*) case "$v" in projects/*/*) sc="${v#projects/}"; sc="${sc%%/*}" ;; *) sc="$SQUAD_VAULT_LEVEL" ;; esac ;;
+      *) continue ;;
+    esac
+    case "$NL$2$NL" in *"$NL$sc$NL"*) ;; *) printf '%s\n' "$line" ;; esac
+  done < "$1"
 }
 
 NL=$'\n'
@@ -1091,13 +1114,14 @@ main() {
   # Commit only the files --fix wrote, one `lore commit` per scope (#806): the INDEX
   # goes to the vault-level scope, a project's files to that project's own scope, so
   # each fix is committed in the worktree it was written in and never in one named for
-  # another project. Nothing fixed, nothing committed. A refused or failed commit exits
-  # non-zero (lore_commit_fail) before any FIXED_* line is printed. Pushing and the PR
+  # another project. Nothing fixed, nothing committed. After a refused or failed commit the
+  # later scopes are still committed (--fix already wrote their files and a re-run would not
+  # find them again); then partial_report and a non-zero exit (#810). Pushing and the PR
   # are the same as for every Lore writer: `lore commit` (state-only auto-merge push)
   # and the session-end `lore push`.
   if [ "$fix" = 1 ] && [ -n "$FIXED_FILES" ] \
      && [ "$(git -C "$vault" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$vault" && pwd -P)" ]; then
-    local f sc s2 scopes="" paths who cout
+    local f sc s2 scopes="" paths who cout rc frc failed="" made="" fail_rc=0
     while IFS="$TAB" read -r sc f; do
       [ -n "$sc" ] || continue
       case "$NL$scopes$NL" in *"$NL$sc$NL"*) ;; *) scopes="${scopes}${sc}${NL}" ;; esac
@@ -1112,8 +1136,22 @@ main() {
       done <<< "$FIXED_FILES"
       [ "${#paths[@]}" -gt 0 ] || continue
       who=(--project "$sc"); [ "$sc" = "$SQUAD_VAULT_LEVEL" ] && who=(--vault-level)
-      cout="$(bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $sc $(now_ts)" --paths "${paths[@]}")" || lore_commit_fail $? "$cout"
+      cout="$(bash "$VC_HOOK_DIR/lore" commit --vault "$vault" "${who[@]}" --message "[lore] check --fix $sc $(now_ts)" --paths "${paths[@]}")"; rc=$?
+      # Subshell: lore_commit_fail exits, and returns 0 for "nothing to commit" (COMMIT=none).
+      frc=0; [ "$rc" = 0 ] || (lore_commit_fail "$rc" "$cout") || frc=$?
+      if [ "$frc" != 0 ]; then
+        failed="${failed}${sc}${NL}"; [ "$fail_rc" != 0 ] || fail_rc="$frc"
+        echo "vault-check.sh: commit failed for scope $sc; its fixes are uncommitted in $(lore_vault_rroot "$vault" "$sc"): ${paths[*]}" >&2
+      else
+        case "$NL$cout$NL" in *"${NL}OUTCOME=applied$NL"*) made="${made}COMMIT=$sc${NL}" ;; esac
+      fi
     done <<< "$scopes"
+    if [ "$fail_rc" != 0 ]; then
+      exec 1>&4 4>&-
+      partial_report "$obuf" "$failed"
+      printf '%s' "$made"
+      exit "$fail_rc"
+    fi
   fi
   if [ -n "$obuf" ]; then exec 1>&4 4>&-; cat "$obuf"; rm -f "$obuf"; trap - EXIT; fi
   return 0
