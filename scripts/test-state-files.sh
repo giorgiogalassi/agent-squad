@@ -35,7 +35,7 @@ DIRS="adr atlas drafts forge inbox issues prd prompt-audit retro review-context-
 scan() {
   python3 -I - "$1" <<'EOP'
 import os, re, sys
-SH = r'\$\{?(?:W|RD|SD|STATE_DIR|SQUAD_STATE_DIR|SQUAD_DIR|SQUAD_DIR_R|V_DIR|V_STATE|SQUAD|state|state_dir)\}?/'
+SH = r'\$\{?(?:W|RD|SD|STATE_DIR|SQUAD_STATE_DIR|SQUAD_DIR|SQUAD_DIR_R|V_DIR|V_STATE|SQUAD|state|state_dir)\}?"?/'
 PATTERNS = [
     r'(?:\.squad|STATE_DIR[>}]?|SQUAD_DIR[>}]?|<state_dir>)/([A-Za-z0-9_.-]+)',
     SH + r'([A-Za-z0-9_.-]+)',
@@ -68,9 +68,9 @@ for root, dirs, files in os.walk(sys.argv[1]):
                 # mktemp -p <state dir> makes a non-dotted name unless the template is dotted.
                 m = re.search(r'\bmktemp\b.*?\s-p\s*"?(%s?)(?=["\s)]|$)' % SH, line)
                 if m and not re.search(r'[\s/]"?\.[A-Za-z0-9_-]*\.?X{3}', line):
-                    print("SCRATCH %s %s:%d" % (m.group(1), rel, n))
+                    print("SCRATCH %s %s:%d" % (m.group(1).rstrip('"'), rel, n))
             if scratch_w:
-                line = re.sub(r'\$\{?W\}?/', "", line)
+                line = re.sub(r'\$\{?W\}?"?/', "", line)
             for p in PATTERNS:
                 for m in re.finditer(p, line):
                     name = m.group(1).rstrip(".")
@@ -112,11 +112,11 @@ printf 'p = os.path.join(sd, "new-python.json")\n' > "$TMPROOT/new/hooks/b.py"
 printf 'Write `.squad/new-prose.md`.\n' > "$TMPROOT/new/skills/SKILL.md"
 printf 'B="$W/$REL.bak.$$"\n' > "$TMPROOT/new/hooks/c.sh"
 printf 'Write the lock to `<SQUAD_DIR>/new-local.lock`.\n' > "$TMPROOT/new/skills/lock.md"
-printf 'echo x > "${state}/new-brace.lock"\necho x > "$state_dir/new-lower.lock"\nt="$(mk%s -p "$STATE_DIR")"\n' temp > "$TMPROOT/new/hooks/d.sh"
+printf 'echo x > "${state}/new-brace.lock"\necho x > "$state_dir/new-lower.lock"\necho x > "${SQUAD_DIR}"/new-quoted.lock\nt="$(mk%s -p "$STATE_DIR")"\n' temp > "$TMPROOT/new/hooks/d.sh"
 printf 'def a(paths):\n    d = lib.write_state_dir(paths)\n    return os.path.join(d, "new-cache.json")\ndef b(d):\n    return os.path.join(d, "other-dir.json")\n' > "$TMPROOT/new/hooks/e.py"
 out="$(undeclared "$TMPROOT/new")"
 for n in new-shell.lock new-python.json new-prose.md '$W/$REL.bak.$$' new-local.lock \
-  new-brace.lock new-lower.lock 'per-process file $STATE_DIR ' new-cache.json; do
+  new-brace.lock new-lower.lock new-quoted.lock 'per-process file $STATE_DIR ' new-cache.json; do
   case "$out" in *"$n"*) ok "a new $n is reported" ;; *) bad "a new $n is not reported: $out" ;; esac
 done
 case "$out" in *other-dir.json*) bad "a join outside the state dir is reported" ;; *) ok "a join outside the state dir is not reported" ;; esac
