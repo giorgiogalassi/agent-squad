@@ -245,6 +245,11 @@ echo "acme-shop" > "$wt/projects/p/note.md"
 SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/note.md >/dev/null 2>&1
 check "PR mode: worktree change refused" 10 $?
 check "PR mode: worktree file kept, unstaged" "?? projects/p/note.md" "$(git -C "$wt" status --porcelain)"
+# A worktree that cannot be listed up front is still checked before its commit.
+(. "$REPO_ROOT/lore/hooks/lore-common.sh"; lore_vault_wt_existing() { return 1; }; lore_vault_wt() { printf '%s' "$wt"; }
+  lore_vault_commit "$V" p "[lore] x" projects/p/note.md) >/dev/null 2>&1
+check "PR mode: unlisted worktree refused" 10 $?
+check "PR mode: unlisted worktree not committed" "?? projects/p/note.md" "$(git -C "$wt" status --porcelain)"
 
 # lore check
 V="$TMP/w10"; mkcl "$V"
@@ -405,6 +410,13 @@ git -C "$V" worktree add -q "$TMP/f2-wt" -b side
 shim git --git-common-dir
 (PATH="$TMP/shim-git:$PATH"; . "$REPO_ROOT/lore/hooks/lore-common.sh"; lore_redact_terms "$TMP/f2-wt") >/dev/null 2>&1
 check "failing git-common-dir: no term set" 1 $?
+
+# A jq that fails is not "no configured terms" (a file that is not JSON only warns).
+printf '#!/bin/sh\ncase "$*" in *\047"clients"\047*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v jq)" > "$TMP/shim-git/jq"; chmod +x "$TMP/shim-git/jq"; rm "$TMP/shim-git/git"
+echo "acme here" > "$V/projects/p/n.md"
+out="$(PATH="$TMP/shim-git:$PATH" SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/n.md 2>&1)"
+check "failing jq: commit refused" 10 $?
+check "failing jq: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
 
 # --- #865: only references HEAD holds are exempt ------------------------------------
 V="$TMP/a1"; mkcl "$V"

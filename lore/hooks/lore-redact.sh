@@ -36,6 +36,7 @@ lore_local_names() {
 }
 
 # lore_redact_config <vault>: t<TAB><term> and w<TAB><reason> lines from lore-config.local.json.
+# Non-zero when jq fails for any other reason than the file's content (exit 4 or 5: not JSON).
 lore_redact_config() {
   local f="$1/lore-config.local.json"
   [ -f "$f" ] || return 0
@@ -46,8 +47,12 @@ lore_redact_config() {
         elif type == "string" then "t\t" + .
         elif type == "array" and all(.[]; type == "string") then "t\t" + .[]
         else "w\t`" + $k + "` in lore-config.local.json must be a string or a list of strings",
-             (if type == "array" then "t\t" + (.[] | strings) else empty end) end) end' "$f" 2>/dev/null \
-    || printf 'w\tlore-config.local.json is not valid JSON\n'
+             (if type == "array" then "t\t" + (.[] | strings) else empty end) end) end' "$f" 2>/dev/null
+  case $? in
+    0) ;;
+    4|5) printf 'w\tlore-config.local.json is not valid JSON\n' ;;
+    *) echo "lore: jq failed on lore-config.local.json; its terms are unknown" >&2; return 1 ;;
+  esac
 }
 
 # lore_redact_terms <vault> [<checkout>]: the term set; no term, no output. Returns non-zero
@@ -60,7 +65,7 @@ lore_redact_terms() {
      && [ "$(jq -r 'has("redact")' "$v/lore-config.json" 2>/dev/null)" = true ]; then
     echo "lore: \`redact\` in lore-config.json is ignored; put it in lore-config.local.json" >&2
   fi
-  cfg="$(lore_redact_config "$v")"
+  cfg="$(lore_redact_config "$v")" || return 1
   printf '%s\n' "$cfg" | sed -n "s/^w$tab\(.*\)/lore: \1; those terms are not applied/p" >&2
   locals="$(lore_local_names "$v")" || return 1
   terms="$(set -o pipefail
