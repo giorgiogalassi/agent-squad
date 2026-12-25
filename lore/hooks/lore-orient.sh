@@ -208,6 +208,15 @@ if [ -n "$SQUAD_COMMON_OK" ] && git -C "$VAULT" rev-parse --git-dir >/dev/null 2
     SIGNALS="${SIGNALS}Vault checkout is on ${_vcur:-a detached HEAD}, not $_vdef: vault writes are refused until it is back on $_vdef${NL}"
   fi
 fi
+# A commit refused by the redaction guard (#865), often at SessionEnd where its output is lost.
+# Shown once; a later refusal writes it again.
+if [ -n "$SQUAD_COMMON_OK" ]; then
+  _vrg="$(lore_git_common_dir "$VAULT" 2>/dev/null)/lore-redact-refused"
+  if [ -f "$_vrg" ]; then
+    SIGNALS="${SIGNALS}A vault commit was refused for a local-only or client name, files left uncommitted: $(head -n 1 "$_vrg")${NL}"
+    rm -f "$_vrg"
+  fi
+fi
 # Vault push (#427): show a failed last push, and retry in the background when the
 # last push failed or a lore/* session branch is ahead of its remote tip (a push killed
 # at SessionEnd). Detached: orientation never waits on the network.

@@ -13,6 +13,7 @@
 #   decisions-lint.sh fix    <decisions.md> [--new-only]
 #   decisions-lint.sh audit  <decisions.md>        (partial-chain report, read-only)
 #   decisions-lint.sh links  <decisions.md> [--apply]   (back-fill entry IDs and marker links, #718)
+#   decisions-lint.sh ids    <file|->              (entry and anchor-line IDs, read-only)
 #   decisions-lint.sh render                       (KEY=value on stdin -> text)
 #
 # check is read-only. fix adds the inverse marker to the entry named by a
@@ -286,8 +287,12 @@ lint() { # lint <check|fix> <file> <newkeys>
 SUB="${1:-}"; shift 2>/dev/null || true
 case "$SUB" in
   render) render; exit 0 ;;
+  # ids <file|->: the anchor of each entry heading (without a -<n> suffix) and each anchor line.
+  ids) awk "$AWKLIB"'
+      /^## \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/ { r = trim(substr($0, 16)); sub(/^\[rule\] */, "", r); print "d-" substr($0, 5, 10) "-" slug(r); next }
+      /^<a id="[^"]*"><\/a>$/ { print substr($0, 8, length($0) - 13) }' "${1:--}"; exit $? ;;
   check|fix|audit|links) ;;
-  *) die "usage: decisions-lint.sh check|fix <decisions.md> [--new-only] | audit <decisions.md> | links <decisions.md> [--apply] | render" ;;
+  *) die "usage: decisions-lint.sh check|fix <decisions.md> [--new-only] | audit <decisions.md> | links <decisions.md> [--apply] | ids <file|-> | render" ;;
 esac
 FILE="${1:-}"; shift 2>/dev/null || true
 [ -n "$FILE" ] || die "decisions-lint: file required"

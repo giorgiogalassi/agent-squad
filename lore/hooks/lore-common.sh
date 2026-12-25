@@ -19,6 +19,10 @@
 # Directory of this file (lore/hooks/).
 LORE_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Name redaction: lore-redact.sh (#865).
+# shellcheck source=lore-redact.sh
+. "$LORE_HOOKS_DIR/lore-redact.sh"
+
 # lore_squad_path <script>: print the path of a squad script installed beside the plugin
 # (claude/hooks/<script> or claude/core/hooks/<script>) and return 0; return 1 when it is
 # not there (Lore used alone). The single place Lore looks outside its own directory.
@@ -213,14 +217,24 @@ lore_closest_projects() {
 
 # lore_shared_projects <vault>: project names on stdin, the non-local-only ones on
 # stdout; one git call, since a fork per project breaks the vault-check time budget.
+# Non-zero, with nothing on stdout, when git cannot tell: that is not "none ignored" (#865).
+# Outside a git repository nothing is ignored.
 lore_shared_projects() {
-  local names ign
+  local names ign rc=0
   names="$(cat)"; [ -n "$names" ] || return 0
   ign="$(printf '%s\n' "$names" | sed 's|.*|projects/&/status.md|' \
-    | git -C "$1" check-ignore --stdin 2>/dev/null | sed 's|^projects/||; s|/status.md$||')"
+    | git -C "$1" -c core.quotePath=false check-ignore --stdin 2>/dev/null)" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    if [ -e "$1/.git" ] || git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
+      echo "lore: git check-ignore failed (exit $rc); cannot tell which projects are local-only" >&2
+      return 1
+    fi
+    ign=""
+  fi
+  ign="$(printf '%s\n' "$ign" | sed 's|^projects/||; s|/status.md$||')" || return 1
   [ -n "$ign" ] || { printf '%s\n' "$names"; return 0; }
   printf '%s\n' "$names" | grep -vxF "$ign"
-  return 0
+  [ $? -le 1 ]
 }
 
 # lore_status_cfg <vault> <project> <key>: the status budget key `status.<key>` (#849) as a
@@ -987,6 +1001,18 @@ lore_vault_commit() {
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
   lore_vault_offdefault "$v" && off=1
+  # Redaction guard (#865), before any file moves: the pending changes of the checkout and,
+  # in PR mode, of the session worktrees. A refusal leaves files and indexes as they are.
+  if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
+    while IFS= read -r wt; do
+      [ -n "$wt" ] || continue
+      lore_redact_guard "$v" "$wt" "$@" || return 10
+    done < <(lore_vault_wt_existing "$v" "$proj" 2>/dev/null)
+    [ "$off" = 1 ] || lore_redact_guard "$v" "$v" "$@" || return 10
+  else
+    lore_redact_guard "$v" "$v" "$@" || return 10
+  fi
+  msg="$(lore_redact_msg "$v" "$proj" "$msg")" || { echo "lore: commit refused: the commit message cannot be redacted" >&2; return 10; }
   if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
     if [ "$off" = 1 ]; then
       # Off the default branch (#422) the checkout belongs to another session: only
@@ -1040,6 +1066,8 @@ lore_vault_commit() {
     echo "squad: vault checkout is on ${cur:-a detached HEAD}, not its default branch ($(lore_vault_default_branch "$v")), and the vault is in direct mode; nothing committed" >&2
     return 10
   fi
+  # The worktree as it will be committed: the guard above only saw the worktrees git listed.
+  [ "$root" = "$v" ] || lore_redact_guard "$v" "$root" "$@" || return 10
   # Keep add's stderr: a lock collision must not read as "nothing to commit".
   git -C "$root" add -- "$@" >/dev/null || echo "squad: git add failed in $root for: $*" >&2
   # Nothing to commit in the resolved root (#705): the write went to another worktree, or

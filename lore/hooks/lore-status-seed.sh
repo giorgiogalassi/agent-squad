@@ -36,6 +36,7 @@ fi
 mkdir -p "$PROJ" || lore_fail 20 "cannot create $PROJ"
 GOAL="$(printf '%s' "$GOAL" | tr '\n\r' '  ' | sed 's/^ *//; s/ *$//')"
 [ -n "$GOAL" ] || GOAL="—"
+GOAL="$(lore_redact_text "$VAULT" "$NAME" "$GOAL")"
 
 cat > "$STA" <<DOC || lore_fail 20 "cannot write status.md"
 ---
