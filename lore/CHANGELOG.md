@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.3 — 2026-12-25
+
+### Fixed
+
+- [#662] Lore: report a vault commit as applied only when one was made (#926; closes #662)
+
 ## 1.11.2 — 2026-12-25
 
 ### Fixed
