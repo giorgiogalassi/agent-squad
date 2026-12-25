@@ -13,6 +13,7 @@
 #   decisions-lint.sh fix    <decisions.md> [--new-only]
 #   decisions-lint.sh audit  <decisions.md>        (partial-chain report, read-only)
 #   decisions-lint.sh links  <decisions.md> [--apply]   (back-fill entry IDs and marker links, #718)
+#   decisions-lint.sh ids    <file|->              (entry and anchor-line IDs, read-only)
 #   decisions-lint.sh render                       (KEY=value on stdin -> text)
 #
 # check is read-only. fix adds the inverse marker to the entry named by a
