@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.2 — 2026-12-25
+
+### Fixed
+
+- [#872] Lore: commit deletions and renames from a PR-mode vault (#923; closes #872)
+
 ## 1.11.1 — 2026-12-24
 
 ### Fixed
