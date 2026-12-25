@@ -363,11 +363,11 @@ verbs (`summary`, `resolve`) follow the contract above.
   `check` run from the vault root with no `--project` is vault-wide (#825); its OKF findings cover every
   note outside the ignore list, and `--fix` writes only notes that are git-tracked, not ignored and free of uncommitted changes (fail closed: an untracked, dirty or ignored note, or a vault with no git, is report-only).
   `check --fix` commits one scope at a time (each project, then `_vault` for vault-level files). When a
-  commit is refused or fails (#810), the other scopes are still committed, stdout holds only their fix
-  results (`FIXED_*`, `INDEX_ROW_HEALED`, `DECISIONS_APPLIED_INVERSE`) and one `COMMIT=<project|_vault>`
-  per commit made (no findings, `VAULT_SCOPE`, `OUTCOME` or `CHANGED`), stderr names each failed scope
-  and where its fixes are left uncommitted, and the exit is 10 or 20 (the first failure's). A non-zero
-  exit is never a full result.
+  commit is refused or fails (#810), the other scopes are still committed. Stdout then holds only their
+  fix results (`FIXED_*`, `INDEX_ROW_HEALED`, `DECISIONS_APPLIED_INVERSE`). It also holds one
+  `COMMIT=<project|_vault>` per commit made. It holds no findings, `VAULT_SCOPE`, `OUTCOME` or
+  `CHANGED`. Stderr names each failed scope and where its fixes are left uncommitted. The exit is 10
+  or 20 (the first failure's). A non-zero exit is never a full result.
   `decide` (#820) prints the target before it writes: `TARGET=projects/<slug>/decisions.md`,
   `TARGET_SOURCE=flag|mapped-cwd` and, when `--project` names another project than the one the cwd
   maps to, `NOTE=cwd maps to <A>`. Exit 2 (nothing written, nothing committed): `--project` names no

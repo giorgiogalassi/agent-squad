@@ -554,6 +554,20 @@ lacks "810: refused vault-level scope: no INDEX result" "FIXED_INDEX" "$out"
 has "810: alpha committed after the first refused" "COMMIT=alpha" "$out"
 has "810: beta committed after the first refused" "COMMIT=beta" "$out"
 has "810: stderr names the vault-level scope" "commit failed for scope _vault" "$err"
+# A project name with a space: the printed line is `<key>=<name> <file>`, the scope is the whole name.
+mkspace() {  # mkspace <dir>: git vault whose project "My App" has a duplicated generated key
+  local p="$1/projects/My App"
+  mkdir -p "$p"; printf '{"projects":{}}\n' > "$1/lore-config.json"
+  printf -- '---\ntitle: s\ntype: Status\ngenerated: a\ngenerated: b\n---\n# Status\n' > "$p/status.md"
+  git -C "$1" init -q && git -C "$1" add -A && git -C "$1" -c user.email=t@t -c user.name=t commit -qm init
+}
+VS="$TMPROOT/p810s"; mkspace "$VS"
+has "810: spaced name: the fix line as printed" "FIXED_FRONTMATTER_GENERATED=My App status.md" "$(bash "$VC" check --fix --vault "$VS" --project "My App" 2>/dev/null)"
+VS="$TMPROOT/p810t"; mkspace "$VS"
+out="$(STUB_FAIL_SCOPES="My App" bash "$VC" check --fix --vault "$VS" --project "My App" 2>"$TMPROOT/p810t.err")"; rc=$?
+check "810: spaced name: commit is refused" 10 "$rc"
+has "810: spaced name: stderr names the scope" "commit failed for scope My App" "$(cat "$TMPROOT/p810t.err")"
+lacks "810: spaced name: failed scope's fix is not reported" "FIXED_FRONTMATTER_GENERATED" "$out"
 # every kind of fix result is attributed to its scope
 printf '%s\n' "VAULT_SCOPE=alpha" "DECISIONS_APPLIED_INVERSE=a" "FIXED_FRONTMATTER_GENERATED=alpha status.md" "STATUS_FILE=missing" \
   "VAULT_SCOPE=beta" "DECISIONS_APPLIED_INVERSE=b" "INDEX_ROW_HEALED=alpha" "VAULT_SCOPE=vault" "FIXED_OKF_FRONTMATTER=projects/alpha/n.md" \

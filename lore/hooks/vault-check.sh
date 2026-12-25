@@ -1021,7 +1021,7 @@ partial_report() {
       VAULT_SCOPE) hdr="$v"; continue ;;
       INDEX_ROW_HEALED|FIXED_INDEX_*) sc="$SQUAD_VAULT_LEVEL" ;;
       FIXED_SESSION_CLOSED) sc="${v#* }" ;;
-      FIXED_FRONTMATTER_GENERATED) sc="${v%% *}" ;;
+      FIXED_FRONTMATTER_GENERATED) sc="${v% *}" ;;
       DECISIONS_APPLIED_INVERSE) sc="$hdr" ;;
       FIXED_OKF_*) case "$v" in projects/*/*) sc="${v#projects/}"; sc="${sc%%/*}" ;; *) sc="$SQUAD_VAULT_LEVEL" ;; esac ;;
       *) continue ;;
