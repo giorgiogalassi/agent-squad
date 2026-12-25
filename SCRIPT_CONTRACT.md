@@ -378,8 +378,8 @@ verbs (`summary`, `resolve`) follow the contract above.
   `OUTCOME=unchanged`, and stderr names each path left and where it was looked for.
   `unchanged` with `CHANGED=yes` means "some paths were committed, stderr names the rest".
   `unchanged` with `CHANGED=no`: nothing was committed.
-  A path written only in other worktrees counts as left. An edit of a committed path in another
-  project's worktree does not.
+  A path written only in other worktrees counts as left. An edit of a path that this call commits,
+  in another project's worktree, does not.
   Exit 0, 2 usage, 10 no project, 20 refused or failed commit.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
