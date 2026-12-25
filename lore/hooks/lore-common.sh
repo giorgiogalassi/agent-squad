@@ -1102,8 +1102,8 @@ lore_vault_commit() {
   # Add only what git can take: one unknown or ignored path fails the whole `git add` (#662).
   addable=()
   for p in "$@"; do
-    { [ -e "$root/$p" ] || git -C "$root" ls-files --error-unmatch -- "$p" >/dev/null 2>&1; } || continue
-    git -C "$root" check-ignore -q -- "$p" 2>/dev/null || addable[${#addable[@]}]="$p"
+    # Tracked, or new and not ignored; relative or absolute.
+    [ -z "$(git -C "$root" ls-files -co --exclude-standard -- "$p" 2>/dev/null)" ] || addable[${#addable[@]}]="$p"
   done
   if [ "${#addable[@]}" -gt 0 ] && ! git -C "$root" add -- "${addable[@]}" >/dev/null; then
     echo "squad: git add failed in $root; nothing committed, left uncommitted: ${addable[*]}" >&2

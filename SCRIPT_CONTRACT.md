@@ -368,12 +368,19 @@ verbs (`summary`, `resolve`) follow the contract above.
   exits 10 when the file has more than `max_lines` non-blank lines. Exit 0, 2 usage, 10 over budget (`--check`), 20
   vault resolution failed.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
-- `pr commit "<message>" <path>...` (`vault-pr.sh commit`): commits for the project whose session
-  worktree holds the write (the one the paths name, else the cwd's, else any open one), whatever
-  the cwd. `OUTCOME=applied` `CHANGED=yes`: this call made a commit and no path is left. Else
-  `OUTCOME=unchanged`, stderr names each path left and where it was looked for, `CHANGED=yes`
-  when other paths of the call were committed, else `no`. Exit 0, 2 usage, 10 no project,
-  20 refused or failed commit.
+- `pr commit "<message>" <path>...` (`vault-pr.sh commit`): commits for one project, whatever the
+  cwd. A write in the checkout goes to the project the paths name, else to the cwd's. Another
+  project's session worktree is then left alone.
+  When the checkout holds no write, the named project's worktree wins, then the cwd's. Else the one
+  other project whose worktree holds the write gets the commit. When several others hold it, nothing
+  is committed.
+  `OUTCOME=applied` `CHANGED=yes`: this call made a commit and no path is left. Else
+  `OUTCOME=unchanged`, and stderr names each path left and where it was looked for.
+  `unchanged` with `CHANGED=yes` means "some paths were committed, stderr names the rest".
+  `unchanged` with `CHANGED=no`: nothing was committed.
+  A path written only in other worktrees counts as left. An edit of a committed path in another
+  project's worktree does not.
+  Exit 0, 2 usage, 10 no project, 20 refused or failed commit.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
