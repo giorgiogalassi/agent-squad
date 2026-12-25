@@ -1099,25 +1099,24 @@ lore_vault_commit() {
     echo "squad: vault checkout is on ${cur:-a detached HEAD}, not its default branch ($(lore_vault_default_branch "$v")), and the vault is in direct mode; nothing committed" >&2
     return 10
   fi
-  # A staged deletion has nothing left to add, and a path the branch does not have has
-  # nothing to commit: either one would make git reject the whole pathspec.
-  known=(); addable=()
+  # Add only what git can take: one unknown or ignored path fails the whole `git add` (#662).
+  addable=()
   for p in "$@"; do
-    if [ -e "$root/$p" ] || git -C "$root" ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then
-      addable[${#addable[@]}]="$p"
-    elif ! lore_vault_in_head "$root" "$p"; then
-      lore_vault_in_head "$v" "$p" && continue
-      addable[${#addable[@]}]="$p"
-    fi
-    known[${#known[@]}]="$p"
+    # Tracked, or new and not ignored; relative or absolute.
+    [ -z "$(git -C "$root" ls-files -co --exclude-standard -- "$p" 2>/dev/null)" ] || addable[${#addable[@]}]="$p"
   done
-  # Keep add's stderr: a lock collision must not read as "nothing to commit".
-  if [ "${#addable[@]}" -gt 0 ]; then
-    git -C "$root" add -- "${addable[@]}" >/dev/null || echo "squad: git add failed in $root for: $*" >&2
+  if [ "${#addable[@]}" -gt 0 ] && ! git -C "$root" add -- "${addable[@]}" >/dev/null; then
+    echo "squad: git add failed in $root; nothing committed, left uncommitted: ${addable[*]}" >&2
+    return 1
   fi
+  # Commit what is staged, deletions included.
+  known=()
+  for p in "$@"; do
+    [ -z "$(git -C "$root" diff --cached --name-only -- "$p" 2>/dev/null)" ] || known[${#known[@]}]="$p"
+  done
   # Nothing to commit in the resolved root (#705): the write went to another worktree, or
   # the paths are unchanged. Exit 10 instead of reporting success.
-  if [ "${#known[@]}" = 0 ] || git -C "$root" diff --cached --quiet -- "${known[@]}" >/dev/null 2>&1; then
+  if [ "${#known[@]}" = 0 ]; then
     echo "squad: no change to commit in $root for: $*; nothing committed" >&2
     COMMIT_NOTHING=1
     return 10
@@ -1126,8 +1125,32 @@ lore_vault_commit() {
   git -C "$root" config user.name >/dev/null 2>&1 || _id="$_id -c user.name=lore"
   git -C "$root" config user.email >/dev/null 2>&1 || _id="$_id -c user.email=lore@localhost"
   # shellcheck disable=SC2086
-  git -C "$root" $_id commit -q -m "$msg" -- "${known[@]}" >/dev/null 2>&1 || true
+  if ! git -C "$root" $_id commit -q -m "$msg" -- "${known[@]}" >/dev/null; then
+    echo "squad: git commit failed in $root; left uncommitted: ${known[*]}" >&2
+    return 1
+  fi
   return 0
+}
+
+# lore_vault_left <path> <dir>...: 0 when no checkout <dir> holds an uncommitted change of
+# <path> and one of them has it committed (or committed its deletion); else 1, naming on
+# stderr the path and where it was looked for (#662).
+lore_vault_left() {
+  local p="$1" d found=0 left=0
+  shift
+  for d in "$@"; do
+    if [ -n "$(git -C "$d" status --porcelain -- "$p" 2>/dev/null)" ]; then
+      echo "squad: $p left uncommitted in $d" >&2; left=1
+    elif [ -e "$d/$p" ] || [ -e "$p" -a "${p#"$d/"}" != "$p" ]; then
+      [ -z "$(git -C "$d" ls-tree --name-only HEAD -- "$p" 2>/dev/null)" ] || found=1
+    else
+      [ -z "$(git -C "$d" rev-list -1 HEAD -- "$p" 2>/dev/null)" ] || found=1
+    fi
+  done
+  [ "$left" = 0 ] || return 1
+  [ "$found" = 1 ] && return 0
+  echo "squad: $p not committed: not found, or ignored, in: $*" >&2
+  return 1
 }
 
 # lore_commit_fail <rc> [<stdout of lore commit>]: a writer's `lore commit` call returned <rc>:

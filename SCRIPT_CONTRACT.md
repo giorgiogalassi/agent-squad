@@ -131,19 +131,24 @@ verbs (`summary`, `resolve`) follow the contract above.
   `CHANGED=yes|no`. A deleted path is committed as a deletion, and both paths of
   a rename in one call make one rename. In a PR-mode vault a deletion in the
   checkout is carried to the session worktree like an edit; an untouched checkout
-  copy never brings back a file the session branch lacks. Exit 0 done or nothing
-  to commit, 2 usage, 10 refused
+  copy never brings back a file the session branch lacks. `OUTCOME=applied` means
+  this call's own `git commit` succeeded. A path the call did not commit (unknown,
+  ignored, or left pending in a checkout) is named on stderr with where it was
+  looked for; the other paths are still committed. Exit 0 done, or nothing to
+  commit because every path already is (a local-only project is never committed
+  and also exits 0), 2 usage, 10 refused
   (stderr says why: vault checkout off its default branch; a path deleted on one
   side (checkout or session worktree) with work on the other that the deletion
   would drop, in which case no path of the call is touched; uncommitted work of a
   landed session worktree that conflicts with the current one, both named; in a
   PR-mode vault with a session worktree of the project, none of `--paths` has a
-  change to commit: this case alone also prints the stdout key `COMMIT=none`, no
+  change to commit, or in any vault nothing was committed and a path is not
+  already committed: these cases alone also print the stdout key `COMMIT=none`, no
   `OUTCOME`, so a caller tells it from every other exit 10 by that key, never by
   the message text; the writers that call `lore commit` (`lore decide`,
   `journal-pointer`, `map`, `check --fix`) treat `COMMIT=none` as unchanged:
   `OUTCOME=unchanged`, `CHANGED=no` where they emit it, exit 0, and fail on any
-  other exit 10 as before), 20 not a git repository, lock wait timed out
+  other exit 10 as before), 20 not a git repository, `git add` or `git commit` failed, lock wait timed out
   (`LORE_LOCK_WAIT` seconds, default 60) or commit failed. A stale lock (dead
   pid, or older than 10 minutes) is broken with a stderr notice. Uncommitted
   changes in a landed session worktree are carried to the new session worktree
@@ -363,6 +368,19 @@ verbs (`summary`, `resolve`) follow the contract above.
   exits 10 when the file has more than `max_lines` non-blank lines. Exit 0, 2 usage, 10 over budget (`--check`), 20
   vault resolution failed.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
+- `pr commit "<message>" <path>...` (`vault-pr.sh commit`): commits for one project, whatever the
+  cwd. A write in the checkout goes to the project the paths name, else to the cwd's. Another
+  project's session worktree is then left alone.
+  When the checkout holds no write, the named project's worktree wins, then the cwd's. Else the one
+  other project whose worktree holds the write gets the commit. When several others hold it, nothing
+  is committed.
+  `OUTCOME=applied` `CHANGED=yes`: this call made a commit and no path is left. Else
+  `OUTCOME=unchanged`, and stderr names each path left and where it was looked for.
+  `unchanged` with `CHANGED=yes` means "some paths were committed, stderr names the rest".
+  `unchanged` with `CHANGED=no`: nothing was committed.
+  A path written only in other worktrees counts as left. An edit of a path that this call commits,
+  in another project's worktree, does not.
+  Exit 0, 2 usage, 10 no project, 20 refused or failed commit.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
