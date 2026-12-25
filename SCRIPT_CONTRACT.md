@@ -200,8 +200,8 @@ verbs (`summary`, `resolve`) follow the contract above.
   the top level of `STATE_DIR`, whoever wrote it. A file that must stay local
   has a dotted name, or matches a pattern of `SQUAD_LOCAL_ONLY_PATTERNS`
   (`lore/hooks/lore-common.sh`; a new pattern is a change to Lore). `fold` also
-  skips `*.tmp.*`, `*.err.*`, `*.stamp-err.*` (each needs the dot on both sides:
-  `x.tmp` is committed) and git-ignored paths, and does not enter
+  skips `*.tmp.*`, `*.err.*` and `*.stamp-err.*`. Each needs the dot on both
+  sides: `x.tmp` is committed. It skips git-ignored paths and does not enter
   subdirectories. That does not make a subdirectory local: another commit can
   take its files. Remove a transient dotted file after use: an untracked one
   makes the non-forced removal of a session worktree refuse.

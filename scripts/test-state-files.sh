@@ -16,24 +16,28 @@ export SQUAD_INCIDENTS=off GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_
 # The declared names. A new state-dir file goes in exactly one list.
 # COMMITTED: `lore fold` may commit it.
 COMMITTED="architecture.md chisel-config.json cody-checkpoint.env config.json events.log
-graph-timeline.jsonl graph.html graph.json progress.txt ralph-run.md review-context.md
+glossary.md graph-timeline.jsonl graph.html graph.json progress.txt ralph-run.md review-context.md
 scout-cache.md session.log"
 # LOCAL: never committed; not dotted, so it must be in SQUAD_LOCAL_ONLY_PATTERNS.
 LOCAL="graph-cache.json"
 # DIRS: subdirectories; fold does not enter them.
-DIRS="atlas drafts forge inbox issues prd retro review-context-archive"
+DIRS="adr atlas drafts forge inbox issues prd prompt-audit retro review-context-archive"
 
 # scan <root>: "<name> <file>:<line>" for each state-dir name the plugin under <root> uses,
 # plus "SCRATCH <path> <file>:<line>" for a per-process ($$) file fold would commit.
-# It reads the three forms the plugin uses: a path in prose (.squad/x, <STATE_DIR>/x), a shell
-# variable ($STATE_DIR/x, $W/x, REL="x") and a Python join or writer call. A name built at
-# run time is not seen.
+# It reads the three forms the plugin uses: a path in prose (.squad/x, <STATE_DIR>/x,
+# <SQUAD_DIR>/x), a shell variable ($STATE_DIR/x, ${state}/x, $W/x, REL="x", mktemp -p) and a
+# Python join or writer call, plus a join on a variable assigned from write_state_dir in the
+# same function.
+# Not seen: a name built at run time, a state dir held in any other variable name, a path
+# built with +, an f-string, pathlib or tempfile, a relative write after cd into the state
+# dir, and a Python variable used outside the function that assigned it.
 scan() {
   python3 -I - "$1" <<'EOP'
 import os, re, sys
-SH = r'\$\{?(?:W|RD|SD|STATE_DIR|SQUAD_STATE_DIR|SQUAD_DIR|SQUAD_DIR_R|V_DIR|V_STATE|SQUAD)\}?/'
+SH = r'\$\{?(?:W|RD|SD|STATE_DIR|SQUAD_STATE_DIR|SQUAD_DIR|SQUAD_DIR_R|V_DIR|V_STATE|SQUAD|state|state_dir)\}?/'
 PATTERNS = [
-    r'(?:\.squad|STATE_DIR[>}]?|<state_dir>)/([A-Za-z0-9_.-]+)',
+    r'(?:\.squad|STATE_DIR[>}]?|SQUAD_DIR[>}]?|<state_dir>)/([A-Za-z0-9_.-]+)',
     SH + r'([A-Za-z0-9_.-]+)',
     r'\bREL="([A-Za-z0-9_.-]+)"',
     r'os\.path\.join\((?:sd|sdir|squad_dir|state_dir|knowledge_dir\(paths\)),\s*"([^"/]+)"',
@@ -48,7 +52,23 @@ for root, dirs, files in os.walk(sys.argv[1]):
         # $W is also the usual name of a mktemp work directory: not the state dir there.
         scratch_w = re.search(r'\bW="\$\(mktemp', text)
         shell = not f.endswith((".md", ".py"))
+        held = []  # Python variables assigned from write_state_dir in the current function
         for n, line in enumerate(text.splitlines(), 1):
+            if f.endswith(".py"):
+                if re.match(r'\s*def ', line):
+                    held = []
+                m = re.match(r'\s*(\w+)\s*=\s*(?:\w+\.)?write_state_dir\(', line)
+                if m:
+                    held.append(m.group(1))
+                for v in held:
+                    for m in re.finditer(r'os\.path\.join\(%s,\s*"([^"/]+)"' % v, line):
+                        if not m.group(1).startswith("."):
+                            print("%s %s:%d" % (m.group(1), rel, n))
+            if shell:
+                # mktemp -p <state dir> makes a non-dotted name unless the template is dotted.
+                m = re.search(r'\bmktemp\b.*?\s-p\s*"?(%s?)(?=["\s)]|$)' % SH, line)
+                if m and not re.search(r'[\s/]"?\.[A-Za-z0-9_-]*\.?X{3}', line):
+                    print("SCRATCH %s %s:%d" % (m.group(1), rel, n))
             if scratch_w:
                 line = re.sub(r'\$\{?W\}?/', "", line)
             for p in PATTERNS:
@@ -91,10 +111,15 @@ printf 'echo x > "$W/new-shell.lock"\n' > "$TMPROOT/new/hooks/a.sh"
 printf 'p = os.path.join(sd, "new-python.json")\n' > "$TMPROOT/new/hooks/b.py"
 printf 'Write `.squad/new-prose.md`.\n' > "$TMPROOT/new/skills/SKILL.md"
 printf 'B="$W/$REL.bak.$$"\n' > "$TMPROOT/new/hooks/c.sh"
+printf 'Write the lock to `<SQUAD_DIR>/new-local.lock`.\n' > "$TMPROOT/new/skills/lock.md"
+printf 'echo x > "${state}/new-brace.lock"\necho x > "$state_dir/new-lower.lock"\nt="$(mk%s -p "$STATE_DIR")"\n' temp > "$TMPROOT/new/hooks/d.sh"
+printf 'def a(paths):\n    d = lib.write_state_dir(paths)\n    return os.path.join(d, "new-cache.json")\ndef b(d):\n    return os.path.join(d, "other-dir.json")\n' > "$TMPROOT/new/hooks/e.py"
 out="$(undeclared "$TMPROOT/new")"
-for n in new-shell.lock new-python.json new-prose.md '$W/$REL.bak.$$'; do
+for n in new-shell.lock new-python.json new-prose.md '$W/$REL.bak.$$' new-local.lock \
+  new-brace.lock new-lower.lock 'per-process file $STATE_DIR ' new-cache.json; do
   case "$out" in *"$n"*) ok "a new $n is reported" ;; *) bad "a new $n is not reported: $out" ;; esac
 done
+case "$out" in *other-dir.json*) bad "a join outside the state dir is reported" ;; *) ok "a join outside the state dir is not reported" ;; esac
 
 # The lists against the real fold: COMMITTED is committed; LOCAL, dotted and temp names are not.
 V="$TMPROOT/vault"; S="$V/projects/p/.lore"

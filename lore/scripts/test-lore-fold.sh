@@ -82,6 +82,12 @@ check "cody-checkpoint.env tracked" "projects/p/.lore/cody-checkpoint.env" "$(gi
 check "any state-dir file tracked (glob)" "projects/p/.lore/any-new-file.txt" "$(git -C "$V" ls-files projects/p/.lore/any-new-file.txt)"
 check "fold commit contains ralph-run.md" 1 "$(git -C "$V" show --name-only --format= HEAD | grep -c 'ralph-run.md')"
 
+# no inbox: the exclude list still applies before the snapshot
+V="$TMP/v767"; mkvault "$V"; mkdir -p "$V/projects/p/.lore"
+echo local > "$V/projects/p/.lore/graph-cache.json"
+fold >/dev/null 2>&1
+check "no inbox: an ignored-pattern file is not committed" "" "$(git -C "$V" ls-files projects/p/.lore)"
+
 # checkpoint keeps 3, newest first
 V="$TMP/v3"; mkvault "$V"
 for i in 1 2 3 4 5; do ev --project p --source s --kind checkpoint --line "cp $i" >/dev/null; sleep 1; done
