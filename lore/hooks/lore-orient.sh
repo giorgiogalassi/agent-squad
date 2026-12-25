@@ -249,12 +249,17 @@ commit_root_files() {
   [ "${#names[@]}" -gt 0 ] || return 0
   while IFS= read -r n; do [ -n "$n" ] && changed+=("$n"); done \
     < <(GIT_LITERAL_PATHSPECS=1 git -C "$VAULT" diff --name-only HEAD -- "${names[@]}" 2>/dev/null)
+  # A commit stopped midway can leave lines outside the file: that needs a commit too.
+  for n in "${names[@]}"; do
+    case " ${changed[*]-} " in *" $n "*) ;; *) lore_vault_aside_pending "$VAULT" "$n" && changed+=("$n") ;; esac
+  done
   [ "${#changed[@]}" -gt 0 ] || return 0
   lore_vault_pr_mode_any "$VAULT" && ! lore_vault_offdefault "$VAULT" \
     && git -C "$VAULT" remote get-url origin >/dev/null 2>&1 || return 0
-  err="$(LORE_LOCK_WAIT=3 GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 bash "$HOOK_DIR/lore" commit --vault "$VAULT" \
+  err="$(LORE_FETCH_BOUNDED=1 LORE_LOCK_WAIT=3 GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 bash "$HOOK_DIR/lore" commit --vault "$VAULT" \
     --vault-level --message "[lore] root files" --paths "${changed[@]}" 2>&1 >/dev/null </dev/null)" \
-    || ROOT_FILES_NOTE="root files not committed: ${err##*$'\n'}"
+    || { case "$err" in *"vault fetch timed out"*) err="vault fetch timed out" ;; esac
+         ROOT_FILES_NOTE="root files not committed: ${err##*$'\n'}"; }
 }
 if [ -n "$SQUAD_COMMON_OK" ]; then
   commit_root_files
@@ -327,7 +332,7 @@ NL=$'\n'
 
 # Accumulate all text output into a variable, raw and unescaped — emit_json
 # is the single place escaping happens, so content is never escaped twice.
-OUTPUT="## Lore orientation — $DISPLAY (read-only, auto-injected)${NL}${NL}"
+OUTPUT="## Lore orientation — $DISPLAY (auto-injected)${NL}${NL}"
 [ -n "$UNMAPPED_HINT" ] && OUTPUT="${OUTPUT}${UNMAPPED_HINT}${NL}${NL}"
 
 if [ -f "$STATUS" ]; then

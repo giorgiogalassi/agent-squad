@@ -197,5 +197,58 @@ for m in direct local-only; do
   check "$m: no notice" "" "$(cat "$d/err")"
 done
 
+# Writers take no lock. A mv wrapper writes while the commit replaces the file: by path
+# before, by path after, and through a descriptor opened before. $KILL: the commit dies
+# right after the replace.
+mkdir -p "$TMPROOT/bin"
+cat > "$TMPROOT/bin/mv" <<'MV'
+#!/bin/bash
+case "$*" in
+  *.new\ */vault/events.tsv)
+    f="${!#}"; exec 9>>"$f"; echo before-replace >> "$f"; /bin/mv "$@" || exit 1
+    echo open-descriptor >&9; echo after-replace >> "$f"
+    [ -z "${KILL:-}" ] || kill -9 "$PPID"
+    exit 0 ;;
+esac
+exec /bin/mv "$@"
+MV
+chmod +x "$TMPROOT/bin/mv"
+# once <name> <text> <lines...>: each line is in <text> exactly one time.
+once() {
+  local n="$1" t="$2" l; shift 2
+  for l in "$@"; do check "$n: $l once" 1 "$(printf '%s\n' "$t" | grep -cxF "$l")"; done
+}
+for kill in "" 1; do
+  t="late${kill:+-killed}"; d="$(rootfix "root$t" pr)"
+  PATH="$TMPROOT/bin:$PATH" KILL="$kill" session "$d"
+  [ -n "$kill" ] || has "$t: a line is left in the checkout" after-replace "$(cat "$d/vault/events.tsv")"
+  # A writer that still has the old file open writes after the run is over.
+  for f in "$d"/vault/.git/lore-aside/events.tsv/*; do
+    case "$f" in *.at|*.snap|*.new) ;; *) echo after-run >> "$f" ;; esac
+  done
+  echo next-run >> "$d/vault/events.tsv"
+  session "$d"; got="$(git -C "$(vwt "$d")" show HEAD:events.tsv)"
+  once "$t" "$got" base local-line before-replace open-descriptor after-replace after-run next-run
+  check "$t: checkout clean" "" "$(git -C "$d/vault" status --porcelain --untracked-files=no)"
+  check "$t: checkout level with origin" "$(git -C "$d/origin.git" rev-parse main)" "$(git -C "$d/vault" rev-parse main)"
+done
+# Killed and nothing written since: the file equals HEAD, the next start still recovers.
+d="$(rootfix rootkillidle pr)"
+PATH="$TMPROOT/bin:$PATH" KILL=1 session "$d"; git -C "$d/vault" checkout -q events.tsv
+session "$d"
+once "killed, idle" "$(git -C "$(vwt "$d")" show HEAD:events.tsv)" local-line before-replace open-descriptor
+
+# A hanging origin: the commit's fetch has the limit too; the file keeps its line.
+d="$(rootfix roothang pr)"
+printf '#!/bin/sh\nexec sleep 20\n' > "$TMPROOT/bin/ssh-hang"; chmod +x "$TMPROOT/bin/ssh-hang"
+git -C "$d/vault" remote set-url origin ssh://x@example.invalid/v.git
+s0=$SECONDS
+GIT_SSH_COMMAND="$TMPROOT/bin/ssh-hang" SQUAD_FETCH_TIMEOUT=1 session "$d"; rc=$?
+check "hanging origin: exit 0" 0 "$rc"
+check "hanging origin: bounded" yes "$([ $((SECONDS-s0)) -lt 15 ] && echo yes || echo no)"
+check "hanging origin: the file keeps its line" "base local-line" "$(tr '\n' ' ' < "$d/vault/events.tsv" | sed 's/ $//')"
+check "hanging origin: one stderr line" 1 "$(grep -c . "$d/err")"
+has "hanging origin: timeout named" "vault fetch timed out" "$(cat "$d/err")"
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

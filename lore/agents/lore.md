@@ -125,7 +125,7 @@ when explicitly requested or named by a context ref.
 ## `lore start [--local]`
 
 > The SessionStart hook (`lore-orient.sh`, registered by the plugin's `hooks/hooks.json`)
-> injects read-only orientation automatically; it never writes.
+> injects orientation automatically; it writes only vault upkeep commits.
 > `lore start` is first contact, not a per-session step: it names and maps
 > the project through `lore map` (a Lore-only vault has no Seed), migrates a
 > legacy `.squad/`, re-maps a moved checkout and sets the INDEX active

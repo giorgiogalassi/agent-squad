@@ -798,6 +798,41 @@ lore_vault_level() {
 # --vault-level`).
 SQUAD_VAULT_LEVEL="_vault"
 
+# lore_vault_fetch <vault> [git fetch args...]: fetch origin, never prompts, stopped after
+# SQUAD_FETCH_TIMEOUT seconds (default 8; macOS may have no `timeout`). Returns git's
+# status, 124 or 143 on timeout.
+lore_vault_fetch() {
+  local v="$1" bound="${SQUAD_FETCH_TIMEOUT:-8}" to fpid wpid rc
+  shift
+  export GIT_TERMINAL_PROMPT=0
+  to="$(command -v timeout || command -v gtimeout || true)"
+  if [ -n "$to" ]; then
+    "$to" "$bound" git -C "$v" fetch -q "$@" origin >/dev/null 2>&1 </dev/null; return $?
+  fi
+  git -C "$v" fetch -q "$@" origin >/dev/null 2>&1 </dev/null &
+  fpid=$!
+  ( sleep "$bound"; kill "$fpid" 2>/dev/null ) >/dev/null 2>&1 &
+  wpid=$!
+  wait "$fpid" 2>/dev/null; rc=$?
+  pkill -P "$wpid" 2>/dev/null; kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
+  return "$rc"
+}
+
+# lore_vault_wt_fetch <vault> [git fetch args...]: the fetch of lore_vault_wt. With
+# LORE_FETCH_BOUNDED set (session start) it has the limit above and returns 11 on
+# timeout; any other failure is ignored, the local refs serve.
+lore_vault_wt_fetch() {
+  local rc=0
+  if [ -z "${LORE_FETCH_BOUNDED:-}" ]; then
+    local v="$1"; shift
+    git -C "$v" fetch -q "$@" origin >/dev/null 2>&1
+    return 0
+  fi
+  lore_vault_fetch "$@" || rc=$?
+  case "$rc" in 124|143) return 11 ;; esac
+  return 0
+}
+
 # lore_vault_wt <vault> <project>: print the session worktree (lore-<name>-<date>
 # on branch lore/<name>-<date>), creating it from origin's main when absent. When
 # that day's branch already landed (merged), later writes use lore/<name>-<date>-2,
@@ -833,7 +868,7 @@ lore_vault_wt() {
     if git -C "$v" show-ref -q --verify "refs/heads/$b"; then
       # Pushed before: the PR may have merged meanwhile, so look at origin again.
       if git -C "$v" show-ref -q --verify "refs/remotes/origin/$b"; then
-        git -C "$v" fetch -q --prune origin >/dev/null 2>&1
+        lore_vault_wt_fetch "$v" --prune || return $?
       fi
       # A skipped worktree with uncommitted work is carried to the one used (#705).
       # With gh, a squash-merged branch counts as landed too (#725).
@@ -863,7 +898,7 @@ lore_vault_wt() {
     if git -C "$v" show-ref -q --verify "refs/heads/$b"; then
       # Pushed before: the PR may have merged meanwhile, so look at origin again.
       if git -C "$v" show-ref -q --verify "refs/remotes/origin/$b"; then
-        git -C "$v" fetch -q --prune origin >/dev/null 2>&1
+        lore_vault_wt_fetch "$v" --prune || return $?
       fi
       lore_vault_landed "$v" "$b" $gh && { i=$((i+1)); continue; }
       [ "$?" = 2 ] && { i=$((i+1)); continue; }
@@ -872,7 +907,7 @@ lore_vault_wt() {
     break
   done
   if [ ! -d "$wt" ]; then
-    git -C "$v" remote get-url origin >/dev/null 2>&1 && git -C "$v" fetch -q origin >/dev/null 2>&1
+    if git -C "$v" remote get-url origin >/dev/null 2>&1; then lore_vault_wt_fetch "$v" || return $?; fi
     base="$br0"; git -C "$v" rev-parse -q --verify "origin/$br0" >/dev/null 2>&1 && base="origin/$br0"
     mkdir -p "$v/.claude/worktrees" || return 1
     # Without this the worktrees show up as untracked vault changes.
@@ -976,13 +1011,69 @@ lore_vault_wt_existing() {
   return 0
 }
 
+# Registered root files (#922) are appended to by writers that take no lock, so restoring
+# one in the checkout must not drop a line written after it was copied. The old file is
+# held under a second name (<git-dir>/lore-aside/<name>/<id>, a hard link), its copy
+# <id>.snap is committed, the HEAD version is renamed over the path (which never goes
+# missing) and whatever the old file got past the copy (<id>.at bytes) is appended. The
+# old file stays until the next commit of that name, which appends once more: that covers
+# a write after the last read and a commit killed midway.
+# lore_vault_aside_hold <vault> <name>: print the held path; 1 when it cannot be made.
+lore_vault_aside_hold() {
+  local d a
+  d="$(lore_git_common_dir "$1")"; [ -n "$d" ] || return 1
+  d="$d/lore-aside/$2"; a="$d/$$.$RANDOM"
+  mkdir -p "$d" && ln "$1/$2" "$a" 2>/dev/null || return 1
+  cp "$a" "$a.snap" && wc -c < "$a.snap" | tr -d ' ' > "$a.at" && [ -s "$a.at" ] || return 1
+  printf '%s' "$a"
+}
+
+# lore_vault_aside_owes <held> <file>: 0 when <file> was replaced and <held> has bytes
+# that are not in it or in the copy yet.
+lore_vault_aside_owes() {
+  local at
+  [ -f "$1" ] && [ ! "$1" -ef "$2" ] || return 1
+  at="$(cat "$1.at" 2>/dev/null)"
+  [ -n "$at" ] && [ "$(wc -c < "$1" | tr -d ' ')" -gt "$at" ]
+}
+
+# lore_vault_aside_append <held> <file>: append the owed bytes to <file>.
+lore_vault_aside_append() {
+  local at size
+  lore_vault_aside_owes "$1" "$2" || return 0
+  at="$(cat "$1.at")"; size="$(wc -c < "$1" | tr -d ' ')"
+  tail -c "+$((at+1))" "$1" | head -c "$((size-at))" >> "$2" && echo "$size" > "$1.at"
+}
+
+# lore_vault_aside_pending <vault> <name>: 0 when a held file of <name> owes bytes.
+lore_vault_aside_pending() {
+  local d a
+  d="$(lore_git_common_dir "$1")"; [ -n "$d" ] || return 1
+  for a in "$d/lore-aside/$2/"*; do
+    case "$a" in *.at|*.snap|*.new) continue ;; esac
+    lore_vault_aside_owes "$a" "$1/$2" && return 0
+  done
+  return 1
+}
+
+# lore_vault_aside_collect <vault> <name>: append what held files owe, then drop them.
+lore_vault_aside_collect() {
+  local d a
+  d="$(lore_git_common_dir "$1")"; [ -n "$d" ] || return 0
+  for a in "$d/lore-aside/$2/"*; do
+    case "$a" in *.at|*.snap|*.new) continue ;; esac
+    [ -f "$a" ] && lore_vault_aside_append "$a" "$1/$2" && rm -f "$a" "$a.at" "$a.snap" "$a.new"
+  done
+  return 0
+}
+
 # lore_vault_commit <vault> <project> <message> <path>...: commit vault-relative
 # paths by pathspec. Direct mode commits in the vault. PR mode moves the written
 # files onto the session branch (3-way merged with that branch's earlier commits),
 # restores them in the main checkout and commits there, so main stays level with
 # origin. Never fails the caller; on a worktree failure the change stays uncommitted.
 lore_vault_commit() {
-  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc union
+  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc _m union log src held ok
   shift 3
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
@@ -1007,32 +1098,50 @@ lore_vault_commit() {
         fi
       done
     fi
-    wt="$(lore_vault_wt "$v" "$proj")" || { _wrc=$?; [ "$_wrc" = 10 ] && return 10; echo "squad: vault worktree failed; change left uncommitted" >&2; return 1; }
+    wt="$(lore_vault_wt "$v" "$proj")" || { _wrc=$?; [ "$_wrc" = 10 ] && return 10; _m="vault worktree failed"; [ "$_wrc" = 11 ] && _m="vault fetch timed out"; echo "squad: $_m; change left uncommitted" >&2; return 1; }
     if [ "$off" = 1 ]; then
       :  # refusal already decided above
     else
     base="$wt.base.$$"; ours="$wt.ours.$$"
     for p in "$@"; do
+      log=0; case "$p" in */*) ;; *) case "$(lore_root_files)" in *" $p "*) [ -L "$v/$p" ] || log=1 ;; esac ;; esac
+      [ "$log" = 1 ] && lore_vault_aside_collect "$v" "$p"
       [ -f "$v/$p" ] || continue
+      src="$v/$p"; held=""; ok=1
+      if [ "$log" = 1 ]; then
+        held="$(lore_vault_aside_hold "$v" "$p")" || { echo "squad: cannot hold $p; left uncommitted" >&2; continue; }
+        src="$held.snap"
+      fi
       mkdir -p "$(dirname "$wt/$p")"
       git -C "$v" show "HEAD:$p" > "$base" 2>/dev/null || : > "$base"
-      if [ -f "$wt/$p" ] && ! cmp -s "$wt/$p" "$base" && ! cmp -s "$wt/$p" "$v/$p"; then
+      if [ -f "$wt/$p" ] && ! cmp -s "$wt/$p" "$base" && ! cmp -s "$wt/$p" "$src"; then
         cp "$wt/$p" "$ours"
-        if ! git merge-file -p "$ours" "$base" "$v/$p" > "$wt/$p" 2>/dev/null; then
+        if ! git merge-file -p "$ours" "$base" "$src" > "$wt/$p" 2>/dev/null; then
           # Append-only logs keep both sides; rewritten files take the newest write.
           # A registered root file is such a log too (#922).
-          union=0
+          union=$log
           case "$p" in */decisions.md|*/decisions-archive.md|*/progress.txt|*/session.log) union=1 ;; esac
-          case "$(lore_root_files)" in *" $p "*) union=1 ;; esac
           if [ "$union" = 1 ]; then
-            git merge-file -p --union "$ours" "$base" "$v/$p" > "$wt/$p.m" 2>/dev/null; mv "$wt/$p.m" "$wt/$p"
-          else cp "$v/$p" "$wt/$p"
+            git merge-file -p --union "$ours" "$base" "$src" > "$wt/$p.m" 2>/dev/null && mv "$wt/$p.m" "$wt/$p" || ok=0
+          else cp "$src" "$wt/$p"
           fi
         fi
       else
-        cp "$v/$p" "$wt/$p"
+        cp "$src" "$wt/$p" || ok=0
       fi
-      if git -C "$v" cat-file -e "HEAD:$p" 2>/dev/null; then git -C "$v" checkout -q HEAD -- "$p" >/dev/null 2>&1; else rm -f "$v/$p"; fi
+      if [ -n "$held" ]; then
+        # A failed copy into the worktree: the checkout file stays as it is.
+        if [ "$ok" = 1 ]; then
+          if git -C "$v" cat-file -e "HEAD:$p" 2>/dev/null; then
+            cp "$base" "$held.new" && mv -f "$held.new" "$v/$p" && git -C "$v" reset -q HEAD -- "$p" >/dev/null 2>&1
+          else rm -f "$v/$p"
+          fi
+          lore_vault_aside_append "$held" "$v/$p"
+        fi
+        rm -f "$held.snap"
+      elif git -C "$v" cat-file -e "HEAD:$p" 2>/dev/null; then git -C "$v" checkout -q HEAD -- "$p" >/dev/null 2>&1
+      else rm -f "$v/$p"
+      fi
     done
     rm -f "$base" "$ours"
     fi
@@ -1316,24 +1425,13 @@ EOL
 # checks out. A dirty, off-default or diverged checkout is left as is and named once
 # on stderr. direct and local-only vaults: nothing attempted. Never fails the caller.
 lore_vault_ff() {
-  local v="$1" br cur to bound="${SQUAD_FETCH_TIMEOUT:-8}" fpid wpid
+  local v="$1" br cur
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   lore_vault_main_local "$v" && return 0
   lore_vault_pr_mode_any "$v" || return 0
   git -C "$v" remote get-url origin >/dev/null 2>&1 || return 0
   br="$(lore_vault_default_branch "$v")" || return 0
-  export GIT_TERMINAL_PROMPT=0
-  to="$(command -v timeout || command -v gtimeout || true)"
-  if [ -n "$to" ]; then
-    "$to" "$bound" git -C "$v" fetch -q origin >/dev/null 2>&1 </dev/null || return 0
-  else
-    git -C "$v" fetch -q origin >/dev/null 2>&1 </dev/null &
-    fpid=$!
-    ( sleep "$bound"; kill "$fpid" 2>/dev/null ) >/dev/null 2>&1 &
-    wpid=$!
-    wait "$fpid" 2>/dev/null || { pkill -P "$wpid" 2>/dev/null; kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null; return 0; }
-    pkill -P "$wpid" 2>/dev/null; kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
-  fi
+  lore_vault_fetch "$v" || return 0
   git -C "$v" rev-parse -q --verify "refs/remotes/origin/$br" >/dev/null 2>&1 || return 0
   [ "$(git -C "$v" rev-parse HEAD 2>/dev/null)" != "$(git -C "$v" rev-parse "refs/remotes/origin/$br")" ] || return 0
   # Already ahead of or level with origin: nothing to fast-forward.
