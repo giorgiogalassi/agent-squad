@@ -448,7 +448,7 @@ It also prints up to two signal lines, omitted when not applicable:
 older than the newest manifest or lockfile at the project root) and
 `status.md over budget; next rebuild compresses` (over ~300 words).
 
-The hook orients (read-only). `/lore start` is setup and repair only
+The hook orients; it writes only vault upkeep commits. `/lore start` is setup and repair only
 (migrating a legacy `.squad/`, re-mapping a moved checkout, INDEX active
 project); it is not a per-session step.
 
