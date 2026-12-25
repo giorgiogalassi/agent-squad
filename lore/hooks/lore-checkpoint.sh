@@ -267,7 +267,7 @@ close_session_log() {
   [ -n "$first" ] || return 0
   epoch="$(date -d "$first" +%s 2>/dev/null || TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%S" "${first%%.*}" +%s 2>/dev/null)"
   [ -n "$epoch" ] || return 0
-  since="$(date -d "@$epoch" "+%Y-%m-%d %H:%M" 2>/dev/null || date -r "$epoch" "+%Y-%m-%d %H:%M" 2>/dev/null)"
+  since="$(local_minute "$epoch")"
   br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
   # Not a git repository: skills log "branch: none" (#466), so that is the key.
   [ -n "$br" ] || git rev-parse --is-inside-work-tree >/dev/null 2>&1 || br=none
