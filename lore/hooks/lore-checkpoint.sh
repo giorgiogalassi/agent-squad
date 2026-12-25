@@ -8,7 +8,8 @@
 # - Main checkout session: apply Lore's staleness rule (a checkpoint newer
 #   than the last update, the last update older than 7 days, or any LOCAL branch with a commit
 #   after it). Here the last update is the last successful rebuild (#775,
-#   <project>/<state>/last-rebuild: epoch seconds, per machine, git-ignored); status.md
+#   <project>/<state>/last-rebuild: epoch seconds, per machine, git-ignored), a committed
+#   `lore recover` included (`--rebuilt`); status.md
 #   `generated.at` only while that file is missing. Stale -> headless `claude -p`
 #   reconstruct of status.md from git evidence. Fresh -> no write.
 #   "Local branch" = refs/heads only (git log --branches): remote-tracking refs
@@ -28,6 +29,10 @@
 # that contains <match> (fixed string), after the ACTION: line and any RESULT: lines already
 # there (so before a CONTEXT: line). Exit 0 written and committed, 2 usage, 10 refused (no
 # match, several matches, no status.md, vault not writable), 20 stamp or commit failed.
+#
+# `lore-checkpoint.sh --rebuilt <epoch>` records a committed `lore recover` in last-rebuild
+# (<epoch>: read before the evidence). Exit 0 written, 2 usage or bad time, 10 no vault or
+# mapping, 20 write failed.
 #
 # Entry point for other writers: `lore-checkpoint.sh --note "<line>"`
 # emits a `checkpoint` event (lore event); the next fold writes it inside
@@ -66,13 +71,16 @@ LOG=""
 NO_INDEX_SYNC=""
 bail() {
   # --result (#700) is a verb with an exit code: a refusal is exit 10 on stderr, never a silent 0.
-  if [ "${MODE:-}" = result ]; then NO_INDEX_SYNC=1; echo "lore-checkpoint: $1" >&2; exit 10; fi
+  if [ "${MODE:-}" = result ] || [ "${MODE:-}" = rebuilt ]; then NO_INDEX_SYNC=1; echo "lore-checkpoint: $1" >&2; exit 10; fi
   echo "lore-checkpoint: $1"
   [ -n "$LOG" ] && printf '[%s] %s\n' "$(date "+%Y-%m-%d %H:%M")" "$1" > "$LOG" 2>/dev/null
   exit 0
 }
 
-MODE=hook; NOTE=""; RES_MATCH=""; RES_LINE=""
+# past_epoch <value>: epoch seconds that are not in the future, the only form of last-rebuild.
+past_epoch() { [[ "$1" =~ ^[1-9][0-9]{0,11}$ ]] && [ "$1" -le "$(date +%s)" ]; }
+
+MODE=hook; NOTE=""; RES_MATCH=""; RES_LINE=""; SEEN_AT=""
 case "${1:-}" in
   --result)
     RES_MATCH="${2:-}"; RES_LINE="${3:-}"
@@ -80,10 +88,16 @@ case "${1:-}" in
       echo 'usage: lore checkpoint --result "<match>" "<line>" (both non-empty)' >&2; exit 2
     fi
     MODE=result ;;
+  --rebuilt)
+    SEEN_AT="${2:-}"
+    if [ $# -ne 2 ] || ! past_epoch "$SEEN_AT"; then
+      echo 'usage: lore checkpoint --rebuilt <epoch> (epoch seconds, not in the future)' >&2; exit 2
+    fi
+    MODE=rebuilt ;;
   --note) MODE=note; NOTE="${2:-}"; [ -n "$NOTE" ] || bail "--note needs a line, skipped" ;;
   # The hook runs with no argument. Any other argument (`--help`, a dry-run probe) is not a
   # SessionEnd: it must not run the hook and write a junk checkpoint or session.log line (#817).
-  ?*) echo 'usage: lore checkpoint --note <line> | --result <match> <line> (the SessionEnd hook takes no argument)' >&2; exit 2 ;;
+  ?*) echo 'usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch> (the SessionEnd hook takes no argument)' >&2; exit 2 ;;
 esac
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=lore-common.sh
@@ -198,7 +212,22 @@ fi
 
 [ "$MODE" = hook ] && LOG="$VAULT/projects/$DISPLAY/.lore-checkpoint.log"
 # The log and the other local-only files must not show in `git status` (#455).
-[ "$MODE" = hook ] && lore_vault_excludes "$VAULT" "$STATE_NAME"
+case "$MODE" in hook|rebuilt) lore_vault_excludes "$VAULT" "$STATE_NAME" ;; esac
+
+# The time of the last successful rebuild (#775), per machine, as the local branches are, and
+# kept in the vault checkout: a session worktree changes every day.
+REBUILT="$VAULT/projects/$DISPLAY/$STATE_NAME/last-rebuild"
+# record_rebuild <epoch>: its only writer.
+record_rebuild() {
+  mkdir -p "${REBUILT%/*}" 2>/dev/null \
+    && printf '%s\n' "$1" > "$REBUILT.tmp.$$" 2>/dev/null && mv "$REBUILT.tmp.$$" "$REBUILT" 2>/dev/null \
+    || { rm -f "$REBUILT.tmp.$$"; return 1; }
+}
+# --rebuilt: `lore recover` calls this after its commit. Nothing else is written.
+if [ "$MODE" = rebuilt ]; then
+  record_rebuild "$SEEN_AT" || { echo "lore-checkpoint: last-rebuild not written" >&2; exit 20; }
+  exit 0
+fi
 
 # The vault checkout sits on another session's branch (#422): its files are not ours
 # to write, so nothing is folded, written or committed here. Only the session
@@ -212,15 +241,13 @@ fi
 local_minute() { date -d "@$1" "+%Y-%m-%d %H:%M" 2>/dev/null || date -r "$1" "+%Y-%m-%d %H:%M" 2>/dev/null; }
 
 # The last update the staleness rule compares with: the last successful rebuild (#775), because
-# `generated.at` also moves on writes that see no commit (a fold, a stamp). Per machine, as the
-# local branches are, and kept in the vault checkout: a session worktree changes every day.
+# `generated.at` also moves on writes that see no commit (a fold, a stamp).
 # A file that holds no past time leaves UPDATED_PRE empty, so one more rebuild runs.
 # No file yet: generated.at, read BEFORE the fold stamps it (#771).
-REBUILT="$VAULT/projects/$DISPLAY/$STATE_NAME/last-rebuild"
 UPDATED_PRE=""
 if [ -e "$REBUILT" ]; then
   _at="$(cat "$REBUILT" 2>/dev/null)"
-  if [[ "$_at" =~ ^[1-9][0-9]{0,11}$ ]] && [ "$_at" -le "$(date +%s)" ]; then UPDATED_PRE="$(local_minute "$_at")"; fi
+  if past_epoch "$_at"; then UPDATED_PRE="$(local_minute "$_at")"; fi
 elif [ -f "$STATUS" ]; then
   UPDATED_PRE="$(lore_generated_local "$STATUS")"
 fi
@@ -605,11 +632,7 @@ mv "$OUT" "$STATUS" || { rm -f "$OUT"; bail "write failed"; }
 _stamp_rc=0
 _stamp_err="$(bash "$HOOK_DIR/lore" stamp --file "$STATUS" --context headless --actor process:lore-checkpoint 2>&1 >/dev/null)" || _stamp_rc=$?
 # A failed or refused commit leaves the time where it was.
-if commit_vault "rebuild status"; then
-  mkdir -p "${REBUILT%/*}" 2>/dev/null \
-    && printf '%s\n' "$SEEN_AT" > "$REBUILT.tmp.$$" 2>/dev/null && mv "$REBUILT.tmp.$$" "$REBUILT" 2>/dev/null \
-    || rm -f "$REBUILT.tmp.$$"
-fi
+commit_vault "rebuild status" && record_rebuild "$SEEN_AT"
 if [ "$_stamp_rc" != 0 ]; then
   _stamp_line="$(printf '%s\n' "$_stamp_err" | grep -v '^$' | tail -n 1)"
   [ -n "$LOG" ] && printf '[%s] stamp failed: %s\n' "$(date "+%Y-%m-%d %H:%M")" "$_stamp_line" > "$LOG" 2>/dev/null

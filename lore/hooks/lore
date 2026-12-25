@@ -19,6 +19,7 @@
 #   lore progress append|log|where ...           lore-progress.sh
 #   lore checkpoint --note <line>                lore-checkpoint.sh --note
 #   lore checkpoint --result <match> <line>      lore-checkpoint.sh --result (#700)
+#   lore checkpoint --rebuilt <epoch>            lore-checkpoint.sh --rebuilt (#775)
 #   lore tidy [--vault <dir>] [--merge [<repo>#]<n>]...   lore-tidy.sh (#816)
 #   lore notes [<project>] [--all] [--propose] [--vault <dir>]   lore-notes.sh notes (#822)
 #   lore read <file>[#<anchor>] [--rules] [--vault <dir>]   lore-notes.sh read (#822)
@@ -732,12 +733,13 @@ cmd_resolve() {
   exec bash "$HOOK_DIR/path-resolve.sh"
 }
 
-# checkpoint --note <line>: the only public form of lore-checkpoint.sh (a hook otherwise).
+# checkpoint --note|--result|--rebuilt: the only public forms of lore-checkpoint.sh (a hook otherwise).
 cmd_checkpoint() {
   case "${1:-}" in
-    --note) [ $# -ge 2 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
-    --result) [ $# -eq 3 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
-    *) lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
+    --note) [ $# -ge 2 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
+    --rebuilt) [ $# -eq 2 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
+    --result) [ $# -eq 3 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
+    *) lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
   esac
   exec bash "$HOOK_DIR/lore-checkpoint.sh" "$@"
 }

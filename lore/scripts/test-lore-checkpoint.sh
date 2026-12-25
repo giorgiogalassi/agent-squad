@@ -499,6 +499,36 @@ hook16
 mv "$TMPROOT/lore/hooks/lore-real.sh" "$TMPROOT/lore/hooks/lore"
 grep -q rebuilt16 "$S16" && ok "16: the uncommitted rebuild was written" || bad "16: the uncommitted rebuild was written"
 check "16: failed commit leaves the time" "$T16" "$(cat "$R16")"
+# A committed `lore recover` counts as a rebuild: `lore checkpoint --rebuilt <time before the evidence>`.
+rec16() { ( cd "$P16" && bash "$TMPROOT/lore/hooks/lore" checkpoint --rebuilt "$@" >/dev/null 2>&1 ); }
+use_claude ok; seed16 recovered "$(ago 7200)"; ago 7200 > "$R16"
+rec16 "$(ago 60)"; check "16: recovery records: exit 0" 0 $?
+hook16; check "16: recovery then session end: no model call" no "$(called)"
+rm -f "$R16"; rec16 "$(ago 7200)"; hook16
+check "16: a commit newer than the recovery time rebuilds" yes "$(called)"
+# Bad input writes nothing. A declined or uncommitted recovery makes no call (lore.md step 7).
+ago 7200 > "$R16"; T16="$(cat "$R16")"
+for _v in "" "garbage" "-5" "0099" "$(( $(date +%s) + 86400 ))"; do
+  rec16 "$_v"; check "16: recovery time [$_v] refused" 2 $?
+done
+rec16; check "16: missing recovery time refused" 2 $?
+rec16 1 2; check "16: extra argument refused" 2 $?
+check "16: refused input leaves the time" "$T16" "$(cat "$R16")"
+grep -q 'Only when that commit call exits 0' "$REPO_ROOT/lore/agents/lore.md" \
+  && ok "16: recover records only after its commit" || bad "16: recover records only after its commit"
+
+# PR-mode vault with a session worktree: written to the checkout, where the session-end rule reads.
+use_claude ok; seed16 prmode "$(ago 7200)"; rm -f "$R16"
+_cfg="$(cat "$V16/lore-config.json" 2>/dev/null)"; printf '%s' "${_cfg:-{\}}" | jq '.vault_main = "pr"' > "$V16/lore-config.json"
+$GIT -C "$V16" add -A; $GIT -C "$V16" commit -q -m pr16
+WT16="$(cd "$P16" && bash "$TMPROOT/lore/hooks/lore" root --project fixture | sed -n 's/^ROOT=//p')"
+[ -n "$WT16" ] && [ "$WT16" != "$V16" ] && ok "16: PR mode has a session worktree" || bad "16: no session worktree: [$WT16]"
+rec16 "$(ago 60)"
+[ -s "$R16" ] && [ ! -e "$WT16/projects/fixture/.squad/last-rebuild" ] \
+  && ok "16: PR mode writes the checkout file" || bad "16: PR mode wrote elsewhere"
+hook16; check "16: PR mode: recovery then session end: no model call" no "$(called)"
+rm -f "$R16" "$EV16"; rec16 "$(ago 7200)"; hook16
+check "16: PR mode: a newer commit rebuilds" yes "$(called)"
 export SECOND_BRAIN_PATH="$F_VAULT"
 
 echo "pass=$PASS fail=$FAIL"

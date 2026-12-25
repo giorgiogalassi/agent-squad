@@ -571,7 +571,7 @@ than the last update, or the last update older than 7 days; the last update is
 `generated.at` in the frontmatter, read with `lore_generated_at`; current time via
 `date "+%Y-%m-%d %H:%M"`).
 
-0. Fold pending writer events first: `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore fold --project <project>`
+0. Before any read, run `date +%s` and keep the number as `<seen>`. Then fold pending writer events: `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore fold --project <project>`
    (exit 20 = report it and continue; recovery reads whatever is committed).
 1. `git log --oneline -20`; `git diff HEAD`; `git stash list`;
    `gh pr list --state open 2>/dev/null || echo "gh unavailable"`.
@@ -586,6 +586,10 @@ than the last update, or the last update older than 7 days; the last update is
    folds in inference, so the user confirms the overwrite.
 6. After the confirmed write, commit the vault with
    `[lore] <project> recovery YYYY-MM-DD HH:MM`.
+7. Only when that commit call exits 0 (or the vault has no repo), record the recovery as a status
+   rebuild: `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore checkpoint --rebuilt <seen>`. No keys to read.
+   Exit 0 = done. Exit 2, 10 or 20 = report the stderr line in one line and continue. A declined
+   recovery or a refused commit: no call.
 
 ## Vault commit
 
@@ -628,7 +632,7 @@ status.md → the hook skips.
 ## SessionEnd hook (primary update path)
 
 `lore/hooks/lore-checkpoint.sh` applies the staleness rule above at session end,
-measured against its last successful rebuild (`<state>/last-rebuild` in the vault
+measured against its last successful rebuild, a committed `lore recover` included (`<state>/last-rebuild` in the vault
 checkout; `generated.at` only while that file is missing), and rebuilds status.md headlessly (registered async, so it runs inline; main
 checkout only; worktree sessions append a checkpoint line, `uncommitted work
 on <branch>: N files` when the tree is dirty). The hook's rebuild treats
