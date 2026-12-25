@@ -167,8 +167,8 @@ verbs (`summary`, `resolve`) follow the contract above.
   written), 20 write failure. The vault is `--vault` or `SECOND_BRAIN_PATH`.
 - `fold [--project <p>] [--vault <dir>]`: claims the inbox events (`mv` to
   `inbox/.claimed-<pid>/`), takes the same lock as `commit`, applies them,
-  snapshots the working-state files (`ralph-run.md`, `cody-checkpoint.env`,
-  `progress.txt`) and commits once through the same committer internal. Without
+  snapshots the state directory by glob (see "State-dir files" below) with
+  `status.md` and commits once through the same committer internal. Without
   `--project` every project with an inbox is folded. Claims of dead pids are
   adopted by one atomic rename; recovery goes by event ID (an `applied`
   ledger written right after each effect), so no event is lost and none is applied
@@ -195,6 +195,16 @@ verbs (`summary`, `resolve`) follow the contract above.
   `inbox/quarantine/` with a `.why` file and are never committed. `inbox/` is
   listed in the vault's `.git/info/exclude`, with the rest of the local-only state
   (see "Local-only vault state" in PATH_RESOLUTION.md).
+
+  State-dir files (for plugin authors): `fold` commits **every** regular file at
+  the top level of `STATE_DIR`, whoever wrote it. A file that must stay local
+  has a dotted name, or matches a pattern of `SQUAD_LOCAL_ONLY_PATTERNS`
+  (`lore/hooks/lore-common.sh`; a new pattern is a change to Lore). `fold` also
+  skips `*.tmp.*`, `*.err.*`, `*.stamp-err.*` (each needs the dot on both sides:
+  `x.tmp` is committed) and git-ignored paths, and does not enter
+  subdirectories. That does not make a subdirectory local: another commit can
+  take its files. Remove a transient dotted file after use: an untracked one
+  makes the non-forced removal of a session worktree refuse.
 - `push [--vault <dir>] [--no-drop]`: pushes each `lore/*` session branch of the vault and
   opens or updates its PR (wraps `lore_vault_finish`); with `vault_auto_merge`, a
   state-only branch's PR is squash-merged too. `--no-drop` (the post-commit push

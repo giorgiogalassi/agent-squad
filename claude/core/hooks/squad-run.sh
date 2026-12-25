@@ -220,11 +220,12 @@ case "$VERB" in
     case "$BRANCH$NBASE$NHEAD" in *'|'*|*"
 "*) squad_fail 2 "--branch/--base/--head cannot contain '|' or a newline" ;; esac
     ANY=no
-    SNAP="$W/$REL.snap.$$"
+    # Dotted: scratch files are local-only, and `lore fold` commits every other name (#767).
+    SNAP="$W/.$REL.snap.$$"
     # All-or-nothing (#622): the rows are edited first, the progress line appended last; any
     # failure puts the write root's ralph-run.md back as it was (or removes the staged copy
     # when there was none, so reads fall back to the read root again).
-    BK="$W/$REL.bak.$$"; HAD=0
+    BK="$W/.$REL.bak.$$"; HAD=0
     mkdir -p "$W" && cp "$CUR" "$SNAP" || squad_fail 20 "cannot snapshot $REL"
     if [ -f "$W/$REL" ]; then cp "$W/$REL" "$BK" && HAD=1 || squad_fail 20 "cannot back up $REL"; fi
     rollback() {

@@ -354,7 +354,7 @@ fold_project() {
   fi
   state="$root/projects/$proj/$sn"
   status="$root/projects/$proj/status.md"
-  [ -d "$inbox" ] && ensure_exclude "$vault" "$sn"
+  ensure_exclude "$vault" "$sn"   # also with no inbox: the snapshot below relies on it (#767)
   if [ -d "$inbox" ]; then
     for f in "$inbox"/*.ev; do
       [ -f "$f" ] || continue
