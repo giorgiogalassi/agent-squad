@@ -514,6 +514,14 @@ done
 rec16; check "16: missing recovery time refused" 2 $?
 rec16 1 2; check "16: extra argument refused" 2 $?
 check "16: refused input leaves the time" "$T16" "$(cat "$R16")"
+# A failed write says it once. Root ignores the mode bits.
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 555 "${R16%/*}"
+  _err="$( cd "$P16" && bash "$TMPROOT/lore/hooks/lore" checkpoint --rebuilt "$(ago 60)" 2>&1 >/dev/null )"; _rc=$?
+  chmod 755 "${R16%/*}"
+  check "16: failed write: exit 20" 20 "$_rc"
+  check "16: failed write: one stderr line" "lore-checkpoint: last-rebuild not written" "$_err"
+fi
 grep -q 'Only when that commit call exits 0' "$REPO_ROOT/lore/agents/lore.md" \
   && ok "16: recover records only after its commit" || bad "16: recover records only after its commit"
 

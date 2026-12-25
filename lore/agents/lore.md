@@ -588,6 +588,8 @@ than the last update, or the last update older than 7 days; the last update is
    `[lore] <project> recovery YYYY-MM-DD HH:MM`.
 7. Only when that commit call exits 0 (or the vault has no repo), record the recovery as a status
    rebuild: `bash ${CLAUDE_PLUGIN_ROOT}/hooks/lore checkpoint --rebuilt <seen>`. No keys to read.
+   Run it from the recovered project's root: the command takes the project from the current directory.
+   With no `<seen>` from step 0, make no call. Never run `date` at this step.
    Exit 0 = done. Exit 2, 10 or 20 = report the stderr line in one line and continue. A declined
    recovery or a refused commit: no call.
 

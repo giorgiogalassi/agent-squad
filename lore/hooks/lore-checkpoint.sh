@@ -220,7 +220,7 @@ REBUILT="$VAULT/projects/$DISPLAY/$STATE_NAME/last-rebuild"
 # record_rebuild <epoch>: its only writer.
 record_rebuild() {
   mkdir -p "${REBUILT%/*}" 2>/dev/null \
-    && printf '%s\n' "$1" > "$REBUILT.tmp.$$" 2>/dev/null && mv "$REBUILT.tmp.$$" "$REBUILT" 2>/dev/null \
+    && printf '%s\n' "$1" 2>/dev/null > "$REBUILT.tmp.$$" && mv "$REBUILT.tmp.$$" "$REBUILT" 2>/dev/null \
     || { rm -f "$REBUILT.tmp.$$"; return 1; }
 }
 # --rebuilt: `lore recover` calls this after its commit. Nothing else is written.

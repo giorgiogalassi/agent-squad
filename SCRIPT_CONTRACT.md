@@ -287,7 +287,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   one stderr line and nothing written (zero or several matches, with the count; no vault, mapping or
   `status.md`; vault checkout off its default branch), 20 written but the stamp or commit failed.
 - `checkpoint --rebuilt <epoch>` (#775): records `<epoch>` as the current project's last status rebuild.
-  `lore recover` calls it only after its commit exits 0. `<epoch>` is read before the evidence.
+  `lore recover` calls it only after its commit exits 0, or when the vault has no repo. `<epoch>` is read before the evidence.
   Stdout is empty. Exit 0 written. Exit 2 missing, non-numeric or future `<epoch>`. Exit 10 no vault
   or mapping. Exit 20 write failed. Only exit 0 writes.
 - `tidy [--vault <dir>] [--merge [<repo>#]<n>]...` (#816): cleanup without a checkpoint; runs `lore-tidy.sh`.
