@@ -76,7 +76,6 @@ fi
 FILE="$VAULT_PATH/projects/$NAME/decisions.md"
 TERMS="$(lore_redact_terms_for "$VAULT_PATH" "$NAME")"
 TEXT="$(lore_redact_apply "$TERMS" "$TEXT")"
-[ -z "$SUPERS" ] || SUPERS="$(lore_redact_apply "$TERMS" "$SUPERS")"$'\n'
 mkdir -p "$(dirname "$FILE")" || lore_fail 20 "cannot create $(dirname "$FILE")"
 
 case "$TEXT" in
@@ -86,10 +85,12 @@ esac
 TODAY="$(date +%Y-%m-%d)"
 ENTRY="[$TODAY] $TITLE"
 
-# Headings are compared redacted, as --supersedes and the new title are (#865).
-heads() { lore_redact_apply "$TERMS" "$(grep -E '^## \[[0-9]{4}-[0-9]{2}-[0-9]{2}\]' "$FILE" 2>/dev/null | sed -E 's/[[:space:]]+$//')"; printf '\n'; }
+# refs: "[date] title" of each entry, as written. Comparisons are on the redacted form; a
+# marker names an older entry as written (#865).
+refs() { grep -E '^## \[[0-9]{4}-[0-9]{2}-[0-9]{2}\]' "$FILE" 2>/dev/null | sed -E 's/[[:space:]]+$//; s/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /'; }
+heads() { lore_redact_apply "$TERMS" "$(refs)"; printf '\n'; }
 
-if [ -f "$FILE" ] && heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /' | grep -qxF -- "$ENTRY"; then
+if [ -f "$FILE" ] && heads | grep -qxF -- "$ENTRY"; then
   lore_emit OUTCOME unchanged; lore_emit CHANGED no; lore_emit ENTRY "$ENTRY"
   exit 0
 fi
@@ -116,21 +117,24 @@ SUPLINE=""; NL=$'\n'
 if [ -n "$SUPERS" ]; then
   if [ "$PART" = 1 ] && [ "$RESTATES" = 0 ]; then SUPPRE="Supersedes in part: "; else SUPPRE="Supersedes: "; fi
   [ -f "$FILE" ] || lore_fail 10 "no decisions.md to supersede in"
-  SUPHEADS="$(heads | sed -E 's/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /')"
+  SUPHEADS="$(heads)"
   while IFS= read -r SUPER; do
     [ -n "$SUPER" ] || continue
     case "$SUPER" in
       [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ ?*) ;;
       *) lore_fail 2 "--supersedes expects \"<YYYY-MM-DD> <title>[ (<scope>)]\"" ;;
     esac
-    SD="${SUPER%% *}"; ST="${SUPER#* }"
+    SD="${SUPER%% *}"; ST="$(lore_redact_apply "$TERMS" "${SUPER#* }")"
     # A title that itself ends in parentheses matches whole; else the scope note is dropped.
-    N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $ST")"
+    MT="$ST"
+    N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $MT")"
     if [ "$N" = 0 ]; then
-      N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $(strip_scope "$ST")")"
+      MT="$(strip_scope "$ST")"
+      N="$(printf '%s\n' "$SUPHEADS" | grep -cxF -- "[$SD] $MT")"
     fi
     [ "$N" = 1 ] || lore_fail 10 "--supersedes matches $N entries for \"$SUPER\" (need exactly one)"
-    SUPLINE="${SUPLINE:+$SUPLINE$NL}$SUPPRE[$SD] $ST"
+    AT="$(printf '%s\n' "$SUPHEADS" | grep -nxF -- "[$SD] $MT" | cut -d: -f1)"
+    SUPLINE="${SUPLINE:+$SUPLINE$NL}$SUPPRE$(refs | sed -n "${AT}p")${ST#"$MT"}"
   done <<EOF_SUPERS
 $SUPERS
 EOF_SUPERS
@@ -146,8 +150,6 @@ fi
   [ -n "$BODY" ] && printf '%s\n' "$BODY"
 } >> "$FILE" || lore_fail 20 "cannot write $FILE"
 
-# The whole file, so an older entry's heading and the new marker naming it agree (#865).
-lore_redact_file "$VAULT_PATH" "$NAME" "$FILE" || lore_fail 20 "cannot redact $FILE"
 bash "$LINT" links "$FILE" --apply >/dev/null || lore_fail 20 "decisions-lint links failed"
 bash "$LINT" fix "$FILE" >/dev/null || lore_fail 20 "decisions-lint fix failed"
 
@@ -165,7 +167,6 @@ if [ "$FULLSUP" = 1 ] || [ -n "$ACTIVE_OVER" ]; then
   ARCHIVED="$(lore_archive_superseded "$FILE" "$NAME")" || ARCHIVED=0
 fi
 
-lore_redact_file "$VAULT_PATH" "$NAME" "$(dirname "$FILE")/decisions-archive.md" || lore_fail 20 "cannot redact decisions-archive.md"
 _paths="projects/$NAME/decisions.md"
 [ -f "$(dirname "$FILE")/decisions-archive.md" ] && _paths="$_paths projects/$NAME/decisions-archive.md"
 # shellcheck disable=SC2086

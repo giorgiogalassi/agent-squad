@@ -58,9 +58,10 @@ lists it. A local-only project (`git -C <vault> check-ignore -q
 projects/<n>/status.md` succeeds) or `lore start --local` writes its
 mapping there; never into `lore-config.json` (`lore-map.sh set` enforces it).
 **`clients` and `redact`** (optional keys of `lore-config.local.json` only, #865): client names and
-their aliases. Lore writes them, and local-only project names, as `client-project` in tracked files and
-refuses a commit that would add one (`REDACT_BLOCKED=<path>:<line>`); `lore check` reports
-`REDACT_LEAK=`. Never repeat a term in a message or a report.
+their aliases. Lore writes them, and local-only project names, as `client-project` in what it adds to
+tracked files and refuses a commit that would add one (`REDACT_BLOCKED=<path>:<line>`); `lore check`
+reports `REDACT_LEAK=` and, for a config it cannot use, `REDACT_UNCHECKED=`. A tracked project's own
+folder, links to it, index row and mapping keep its name. Never repeat a term in a message or a report.
 **`status`** (optional key of `lore-config.json`, #849): `{"status": {"max_words": 700,
 "max_next_actions": 5, "projects": {"<name>": {"max_words": 900}}}}`. `max_words` is the
 status.md word budget (default 300); `lore check` and the orientation line report a status over

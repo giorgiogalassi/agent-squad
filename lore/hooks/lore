@@ -244,7 +244,8 @@ commit_in_wt() {
   COMMIT_OUTCOME=unchanged
   [ -n "$(git -C "$wt" status --porcelain -- "$@" 2>/dev/null)" ] || return 0
   lore_redact_guard "$wt" "$wt" "$@" || return 1
-  msg="$(lore_redact_apply "$(lore_redact_terms "$wt")" "$msg")"
+  local own="${1#projects/}"
+  msg="$(lore_redact_apply "$(lore_redact_terms_own "$wt" "${own%%/*}")" "$msg")"
   git -C "$wt" add -- "$@" >/dev/null 2>&1
   git -C "$wt" config user.name >/dev/null 2>&1 || id="$id -c user.name=lore"
   git -C "$wt" config user.email >/dev/null 2>&1 || id="$id -c user.email=lore@localhost"

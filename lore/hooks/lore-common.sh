@@ -1002,7 +1002,7 @@ lore_vault_commit() {
   else
     lore_redact_guard "$v" "$v" "$@" || return 10
   fi
-  msg="$(lore_redact_apply "$(lore_redact_terms "$v")" "$msg")"
+  msg="$(lore_redact_apply "$(lore_redact_terms_own "$v" "$proj")" "$msg")"
   if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
     if [ "$off" = 1 ]; then
       # Off the default branch (#422) the checkout belongs to another session: only

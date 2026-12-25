@@ -271,5 +271,134 @@ check "invalid local config: fold still works" 0 $?
 has "invalid local config warns" "not valid JSON" "$out"
 has "invalid local config: folder names only" "acme and client-project" "$(LOG)"
 
+# --- #865: a tracked client project keeps its structure --------------------------
+# mktc <dir>: mkcl plus the tracked project acme-shop, itself a client, mapped by `lore map`.
+mktc() {
+  mkcl "$1"; V="$1"; A="$R/acme-shop"; mkdir -p "$A" "$V/projects/acme-shop"; git -C "$A" init -q
+  printf '# Status — acme-shop\n\n## Goal\nShip.\n\n## Done\n—\n\n## Next\nACTION: x\n\n## Blocked\n—\n\n## Last checkpoint\n\n## Context refs\n- [d](/projects/acme-shop/decisions.md)\n' > "$V/projects/acme-shop/status.md"
+  printf '# Index\n\n## Active project\nName: p\nStatus: [p](/projects/p/status.md)\n\n## Projects\n\n| Project | Status | Updated |\n|---|---|---|\n| [p](/projects/p/status.md) | active | 2026-01-01 |\n' > "$V/index.md"
+  SECOND_BRAIN_PATH="$V" bash "$LORE" stamp --file "$V/projects/acme-shop/status.md" --context headless >/dev/null 2>&1
+  git -C "$V" add -A; git -C "$V" commit -qm tracked-client
+}
+ac() { (cd "$A" && SECOND_BRAIN_PATH="$V" "$@"); }
+
+V="$TMP/t1"; mktc "$V"; start
+out="$(SECOND_BRAIN_PATH="$V" bash "$LORE" map --root "$A" --name acme-shop --adopt 2>&1)"
+check "tracked client: map exit" 0 $?
+has "tracked client: mapping committed" '"acme-shop"' "$(git -C "$V" show HEAD:lore-config.json)"
+ev --project acme-shop --source s --kind log --line "ordinary work" >/dev/null
+out="$(fold --project acme-shop 2>&1)"
+check "tracked client: first fold" 0 $?
+has "tracked client: fold committed" "ordinary work" "$(git -C "$V" show HEAD:projects/acme-shop/.lore/session.log)"
+ac bash "$LORE" decide "Billing: monthly for acme-shop" >/dev/null 2>&1
+check "tracked client: decide" 0 $?
+ac bash "$LORE" decide "Yearly: yearly now" --supersedes "$(date +%Y-%m-%d) Billing" >/dev/null 2>&1
+check "tracked client: supersede and archive" 0 $?
+has "tracked client: entry archived" "Billing" "$(git -C "$V" show HEAD:projects/acme-shop/decisions-archive.md)"
+has "tracked client: identity key kept" "x-lore-project: acme-shop" "$(cat "$V/projects/acme-shop/decisions.md")"
+has "tracked client: own name kept" "monthly for acme-shop" "$(cat "$V/projects/acme-shop/decisions-archive.md")"
+check "tracked client: nothing left uncommitted" "" "$(git -C "$V" status --porcelain -- projects)"
+out="$(SECOND_BRAIN_PATH="$V" bash "$LORE" check --vault "$V" --all --fix 2>&1)"
+check "tracked client: check --fix" 0 $?
+has "tracked client: index row committed" "| [acme-shop](/projects/acme-shop/status.md) |" "$(git -C "$V" show HEAD:index.md)"
+hasnt "tracked client: check reports no leak" "REDACT_LEAK" "$(SECOND_BRAIN_PATH="$V" bash "$LORE" check --vault "$V" --all 2>&1)"
+# SessionEnd updates the row and the Active project section.
+git -C "$A" -c user.name=t -c user.email=t@t commit -q --allow-empty -m work
+(cd "$A" && printf '{"cwd":"%s","session_id":"s2"}' "$PWD" | PATH="$TMP/bin:$PATH" SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1)
+has "tracked client: active project committed" "Name: acme-shop" "$(git -C "$V" show HEAD:index.md)"
+# Elsewhere: a link to it stays, free text is redacted or refused, an alias is never exempt.
+inp bash "$LORE" decide "Link: see [d](/projects/acme-shop/decisions.md), acme-shop pays" >/dev/null 2>&1
+has "other project: link kept, text redacted" "see [d](/projects/acme-shop/decisions.md), client-project pays" "$(git -C "$V" show HEAD:projects/p/decisions.md)"
+printf 'about acme-shop\n' > "$V/projects/p/free.md"
+printf 'Acme Company here\n' > "$V/projects/acme-shop/alias.md"
+out="$(SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/free.md projects/acme-shop/alias.md 2>&1)"
+has "free text elsewhere refused" "REDACT_BLOCKED=projects/p/free.md:1" "$out"
+has "alias in the own folder refused" "REDACT_BLOCKED=projects/acme-shop/alias.md:1" "$out"
+# A local-only project gets no exemption outside its folder.
+printf '[x](/projects/secret-client/status.md)\n' > "$V/projects/p/free.md"
+out="$(SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/free.md 2>&1)"
+check "local-only link elsewhere refused" 10 $?
+
+printf '{"clients":["yak-co"]}\n' > "$V/lore-config.local.json"; mkdir -p "$R/yak-co"; git -C "$R/yak-co" init -q
+SECOND_BRAIN_PATH="$V" bash "$LORE" map --root "$R/yak-co" --name yak-co >/dev/null 2>&1
+check "new client project: map exit" 0 $?
+has "new client project: mapping committed" '"yak-co"' "$(git -C "$V" show HEAD:lore-config.json)"
+
+# --- #865: old content is never rewritten ----------------------------------------
+V="$TMP/o1"; mkcl "$V"
+old='see [x](/notes/acme-shop.md) and https://github.com/me/acme-shop'
+printf -- '---\nx-lore-project: p\n---\n\n# Decisions — p\n\n## [2026-01-01] Billing for Acme Company\nacme-shop pays monthly\n\n## [2026-01-02] Links\n%s\n' "$old" > "$V/projects/p/decisions.md"
+git -C "$V" add -A; git -C "$V" commit -qm old; start
+inp bash "$LORE" decide "C: d" >/dev/null 2>&1
+check "old lines: unrelated decide" 0 $?
+has "old lines: link and URL byte for byte" "$old" "$(git -C "$V" show HEAD:projects/p/decisions.md)"
+has "old lines: heading untouched" "Billing for Acme Company" "$(cat "$V/projects/p/decisions.md")"
+inp bash "$LORE" decide "Yearly: yearly" --supersedes "2026-01-01 Billing for Acme Company" >/dev/null 2>&1
+check "old lines: supersede an entry that holds a term" 0 $?
+has "old lines: entry moved as it was" "acme-shop pays monthly" "$(git -C "$V" show HEAD:projects/p/decisions-archive.md)"
+has "old lines: marker names it as written" "[[2026-01-01] Billing for Acme Company](/projects/p/decisions-archive.md#" "$(git -C "$V" show HEAD:projects/p/decisions.md)"
+check "old lines: nothing left uncommitted" "" "$(git -C "$V" status --porcelain)"
+# A removed line excuses one added copy in the same folder, not a second one nor another folder.
+printf 'acme-shop\nx\n' > "$V/projects/p/m.md"; git -C "$V" add -A; git -C "$V" commit -qm m
+printf 'x\nacme-shop\nacme-shop\n' > "$V/projects/p/m.md"
+out="$(SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/m.md 2>&1)"
+check "a second copy is refused" 10 $?
+echo x > "$V/projects/p/m.md"; mkdir -p "$V/projects/q"; echo acme-shop > "$V/projects/q/m.md"
+out="$(SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/m.md projects/q/m.md 2>&1)"
+check "a move to another folder is refused" 10 $?
+
+# Rebuild: lines of the old file, link targets and URLs stay.
+V="$TMP/o2"; mkcl "$V"
+sed -i.bak 's#^—$#- [r](/notes/acme-shop.md)#; s/Do the thing/Call Acme Company/' "$V/projects/p/status.md"; rm "$V/projects/p/status.md.bak"
+git -C "$V" commit -qam old
+cat > "$TMP/bin/claude" <<'STUB'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '# Status — p\n\n## Goal\nShip for acme-shop, see [n](/notes/acme-shop.md) at https://x.test/acme.\n\n## Done\n—\n\n## Next\nACTION: Call Acme Company\nCONTEXT: none\n\n## Blocked\n—\n\n## Last checkpoint\n\n## Context refs\n—\n'
+STUB
+git -C "$R/p" -c user.name=t -c user.email=t@t commit -q --allow-empty -m work
+(cd "$R/p" && printf '{"cwd":"%s","session_id":"s9"}' "$PWD" | PATH="$TMP/bin:$PATH" SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/lore/hooks/lore-checkpoint.sh" >/dev/null 2>&1)
+st="$(cat "$V/projects/p/status.md")"
+has "rebuild: model text redacted, links kept" "Ship for client-project, see [n](/notes/acme-shop.md) at https://x.test/client-project." "$st"
+has "rebuild: copied ACTION byte for byte" "ACTION: Call Acme Company" "$st"
+check "rebuild: committed" "" "$(git -C "$V" status --porcelain -- projects/p/status.md)"
+# --result: the match finds an old line holding the name, or a redacted one (n3).
+inp bash "$LORE" checkpoint --result "Call Acme Company" "done" >/dev/null 2>&1
+check "--result matches an old line as written" 0 $?
+sed -i.bak 's/Call Acme Company/Call client-project/' "$V/projects/p/status.md"; rm "$V/projects/p/status.md.bak"
+inp bash "$LORE" checkpoint --result "Call Acme Company" "again" >/dev/null 2>&1
+check "--result matches a redacted line" 0 $?
+
+# --- #865: the guard fails closed --------------------------------------------------
+V="$TMP/f1"; mkcl "$V"; start
+echo "acme here" > "$V/projects/p/n.md"
+shim() { mkdir -p "$TMP/shim-$1"; printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = "%s" ] && exit 2; done\nexec "%s" "$@"\n' "$2" "$(command -v "$1")" > "$TMP/shim-$1/$1"; chmod +x "$TMP/shim-$1/$1"; }
+for s in git:diff git:add awk:mode=diff awk:mode=paths; do
+  shim "${s%:*}" "${s#*:}"
+  out="$(PATH="$TMP/shim-${s%:*}:$PATH" SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/n.md 2>&1)"
+  check "failing $s: commit refused" 10 $?
+  check "failing $s: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
+  check "failing $s: index as before" "?? projects/p/n.md" "$(git -C "$V" status --porcelain)"
+done
+
+# --- #865: a refusal is visible, a bad config warns ----------------------------------
+V="$TMP/n1"; mkcl "$V"
+echo "acme here" > "$V/projects/p/n.md"
+SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/n.md >/dev/null 2>&1
+orient() { (cd "$R/p" && printf '{"cwd":"%s","session_id":"o%s","source":"startup"}' "$PWD" "$1" | env -u SQUAD_PROJECT_ROOT SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/lore/hooks/lore-orient.sh" 2>/dev/null); }
+out="$(orient 1)"
+has "next session names the refusal" "A vault commit was refused" "$out"
+has "and the file" "projects/p/n.md:1" "$out"
+hasnt "refusal line has no term" "acme here" "$out"
+hasnt "shown once" "A vault commit was refused" "$(orient 2)"
+chk() { SECOND_BRAIN_PATH="$V" bash "$LORE" check --vault "$V" --all 2>&1; }
+hasnt "usable config: nothing unchecked" "REDACT_UNCHECKED" "$(chk)"
+for c in '{"clients":{"a":"yak"}}|`clients`' '{"redact":5}|`redact`' '["yak"]|not a JSON object' '{broken|not valid JSON'; do
+  printf '%s\n' "${c%|*}" > "$V/lore-config.local.json"
+  has "check: ${c#*|}" "REDACT_UNCHECKED=" "$(chk | grep REDACT_UNCHECKED)"
+  ev --project p --source s --kind log --line x >/dev/null
+  has "fold warns: ${c#*|}" "${c#*|}" "$(fold 2>&1)"
+done
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -126,20 +126,38 @@ verbs (`summary`, `resolve`) follow the contract above.
 `lore/hooks/lore <verb>` follows the contract above.
 
 **Redaction** (#425, #865; owner `lore/hooks/lore-redact.sh`). Terms are the names of the local-only
-projects (git-ignored folders of `projects/`) plus `clients` and `redact` (string or list) of
-`lore-config.local.json`. A `redact` key in `lore-config.json` is ignored with a stderr warning. A match
+projects (git-ignored folders of `projects/`) plus `clients` and `redact` (a string or a list of strings)
+of `lore-config.local.json`. A `redact` key in `lore-config.json` is ignored with a stderr warning. A match
 is literal, ASCII case-insensitive and on word boundaries (no letter or digit touches it) and is written
-as `client-project`. Writers that redact: `fold` (so `event` and `checkpoint --note`), `checkpoint
---result`, the SessionEnd checkpoint lines and status rebuild, `decide` (the whole `decisions.md` and its
-archive), `progress append`, `status-seed --goal`, the `index.md` Next section and the descriptions and
-proposals `notes` prints. A local-only project's own files stay unredacted. Without a readable
-`lore-config.local.json` (missing, invalid, which warns, or no `jq`) only the folder names apply.
+as `client-project`.
+
+A tracked project (not git-ignored; a folder of `projects/` or a name `lore-config.json` maps) keeps its
+structure: its name is not a match in files under its own folder, in a `projects/<name>/` path or link
+(or the link label equal to the name), on its `index.md` row or `Name:` line, or in `lore-config.json`.
+Aliases and other names are still matched there. A local-only project has no such exemption outside its
+own folder, whose files stay unredacted.
+
+Writers redact only what they add: `fold` (so `event` and `checkpoint --note`), `checkpoint --result` (the
+line; the match is tried as given, then redacted), the SessionEnd checkpoint lines, the status rebuild
+(lines the old file does not hold; link targets and URLs the old file holds stay), `decide` (the new entry;
+`--supersedes` matches on the redacted heading and the marker names the older heading as written),
+`progress append`, `status-seed --goal`, the text of the `index.md` Next section and the descriptions and
+proposals `notes` prints. Older lines are never rewritten.
+
 Every Lore commit (`commit`, `fold`) redacts its message and first checks what it would add (added lines,
-new and renamed paths, the project's own local-only folder excluded). A match refuses the commit: no file
-or index entry changes, stderr lists `REDACT_BLOCKED=<path>:<line>` (line 0: the path; the path is printed
-redacted), `commit` exits 10 and `fold` exits 20 with its events kept. Not checked: binary files, commits
-made with plain `git` (including the index rename of `migrate okf`). `check` with `--all` or `--vault-wide` reports `REDACT_LEAK=<path>:<line>` for
-files tracked on HEAD.
+new and renamed paths, local-only folders excluded). Not counted as added: a line the same commit removes
+from the same folder (a move, including the archive move of an entry), a link target or URL HEAD already
+holds in that folder, and in a decisions file the anchors and `[date] title` references of existing
+entries. A match, or a failure of any step of the check, refuses the commit: no file or index entry
+changes, stderr lists `REDACT_BLOCKED=<path>:<line>` (line 0: the path; the path is printed redacted;
+`(check failed):0` when the check itself failed), `commit` exits 10, `fold` exits 20 with its events kept,
+and the next SessionStart says so once. Not checked: binary files, commits made with plain `git`
+(including the index rename of `migrate okf`).
+
+`check` with `--all` or `--vault-wide` reports `REDACT_LEAK=<path>:<line>` for files tracked on HEAD, with
+the tracked-project exemptions above, and `REDACT_UNCHECKED=<reason>` when `lore-config.local.json` cannot
+be used in full (not valid JSON, not an object, a key of the wrong type, no `jq`): those terms are not
+applied, the folder names are, and writers print the same reason on stderr.
 
 Verbs so far:
 

@@ -619,7 +619,7 @@ EOM
     [ -n "$bl" ] && out="${out}${bl}${NL}"
   fi
   out="${out}$(check_local_leak "$vault")"
-  local leak; leak="$(lore_redact_scan "$vault" | sed 's/^/REDACT_LEAK=/')"
+  local leak; leak="$(lore_redact_scan "$vault")"
   [ -n "$leak" ] && out="${out:+${out%$NL}$NL}${leak}${NL}"
   if [ -n "$out" ]; then emit VAULT_SCOPE vault; printf '%s' "$out"; fi
 }
@@ -978,6 +978,7 @@ render() {
       VAULT_STRAY_ROOT) echo "vault root: stray file $v" ;;
       VAULT_PROJECT_UNMAPPED) echo "projects/$v exists but no lore-config.json or lore-config.local.json entry maps a checkout to it (run /seed, or map it in lore-config.local.json for a local-only project)" ;;
       REDACT_LEAK) echo "${v%:*} line ${v##*:}: holds a local-only or client name (line 0: the path itself)" ;;
+      REDACT_UNCHECKED) echo "not every local-only or client name was checked: $v" ;;
       LOCAL_LEAK) echo "tracked file ${v% *} contains the real name of a local-only project (public name ${v##* }): remove it and rewrite stats rows with: squad-stats.py collect --fix" ;;
       BROKEN_LINK) echo "${v%% *}: link to ${v#* } does not resolve in the vault" ;;
       WIKILINK_LEFTOVER) echo "$v: wikilink outside code; use a CommonMark link" ;;

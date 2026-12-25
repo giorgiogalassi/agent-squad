@@ -402,7 +402,10 @@ stamp_own_write() {
 # --result (#700): one RESULT line under one Next item, written where the rebuild writes.
 if [ "$MODE" = result ]; then
   _one="$(lore_redact_text "$VAULT" "$DISPLAY" "$(printf '%s' "$RES_LINE" | tr '\r\n' '  ')")"
-  _n="$(section "$STATUS" Next | RES_M="$RES_MATCH" awk '/^ACTION:/ && index($0, ENVIRON["RES_M"]) { n++ } END { print n + 0 }')"
+  res_count() { section "$STATUS" Next | RES_M="$RES_MATCH" awk '/^ACTION:/ && index($0, ENVIRON["RES_M"]) { n++ } END { print n + 0 }'; }
+  # The match as given first (an older ACTION line may hold the name), else redacted like the line.
+  _n="$(res_count)"
+  if [ "$_n" = 0 ]; then RES_MATCH="$(lore_redact_text "$VAULT" "$DISPLAY" "$RES_MATCH")"; _n="$(res_count)"; fi
   [ "$_n" = 1 ] || bail "--result match found $_n ACTION lines in Next (need exactly 1), nothing written"
   RES_OUT="$STATUS.res.$$"
   RES_M="$RES_MATCH" RES_L="RESULT: [$(date +%Y-%m-%d)] $_one" awk '
@@ -585,8 +588,9 @@ case "$_fmc" in
   ''|bad|*[!0-9]*) rm -f "$OUT"; bail "status.md front matter not closed, status unchanged" ;;
   *) { head -n "$_fmc" "$STATUS"; cat "$OUT"; } > "$OUT.fm" && mv "$OUT.fm" "$OUT" ;;
 esac
-# The rebuilt file is model output: redacted as a whole, after the verbatim checks (#865).
-lore_redact_file "$VAULT" "$DISPLAY" "$OUT" || { rm -f "$OUT"; bail "redaction failed, status unchanged"; }
+# Model-written lines only, after the verbatim checks: lines kept from the old file, link
+# targets and URLs stay as they are (#865).
+lore_redact_new "$VAULT" "$DISPLAY" "$STATUS" "$OUT" || { rm -f "$OUT"; bail "redaction failed, status unchanged"; }
 mv "$OUT" "$STATUS" || { rm -f "$OUT"; bail "write failed"; }
 # Stamp as machine-confirmed. A failed stamp keeps the new body: commit it, report, exit 20.
 _stamp_rc=0
