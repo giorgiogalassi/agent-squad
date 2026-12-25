@@ -982,7 +982,7 @@ lore_vault_wt_existing() {
 # restores them in the main checkout and commits there, so main stays level with
 # origin. Never fails the caller; on a worktree failure the change stays uncommitted.
 lore_vault_commit() {
-  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc
+  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc union
   shift 3
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
@@ -1020,11 +1020,14 @@ lore_vault_commit() {
         cp "$wt/$p" "$ours"
         if ! git merge-file -p "$ours" "$base" "$v/$p" > "$wt/$p" 2>/dev/null; then
           # Append-only logs keep both sides; rewritten files take the newest write.
-          case "$p" in
-            */decisions.md|*/decisions-archive.md|*/progress.txt|*/session.log)
-              git merge-file -p --union "$ours" "$base" "$v/$p" > "$wt/$p.m" 2>/dev/null; mv "$wt/$p.m" "$wt/$p" ;;
-            *) cp "$v/$p" "$wt/$p" ;;
-          esac
+          # A registered root file is such a log too (#922).
+          union=0
+          case "$p" in */decisions.md|*/decisions-archive.md|*/progress.txt|*/session.log) union=1 ;; esac
+          case "$(lore_root_files)" in *" $p "*) union=1 ;; esac
+          if [ "$union" = 1 ]; then
+            git merge-file -p --union "$ours" "$base" "$v/$p" > "$wt/$p.m" 2>/dev/null; mv "$wt/$p.m" "$wt/$p"
+          else cp "$v/$p" "$wt/$p"
+          fi
         fi
       else
         cp "$v/$p" "$wt/$p"
@@ -1396,6 +1399,8 @@ lore_emit() {
 # ${XDG_DATA_HOME:-$HOME/.local/share}/lore/first-party.d/ (one registration file per plugin).
 # lore_root_files: vault root files other plugins own (not stray), from the drop-in directory
 # ${XDG_DATA_HOME:-$HOME/.local/share}/lore/root-files.d/ (names, whitespace-separated). Output is space-padded.
+# A registered file is an append-only log: `lore commit` keeps both sides of a merge, and
+# SessionStart commits its changes in a PR-mode vault (#922).
 lore_root_files() {
   local d="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/lore/root-files.d" f
   printf ' '

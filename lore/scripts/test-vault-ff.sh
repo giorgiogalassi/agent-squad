@@ -121,5 +121,81 @@ git -C "$v" worktree remove --force "$v/.claude/worktrees/lore-p-2026-11-04"
 out="$(bash "$H/../lore/hooks/vault-check.sh" check --vault "$v" --project p --vault-wide 2>&1)"
 has "vault-check: stale checkout alone reports INDEX_FILE=missing" "INDEX_FILE=missing" "$out"
 
+# 7. #922: a changed registered root file is committed to the vault branch, then the checkout updates.
+export XDG_DATA_HOME="$TMPROOT/xdg" XDG_CONFIG_HOME="$TMPROOT/xdg-config" LORE_NO_POST_PUSH=1
+mkdir -p "$XDG_DATA_HOME/lore/root-files.d"
+# A hostile or stale drop-in: outside the vault, a glob, a missing file, an untracked file.
+printf 'events.tsv ../outside.txt %s/outside.txt * :/ -x missing.tsv untracked.tsv\n' "$TMPROOT" \
+  > "$XDG_DATA_HOME/lore/root-files.d/test-plugin"
+# rootfix <name> <mode>: a fixture with a tracked events.tsv, origin ahead, one new local line.
+rootfix() {
+  local d; d="$(mkfix "$1" "$2")"
+  echo base > "$d/vault/events.tsv"; git -C "$d/vault" add -A; git -C "$d/vault" commit -q -m events
+  git -C "$d/vault" push -q origin main 2>/dev/null; git -C "$d/other" pull -q 2>/dev/null
+  advance "$d"; echo local-line >> "$d/vault/events.tsv"; echo "$d"
+}
+vwt() { ls -d "$1"/vault/.claude/worktrees/lore-_vault-* 2>/dev/null | head -n 1; }
+
+d="$(rootfix root pr)"; echo u > "$d/vault/untracked.tsv"; echo o > "$TMPROOT/outside.txt"
+session "$d"; wt="$(vwt "$d")"
+check "root file: checkout level with origin" "$(git -C "$d/origin.git" rev-parse main)" "$(git -C "$d/vault" rev-parse main)"
+check "root file: the vault branch commit holds the line" "base local-line" "$(git -C "$wt" show HEAD:events.tsv | tr '\n' ' ' | sed 's/ $//')"
+check "root file: only that file is committed" "events.tsv" "$(git -C "$wt" show --name-only --format= HEAD)"
+check "root file: untracked file left in place" u "$(cat "$d/vault/untracked.tsv")"
+check "root file: no notice" "" "$(cat "$d/err")"
+
+# The branch already holds a line and origin changed the file too: no line is lost.
+git -C "$d/other" pull -q 2>/dev/null; echo origin-line >> "$d/other/events.tsv"
+git -C "$d/other" commit -q -am o; git -C "$d/other" push -q origin main 2>/dev/null
+echo second-line >> "$d/vault/events.tsv"
+echo own-line >> "$wt/events.tsv"
+session "$d"
+got="$(git -C "$wt" show HEAD:events.tsv)"
+for l in base local-line own-line second-line; do has "second commit keeps $l" "$l" "$got"; done
+has "origin's line is in the checkout" origin-line "$(cat "$d/vault/events.tsv")"
+check "second start: checkout level with origin" "$(git -C "$d/origin.git" rev-parse main)" "$(git -C "$d/vault" rev-parse main)"
+
+# Branch cut after origin changed the file, checkout still behind: the merge keeps both lines.
+d="$(rootfix rootorigin pr)"
+git -C "$d/other" pull -q 2>/dev/null; echo origin-line >> "$d/other/events.tsv"
+git -C "$d/other" commit -q -am o; git -C "$d/other" push -q origin main 2>/dev/null
+session "$d"; got="$(git -C "$(vwt "$d")" show HEAD:events.tsv)"
+has "origin changed the file: the local line survives" local-line "$got"
+has "origin changed the file: origin's line survives" origin-line "$got"
+
+d="$(rootfix rootother pr)"; echo changed >> "$d/vault/projects/p/status.md"; head0="$(git -C "$d/vault" rev-parse HEAD)"
+session "$d"
+check "other tracked change: update skipped" "$head0" "$(git -C "$d/vault" rev-parse HEAD)"
+check "other tracked change: untouched" " M projects/p/status.md" "$(git -C "$d/vault" status --porcelain --untracked-files=no)"
+has "other tracked change: the present message" "checkout has uncommitted changes (origin/main is ahead)" "$(cat "$d/err")"
+
+# Busy vault lock (a live owner).
+d="$(rootfix rootbusy pr)"
+printf 'PID=%s\nAT=%s\n' "$$" "$(date +%s)" > "$d/vault/.git/lore.lock"
+session "$d"; rc=$?
+check "busy lock: exit 0" 0 "$rc"
+check "busy lock: the file keeps its line" "base local-line" "$(tr '\n' ' ' < "$d/vault/events.tsv" | sed 's/ $//')"
+check "busy lock: one stderr line" 1 "$(grep -c . "$d/err")"
+has "busy lock: skip message kept" "checkout has uncommitted changes" "$(cat "$d/err")"
+has "busy lock: the commit failure is named" "root files not committed" "$(cat "$d/err")"
+# Level with origin there is no skip message: the failure is still named.
+git -C "$d/vault" update-ref refs/remotes/origin/main HEAD; git -C "$d/vault" remote set-url origin "$d/gone.git"
+session "$d"
+check "busy lock, level: one stderr line" 1 "$(grep -c . "$d/err")"
+has "busy lock, level: failure named" "root files not committed" "$(cat "$d/err")"
+
+# No changed root file, direct and local-only: no commit is tried (a commit would meet the busy lock).
+d="$(rootfix rootclean pr)"; git -C "$d/vault" checkout -q events.tsv
+printf 'PID=%s\nAT=%s\n' "$$" "$(date +%s)" > "$d/vault/.git/lore.lock"
+session "$d"
+check "no changed root file: no notice, no commit tried" "" "$(cat "$d/err")"
+for m in direct local-only; do
+  d="$(rootfix "root$m" "$m")"; head0="$(git -C "$d/vault" rev-parse HEAD)"
+  session "$d"
+  check "$m: HEAD unchanged" "$head0" "$(git -C "$d/vault" rev-parse HEAD)"
+  check "$m: change left in place" " M events.tsv" "$(git -C "$d/vault" status --porcelain --untracked-files=no)"
+  check "$m: no notice" "" "$(cat "$d/err")"
+done
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
