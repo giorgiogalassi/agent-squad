@@ -147,8 +147,10 @@ proposals `notes` prints. Older lines are never rewritten.
 Every Lore commit (`commit`, `fold`) redacts its message and first checks what it would add (added lines,
 new and renamed paths, local-only folders excluded). Not counted as added: a line the same commit removes
 from the same folder (a move, including the archive move of an entry), a link target or URL HEAD already
-holds in that folder, and in a decisions file the anchors and `[date] title` references of existing
-entries. A match, or a failure of any step of the check, refuses the commit: no file or index entry
+holds in that folder, and in a decisions file the anchors, `decisions.md#d-...` fragments and `[date] title`
+references of entries HEAD already holds (also the anchor `lint` derives from such an entry). A match, or a
+failure of any step of the check, of building the term list (`git check-ignore` included) or of redacting the
+message, refuses the commit: no file or index entry
 changes, stderr lists `REDACT_BLOCKED=<path>:<line>` (line 0: the path; the path is printed redacted;
 `(check failed):0` when the check itself failed), `commit` exits 10, `fold` exits 20 with its events kept,
 and the next SessionStart says so once. Not checked: binary files, commits made with plain `git`

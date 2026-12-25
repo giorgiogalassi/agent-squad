@@ -245,7 +245,7 @@ commit_in_wt() {
   [ -n "$(git -C "$wt" status --porcelain -- "$@" 2>/dev/null)" ] || return 0
   lore_redact_guard "$wt" "$wt" "$@" || return 1
   local own="${1#projects/}"
-  msg="$(lore_redact_apply "$(lore_redact_terms_own "$wt" "${own%%/*}")" "$msg")"
+  msg="$(lore_redact_msg "$wt" "${own%%/*}" "$msg")" || { echo "lore: commit refused: the commit message cannot be redacted" >&2; return 1; }
   git -C "$wt" add -- "$@" >/dev/null 2>&1
   git -C "$wt" config user.name >/dev/null 2>&1 || id="$id -c user.name=lore"
   git -C "$wt" config user.email >/dev/null 2>&1 || id="$id -c user.email=lore@localhost"

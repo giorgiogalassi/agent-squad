@@ -217,14 +217,24 @@ lore_closest_projects() {
 
 # lore_shared_projects <vault>: project names on stdin, the non-local-only ones on
 # stdout; one git call, since a fork per project breaks the vault-check time budget.
+# Non-zero, with nothing on stdout, when git cannot tell: that is not "none ignored" (#865).
+# Outside a git repository nothing is ignored.
 lore_shared_projects() {
-  local names ign
+  local names ign rc=0
   names="$(cat)"; [ -n "$names" ] || return 0
   ign="$(printf '%s\n' "$names" | sed 's|.*|projects/&/status.md|' \
-    | git -C "$1" check-ignore --stdin 2>/dev/null | sed 's|^projects/||; s|/status.md$||')"
+    | git -C "$1" -c core.quotePath=false check-ignore --stdin 2>/dev/null)" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    if [ -e "$1/.git" ] || git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
+      echo "lore: git check-ignore failed (exit $rc); cannot tell which projects are local-only" >&2
+      return 1
+    fi
+    ign=""
+  fi
+  ign="$(printf '%s\n' "$ign" | sed 's|^projects/||; s|/status.md$||')" || return 1
   [ -n "$ign" ] || { printf '%s\n' "$names"; return 0; }
   printf '%s\n' "$names" | grep -vxF "$ign"
-  return 0
+  [ $? -le 1 ]
 }
 
 # lore_status_cfg <vault> <project> <key>: the status budget key `status.<key>` (#849) as a
@@ -1002,7 +1012,7 @@ lore_vault_commit() {
   else
     lore_redact_guard "$v" "$v" "$@" || return 10
   fi
-  msg="$(lore_redact_apply "$(lore_redact_terms_own "$v" "$proj")" "$msg")"
+  msg="$(lore_redact_msg "$v" "$proj" "$msg")" || { echo "lore: commit refused: the commit message cannot be redacted" >&2; return 10; }
   if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
     if [ "$off" = 1 ]; then
       # Off the default branch (#422) the checkout belongs to another session: only

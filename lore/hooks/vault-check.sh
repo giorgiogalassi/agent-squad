@@ -940,7 +940,8 @@ check_local_leak() {
   # One git call for the whole list (a fork per project breaks the time budget).
   names="$(printf '%s\n' "$names" | sed '/^$/d' | sort -u)"
   [ -n "$names" ] || return 0
-  local shared; shared="$(printf '%s\n' "$names" | lore_shared_projects "$vault")"
+  # Without the answer, no project is called local-only (the redaction scan reports UNCHECKED).
+  local shared; shared="$(printf '%s\n' "$names" | lore_shared_projects "$vault")" || return 0
   local locals; locals="$(if [ -n "$shared" ]; then printf '%s\n' "$names" | grep -vxF "$shared"; else printf '%s\n' "$names"; fi)"
   [ -n "$locals" ] || return 0
   printf '%s\n' "$locals" | while IFS= read -r n; do

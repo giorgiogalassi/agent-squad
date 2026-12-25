@@ -381,6 +381,56 @@ for s in git:diff git:add awk:mode=diff awk:mode=paths; do
   check "failing $s: index as before" "?? projects/p/n.md" "$(git -C "$V" status --porcelain)"
 done
 
+# A git error on check-ignore is not "no local-only project": the folder name alone must be caught.
+V="$TMP/f2"; mkcl "$V"; start
+echo "secret-client here" > "$V/projects/p/n.md"
+shim git check-ignore
+out="$(PATH="$TMP/shim-git:$PATH" SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/n.md 2>&1)"
+check "failing check-ignore: commit refused" 10 $?
+has "failing check-ignore: reason" "cannot tell which projects are local-only" "$out"
+check "failing check-ignore: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
+# `check-ignore -q` alone (lore_local_only) failing reads as "not local-only": writers still redact.
+shim git -q
+printf '#!/bin/sh\ncase "$*" in *"check-ignore -q"*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$TMP/shim-git/git"
+got="$(PATH="$TMP/shim-git:$PATH"; . "$REPO_ROOT/lore/hooks/lore-common.sh"; lore_redact_text "$V" secret-client "acme")"
+check "failing check-ignore -q: redacted" "client-project" "$got"
+# The commit message has no guard: a failed matcher refuses the commit.
+echo fine > "$V/projects/p/n.md"
+shim awk mode=redact
+out="$(PATH="$TMP/shim-awk:$PATH" SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --message "[lore] acme" --paths projects/p/n.md 2>&1)"
+check "failing message redaction: commit refused" 10 $?
+check "failing message redaction: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
+# From a session worktree, a git that cannot name the vault checkout is not "no terms".
+git -C "$V" worktree add -q "$TMP/f2-wt" -b side
+shim git --git-common-dir
+(PATH="$TMP/shim-git:$PATH"; . "$REPO_ROOT/lore/hooks/lore-common.sh"; lore_redact_terms "$TMP/f2-wt") >/dev/null 2>&1
+check "failing git-common-dir: no term set" 1 $?
+
+# --- #865: only references HEAD holds are exempt ------------------------------------
+V="$TMP/a1"; mkcl "$V"
+printf '# Decisions — p\n\n## [2026-01-01] Billing for Acme Company\nmonthly\n' > "$V/projects/p/decisions.md"
+git -C "$V" add -A; git -C "$V" commit -qm old; start
+dc() { SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/decisions.md 2>&1; }
+for line in '<a id="d-2026-01-02-acme-pricing"></a>' 'see [x](/projects/p/decisions.md#d-2026-01-02-acme-pricing)' \
+  'see decisions-archive.md#d-2026-01-01-acme'; do
+  git -C "$V" checkout -q HEAD -- projects/p/decisions.md; printf '%s\n' "$line" >> "$V/projects/p/decisions.md"
+  out="$(dc)"
+  check "new reference refused: $line" 10 $?
+done
+check "new references: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
+id=d-2026-01-01-billing-for-acme-company
+printf '# Decisions — p\n\n## [2026-01-01] Billing for Acme Company\n<a id="%s"></a>\nmonthly\n\nsee [b](/projects/p/decisions.md#%s)\n' "$id" "$id" > "$V/projects/p/decisions.md"
+dc >/dev/null
+check "anchor lint adds to an entry on HEAD, and its link, pass" 0 $?
+check "anchor committed" 1 "$(git -C "$V" show HEAD:projects/p/decisions.md | grep -c "<a id=\"$id\"")"
+# A URL or wiki link that only starts like one on HEAD is new.
+printf 'https://x.test/acmeology [[acmeology]]\n' > "$V/projects/p/l.md"; git -C "$V" add -A; git -C "$V" commit -qm l
+for line in 'https://x.test/acme' '[[acme]]'; do
+  printf 'https://x.test/acmeology [[acmeology]]\n%s\n' "$line" > "$V/projects/p/l.md"
+  out="$(SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" --project p --paths projects/p/l.md 2>&1)"
+  check "prefix of a held link refused: $line" 10 $?
+done
+
 # --- #865: a refusal is visible, a bad config warns ----------------------------------
 V="$TMP/n1"; mkcl "$V"
 echo "acme here" > "$V/projects/p/n.md"

@@ -286,8 +286,12 @@ lint() { # lint <check|fix> <file> <newkeys>
 SUB="${1:-}"; shift 2>/dev/null || true
 case "$SUB" in
   render) render; exit 0 ;;
+  # ids <file|->: the anchor of each entry heading (without a -<n> suffix) and each anchor line.
+  ids) awk "$AWKLIB"'
+      /^## \[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/ { r = trim(substr($0, 16)); sub(/^\[rule\] */, "", r); print "d-" substr($0, 5, 10) "-" slug(r); next }
+      /^<a id="[^"]*"><\/a>$/ { print substr($0, 8, length($0) - 13) }' "${1:--}"; exit $? ;;
   check|fix|audit|links) ;;
-  *) die "usage: decisions-lint.sh check|fix <decisions.md> [--new-only] | audit <decisions.md> | links <decisions.md> [--apply] | render" ;;
+  *) die "usage: decisions-lint.sh check|fix <decisions.md> [--new-only] | audit <decisions.md> | links <decisions.md> [--apply] | ids <file|-> | render" ;;
 esac
 FILE="${1:-}"; shift 2>/dev/null || true
 [ -n "$FILE" ] || die "decisions-lint: file required"

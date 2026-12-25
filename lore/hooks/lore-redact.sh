@@ -17,10 +17,11 @@
 LORE_REDACT_TOKEN="client-project"
 
 # lore_redact_main <vault>: the main checkout of <vault> (a session worktree has neither
-# lore-config.local.json nor the local-only folders).
+# lore-config.local.json nor the local-only folders). Non-zero when git cannot name it.
 lore_redact_main() {
   local c
   c="$(lore_git_common_dir "$1")"
+  [ -n "$c" ] || [ ! -e "$1/.git" ] || return 1
   if [ "${c##*/}" = .git ]; then printf '%s' "${c%/*}"; else printf '%s' "$1"; fi
 }
 
@@ -29,9 +30,9 @@ lore_local_names() {
   local all shared
   all="$(for d in "$1"/projects/*/; do [ -d "$d" ] || continue; d="${d%/}"; printf '%s\n' "${d##*/}"; done)"
   [ -n "$all" ] || return 0
-  shared="$(printf '%s\n' "$all" | lore_shared_projects "$1")"
+  shared="$(printf '%s\n' "$all" | lore_shared_projects "$1")" || return 1
   printf '%s\n' "$all" | grep -vxF -- "$shared"
-  return 0
+  [ $? -le 1 ]
 }
 
 # lore_redact_config <vault>: t<TAB><term> and w<TAB><reason> lines from lore-config.local.json.
@@ -53,14 +54,15 @@ lore_redact_config() {
 # when it could not be built. <checkout>: where the commit happens (a session worktree).
 lore_redact_terms() {
   local v root cfg locals terms pub tab
-  v="$(lore_redact_main "$1")"; root="${2:-$1}"; tab="$(printf '\t')"
+  v="$(lore_redact_main "$1")" || { echo "lore: git cannot name the vault checkout of $1" >&2; return 1; }
+  root="${2:-$1}"; tab="$(printf '\t')"
   if command -v jq >/dev/null 2>&1 && grep -q '"redact"' "$v/lore-config.json" 2>/dev/null \
      && [ "$(jq -r 'has("redact")' "$v/lore-config.json" 2>/dev/null)" = true ]; then
     echo "lore: \`redact\` in lore-config.json is ignored; put it in lore-config.local.json" >&2
   fi
   cfg="$(lore_redact_config "$v")"
   printf '%s\n' "$cfg" | sed -n "s/^w$tab\(.*\)/lore: \1; those terms are not applied/p" >&2
-  locals="$(lore_local_names "$v")"
+  locals="$(lore_local_names "$v")" || return 1
   terms="$(set -o pipefail
     { printf '%s\n' "$locals"; printf '%s\n' "$cfg" | sed -n "s/^t$tab//p"; } \
       | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' | LC_ALL=C sort -u)" || return 1
@@ -68,7 +70,7 @@ lore_redact_terms() {
   # Tracked projects: the folders, and the names lore-config.json maps.
   pub="$({ for d in "$v"/projects/*/ "$root"/projects/*/; do [ -d "$d" ] && basename "$d"; done
            command -v jq >/dev/null 2>&1 && jq -r '.projects[]? | strings' "$root/lore-config.json" 2>/dev/null
-         } | sed '/^$/d' | LC_ALL=C sort -u | lore_shared_projects "$v")"
+         } | sed '/^$/d' | LC_ALL=C sort -u | lore_shared_projects "$v")" || return 1
   printf '%s\n' "$terms"
   [ -z "$pub" ] || printf '%s\n' "$pub" | sed "s/^/$(printf '\001')/"
 }
@@ -101,14 +103,19 @@ function exempt(t, low, i, own, path,   before, after) {
   if (tolower(path) == "index.md" && ((substr(low, 1, 1) == "|" && index(low, "projects/" t "/")) || low == "name: " t)) return 1
   return 0
 }
-function red(s, own, path, old,   low, out, i, n, j, l, any) {
+# A link as compared with the ones already held: punctuation after a URL is not part of it.
+function bare(u) { if (u ~ /^https?:/) sub(/[.,;:!?]+$/, "", u); return u }
+function red(s, own, path, old,   low, out, i, n, j, l, any, u) {
   HIT = 0; low = tolower(s); any = 0
   for (j = 1; j <= nt; j++) if (index(low, T[j])) { any = 1; break }
   if (!any) return s
   out = ""; n = length(s); i = 1
   while (i <= n) {
     if (substr(low, i, length(tok)) == tok) { out = out substr(s, i, length(tok)); i += length(tok); continue }
-    if (old != "" && match(substr(low, i), LINK) && index(old, substr(low, i, RLENGTH))) { out = out substr(s, i, RLENGTH); i += RLENGTH; continue }
+    if (old != "" && match(substr(low, i), "^" LINK)) {
+      u = bare(substr(low, i, RLENGTH))
+      if (index(old "\n", "\n" u "\n")) { out = out substr(s, i, length(u)); i += length(u); continue }
+    }
     for (j = 1; j <= nt; j++) {
       l = length(T[j])
       if (substr(low, i, l) != T[j]) continue
@@ -132,11 +139,24 @@ function add(t,   j) {   # longest first
 }
 # A line of a moved entry: the archive move rewrites its links to the archive file.
 function moved(p, s) { sub(/[^\/]*$/, "", p); gsub(/decisions-archive\.md#/, "decisions.md#", s); return p SUBSEP s }
+# Does HEAD hold the entry or anchor <id> in folder d? A -<n> suffix only tells same titles apart.
+function held(d, id) {
+  if ((d, id) in ID) return 1
+  sub(/-[0-9]+$/, "", id)
+  return (d, id) in ID
+}
 # In a decisions file, the references to entries HEAD already holds are not new text.
-function known(p, s,   i, k, r) {
+function known(p, s,   d, i, k, r, f, head) {
   if (p !~ /(^|\/)decisions(-archive)?\.md$/) return s
-  if (s ~ /^<a id="d-[0-9][a-z0-9-]*"><\/a>$/) return ""
-  gsub(/decisions(-archive)?\.md#d-[0-9][a-z0-9-]*/, "decisions.md#", s)
+  d = p; sub(/[^\/]*$/, "", d)
+  if (s ~ /^<a id="d-[0-9][a-z0-9-]*"><\/a>$/) return held(d, substr(s, 8, length(s) - 13)) ? "" : s
+  head = ""
+  while (match(s, /decisions(-archive)?\.md#d-[0-9][a-z0-9-]*/)) {
+    f = substr(s, RSTART, RLENGTH); k = index(f, "#")
+    head = head substr(s, 1, RSTART - 1); s = substr(s, RSTART + RLENGTH)
+    head = head (held(d, substr(f, k + 1)) ? "decisions.md#" : f)
+  }
+  s = head s
   for (i = 1; i <= nr; i++) {
     r = "[" REF[i] "]("
     while (REF[i] != "" && (k = index(s, r))) s = substr(s, 1, k - 1) "[](" substr(s, k + length(r))
@@ -144,9 +164,11 @@ function known(p, s,   i, k, r) {
   return s
 }
 BEGIN {
-  LINK = "^(\\]\\([^)]*\\)|\\[\\[[^]|]*|https?://[^ )>]+)"
+  LINK = "(\\]\\([^)]*\\)|\\[\\[[^]|]*|https?://[^ )>]+)"
   nk = split(ENVIRON["LR_LINKS"], KL, "\n")
-  for (i = 1; i <= nk; i++) if ((k = index(KL[i], "\t"))) { d = substr(KL[i], 1, k - 1); HEADLINKS[d] = HEADLINKS[d] "\n" tolower(substr(KL[i], k + 1)) }
+  for (i = 1; i <= nk; i++) if ((k = index(KL[i], "\t"))) { d = substr(KL[i], 1, k - 1); HEADLINKS[d] = HEADLINKS[d] "\n" bare(tolower(substr(KL[i], k + 1))) }
+  nk = split(ENVIRON["LR_IDS"], KL, "\n")
+  for (i = 1; i <= nk; i++) if ((k = index(KL[i], "\t"))) ID[substr(KL[i], 1, k - 1), substr(KL[i], k + 1)] = 1
   tok = ENVIRON["LR_TOKEN"]; m = split(ENVIRON["LR_TERMS"], a, "\n")
   for (i = 1; i <= m; i++) {
     mark = substr(a[i], 1, 1)
@@ -158,7 +180,7 @@ BEGIN {
 }
 mode == "redact" { print red($0, OWN, ""); next }
 mode == "last" { k = split($0, f, "\037"); f[k] = red(f[k], OWN, ""); s = f[1]; for (i = 2; i <= k; i++) s = s "\037" f[i]; print s; next }
-mode == "new" { if (FILENAME == ARGV[1]) { OLD[$0] = 1; ALL = ALL "\n" tolower($0) } else if ($0 in OLD) print; else print red($0, OWN, "", ALL); next }
+mode == "new" { if (FILENAME == ARGV[1]) { OLD[$0] = 1; t = tolower($0); while (match(t, LINK)) { ALL = ALL "\n" bare(substr(t, RSTART, RLENGTH)); t = substr(t, RSTART + RLENGTH) } } else if ($0 in OLD) print; else print red($0, OWN, "", ALL); next }
 mode == "paths" { red($0, owner($0), ""); if (HIT) report($0, 0); next }
 mode == "grep" {
   s = $0; sub(/^HEAD:/, "", s)
@@ -210,6 +232,14 @@ lore_redact_terms_for() {
 # lore_redact_text <vault> <project> <text>: what a writer puts into <project>'s files.
 lore_redact_text() { lore_redact_apply "$(lore_redact_terms_for "$1" "$2")" "$3"; }
 
+# lore_redact_msg <vault> <project> <message>: a commit message, redacted. No guard reads the
+# message, so non-zero (no term set, or a failed matcher) means: do not commit it.
+lore_redact_msg() {
+  local terms
+  terms="$(lore_redact_terms_own "$1" "$2")" || return 1
+  lore_redact_apply "$terms" "$3"
+}
+
 # lore_redact_new <vault> <project> <old> <new>: redact, in <new>, the lines <old> does not hold.
 lore_redact_new() {
   local terms tmp
@@ -239,7 +269,7 @@ lore_redact_guard() {
   found="$(
     set -o pipefail
     export GIT_INDEX_FILE="$d/index"
-    refs=""; links=""
+    refs=""; links=""; ids=""
     if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then git -C "$root" read-tree HEAD || exit 1; fi
     # One path at a time: a path this checkout would not commit must not stop the others.
     for p in "$@"; do
@@ -252,13 +282,18 @@ lore_redact_guard() {
       links="$links$(git -C "$root" show "HEAD:$p" 2>/dev/null | grep -oE '\]\([^)]*\)|\[\[[^]|]*|https?://[^ )>]+' | DIR="$dir" awk '{ print ENVIRON["DIR"] "\t" $0 }')"$'\n'
       case "$p" in
         (*decisions.md|*decisions-archive.md)
+          # A failed read leaves fewer entries known, which only refuses more.
+          for f in "${dir}decisions.md" "${dir}decisions-archive.md"; do
+            git -C "$root" cat-file -e "HEAD:$f" 2>/dev/null || continue
+            ids="$ids$(git -C "$root" show "HEAD:$f" | bash "${BASH_SOURCE[0]%/*}/decisions-lint.sh" ids - | DIR="$dir" awk '{ print ENVIRON["DIR"] "\t" $0 }')"$'\n'
+          done
           if git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null; then
             refs="$refs$(git -C "$root" show "HEAD:$p" | sed -n -E 's/[[:space:]]+$//; s/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /p')"$'\n' || exit 1
           fi ;;
       esac
     done
     git -C "$root" -c core.quotePath=false diff --cached -M --no-color --no-ext-diff --no-textconv \
-      --src-prefix=a/ --dst-prefix=b/ -U0 -- "$@" ${skip[@]+"${skip[@]}"} | LR_REFS="$refs" LR_LINKS="$links" lore_redact_awk diff "$terms" || exit 1
+      --src-prefix=a/ --dst-prefix=b/ -U0 -- "$@" ${skip[@]+"${skip[@]}"} | LR_REFS="$refs" LR_LINKS="$links" LR_IDS="$ids" lore_redact_awk diff "$terms" || exit 1
     git -C "$root" -c core.quotePath=false diff --cached -M --name-only --diff-filter=AR -- "$@" ${skip[@]+"${skip[@]}"} \
       | lore_redact_awk paths "$terms"
   )" || found="(check failed):0"
