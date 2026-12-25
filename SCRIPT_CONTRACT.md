@@ -128,8 +128,14 @@ verbs (`summary`, `resolve`) follow the contract above.
 - `commit [--vault <dir>] [--project <name>] [--message <msg>] --paths <p>...`:
   the only code that commits to the vault (lint check 13). Runs under one lock
   shared by every checkout of the vault. Emits `OUTCOME=applied|unchanged` and
-  `CHANGED=yes|no`. Exit 0 done or nothing to commit, 2 usage, 10 refused
-  (stderr says why: vault checkout off its default branch; uncommitted work of a
+  `CHANGED=yes|no`. A deleted path is committed as a deletion, and both paths of
+  a rename in one call make one rename. In a PR-mode vault a deletion in the
+  checkout is carried to the session worktree like an edit; an untouched checkout
+  copy never brings back a file the session branch lacks. Exit 0 done or nothing
+  to commit, 2 usage, 10 refused
+  (stderr says why: vault checkout off its default branch; a path deleted on one
+  side (checkout or session worktree) with work on the other that the deletion
+  would drop, in which case no path of the call is touched; uncommitted work of a
   landed session worktree that conflicts with the current one, both named; in a
   PR-mode vault with a session worktree of the project, none of `--paths` has a
   change to commit: this case alone also prints the stdout key `COMMIT=none`, no

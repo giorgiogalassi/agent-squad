@@ -512,5 +512,97 @@ $out
 "
 check "identical merge: no OUTCOME= line on stdout" 0 "$(printf '%s\n' "$out" | grep -c '^OUTCOME=')"
 
+# --- deletions and renames (#872) ---
+CUR=projects/p/.squad/prd/current.md; ARC=projects/p/.squad/prd/archive/x.md
+delvault() {  # delvault <name>: PR-mode origin vault with a tracked current.md; sets V, W
+  mkorigin "$1"; V="$TMP/$1"; mkdir -p "$V/projects/p/.squad/prd"
+  printf 'one\ntwo\n' > "$V/$CUR"; git -C "$V" add -A; git -C "$V" commit -qm prd; git -C "$V" push -q origin main 2>/dev/null
+  W="$(lore_vault_wt "$V" p)"
+}
+delcommit() {  # delcommit <path>...: sets out, rc; stderr in $TMP/err
+  out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] del" --paths "$@" 2>"$TMP/err")"; rc=$?
+}
+changes() { git -C "$V" show --format= --name-status --find-renames "$BR" | tr '\t' ' '; }
+ahead() { git -C "$V" rev-list --count "main..$BR"; }
+
+delvault d1; rm "$W/$CUR"; delcommit "$CUR"
+check "delete in worktree: exit 0" 0 "$rc"
+check "delete in worktree: commit deletes the file" "D $CUR" "$(changes)"
+check "delete in worktree: file stays absent" no "$([ -e "$W/$CUR" ] && echo yes || echo no)"
+check "delete in worktree: checkout clean" "" "$(git -C "$V" status --porcelain -- projects)"
+delcommit "$CUR"
+check "delete repeated: exit 10, nothing to commit" 10 "$rc"
+check "delete repeated: file not brought back" no "$([ -e "$W/$CUR" ] && echo yes || echo no)"
+echo other > "$W/projects/p/other.md"; delcommit "$CUR" projects/p/other.md
+check "deleted path with another write: exit 0" 0 "$rc"
+check "deleted path with another write: only the write" "A projects/p/other.md" "$(changes)"
+
+delvault d2; mkdir -p "$W/$(dirname "$ARC")"; mv "$W/$CUR" "$W/$ARC"; delcommit "$CUR" "$ARC"
+check "rename in worktree: exit 0" 0 "$rc"
+check "rename in worktree: one rename" "R100 $CUR $ARC" "$(changes)"
+delvault d2b; mkdir -p "$W/$(dirname "$ARC")"; git -C "$W" mv "$CUR" "$ARC"; delcommit "$CUR" "$ARC"
+check "staged rename in worktree: one rename" "R100 $CUR $ARC" "$(changes)"
+delvault d2c; git -C "$W" rm -q "$CUR"; echo other > "$W/projects/p/other.md"; delcommit "$CUR" projects/p/other.md
+check "staged delete with a new file: both committed" "D $CUR,A projects/p/other.md" "$(changes | sort -k2 | tr '\n' ',' | sed 's/,$//')"
+
+delvault d3; rm "$V/$CUR"; delcommit "$CUR"
+check "delete in checkout: exit 0" 0 "$rc"
+check "delete in checkout: commit deletes the file" "D $CUR" "$(changes)"
+check "delete in checkout: checkout restored" "" "$(git -C "$V" status --porcelain -- projects)"
+check "delete in checkout: main copy present" yes "$([ -f "$V/$CUR" ] && echo yes || echo no)"
+delvault d3b; mkdir -p "$V/$(dirname "$ARC")"; mv "$V/$CUR" "$V/$ARC"; delcommit "$CUR" "$ARC"
+check "rename in checkout: one rename" "R100 $CUR $ARC" "$(changes)"
+delvault d3c; rm "$V/$CUR" "$W/$CUR"; delcommit "$CUR"
+check "deleted on both sides: deletion committed" "D $CUR" "$(changes)"
+
+# data loss: deleted in the worktree, edited in the checkout
+delvault d4; rm "$W/$CUR"; echo edit >> "$V/$CUR"; echo n > "$V/projects/p/n.md"
+delcommit projects/p/n.md "$CUR"
+check "checkout edit of a deleted file: exit 10" 10 "$rc"
+has "checkout edit of a deleted file: reason" "$CUR is deleted in" "$(cat "$TMP/err")"
+check "checkout edit of a deleted file: edit kept" edit "$(tail -1 "$V/$CUR")"
+check "checkout edit of a deleted file: deletion kept" no "$([ -e "$W/$CUR" ] && echo yes || echo no)"
+check "checkout edit of a deleted file: no path touched" "n no 0" "$(cat "$V/projects/p/n.md") $([ -e "$W/projects/p/n.md" ] && echo yes || echo no) $(ahead)"
+
+# data loss: deleted in the checkout, work in the worktree copy
+delvault d5; echo wip >> "$W/$CUR"; rm "$V/$CUR"; delcommit "$CUR"
+check "delete over uncommitted worktree work: exit 10" 10 "$rc"
+check "delete over uncommitted worktree work: work kept" wip "$(tail -1 "$W/$CUR")"
+check "delete over uncommitted worktree work: checkout deletion kept" no "$([ -e "$V/$CUR" ] && echo yes || echo no)"
+delvault d5b; echo branch >> "$W/$CUR"; git -C "$W" commit -qam branch; rm "$V/$CUR"; delcommit "$CUR"
+check "delete over a committed branch edit: exit 10" 10 "$rc"
+check "delete over a committed branch edit: edit kept" "branch 1" "$(tail -1 "$W/$CUR") $(ahead)"
+
+# a file only on a newer main, absent from the older session branch
+delvault d6; origin_moves d6 projects/p/newer.md x; git -C "$V" merge -q --ff-only origin/main
+echo other > "$W/projects/p/other.md"; delcommit projects/p/newer.md projects/p/other.md
+check "newer-main file: exit 0" 0 "$rc"
+check "newer-main file: no deletion, no copy" "A projects/p/other.md" "$(changes)"
+check "newer-main file: still on main" yes "$([ -f "$V/projects/p/newer.md" ] && echo yes || echo no)"
+rm "$V/projects/p/newer.md"; delcommit projects/p/newer.md
+check "delete of a file the branch lacks: exit 10" 10 "$rc"
+has "delete of a file the branch lacks: reason" "does not have it" "$(cat "$TMP/err")"
+check "delete of a file the branch lacks: deletion kept" no "$([ -e "$V/projects/p/newer.md" ] && echo yes || echo no)"
+has "delete of a file the branch lacks: drop advised" "checkout HEAD -- 'projects/p/newer.md'" "$(cat "$TMP/err")"
+check "delete of a file the branch lacks: keep not offered" 0 "$(grep -c 'To keep it' "$TMP/err")"
+
+# new in the checkout, deleted in the worktree: there is no HEAD copy to check out
+delvault d8; NEW=projects/p/new.md
+echo branch > "$W/$NEW"; git -C "$W" add -A; git -C "$W" commit -qm new; rm "$W/$NEW"; echo fresh > "$V/$NEW"
+delcommit "$NEW"
+check "new checkout file of a deleted path: exit 10" 10 "$rc"
+check "new checkout file of a deleted path: content kept" fresh "$(cat "$V/$NEW")"
+check "new checkout file of a deleted path: no checkout HEAD advice" 0 "$(grep -c 'checkout HEAD' "$TMP/err")"
+has "new checkout file of a deleted path: loss stated" "content is in no commit and is lost" "$(cat "$TMP/err")"
+has "new checkout file of a deleted path: rm advised" "rm '" "$(cat "$TMP/err")"
+has "new checkout file of a deleted path: keep offered" "To keep it" "$(cat "$TMP/err")"
+
+# direct mode: unchanged
+V="$TMP/d7"; mkvault "$V"; git -C "$V" branch -M main
+printf '{"vault_main": "direct"}\n' > "$V/lore-config.json"; echo x > "$V/projects/p/a.md"; git -C "$V" add -A; git -C "$V" commit -qm a
+rm "$V/projects/p/a.md"; delcommit projects/p/a.md
+check "direct mode delete: exit 0" 0 "$rc"
+check "direct mode delete: committed on main" "D projects/p/a.md" "$(git -C "$V" show --format= --name-status main | tr '\t' ' ')"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

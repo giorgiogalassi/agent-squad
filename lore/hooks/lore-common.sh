@@ -976,13 +976,54 @@ lore_vault_wt_existing() {
   return 0
 }
 
+# lore_vault_in_head <dir> <path>: 0 when <path> is a file tracked at <dir>'s HEAD.
+lore_vault_in_head() { [ "$(git -C "$1" cat-file -t "HEAD:$2" 2>/dev/null)" = blob ]; }
+
+# lore_vault_clean <vault> <path>: 0 when the checkout holds no write for a tracked <path>.
+lore_vault_clean() { lore_vault_in_head "$1" "$2" && git -C "$1" diff --quiet HEAD -- "$2" 2>/dev/null; }
+
+# lore_vault_del_refusal <vault> <worktree> <path>: print why the deletion of <path> on one
+# side cannot be applied without dropping work on the other side, and what the user can do
+# about it; nothing when it can.
+lore_vault_del_refusal() {
+  local v="$1" wt="$2" p="$3" mb drop keep
+  drop="To drop the checkout change: git -C $(lore_shq "$v") checkout HEAD -- $(lore_shq "$p")"
+  keep=". To keep it: make $(lore_shq "$wt/$p") match the checkout, then commit again"
+  if [ -e "$v/$p" ]; then
+    # Deleted in the worktree and not committed there yet, but the checkout has a new edit.
+    if [ -e "$wt/$p" ] || ! lore_vault_in_head "$wt" "$p" || lore_vault_clean "$v" "$p"; then return 0; fi
+    # A file new in the checkout has no HEAD copy to go back to.
+    lore_vault_in_head "$v" "$p" \
+      || drop="To drop the checkout file (its content is in no commit and is lost, so copy it elsewhere first if you need it): rm $(lore_shq "$v/$p")"
+    echo "$p is deleted in $wt but edited in the vault checkout; nothing committed, both left as they are. $drop$keep"
+    return 0
+  fi
+  lore_vault_in_head "$v" "$p" || return 0
+  mb="$(git -C "$wt" merge-base HEAD "$(git -C "$v" rev-parse HEAD)" 2>/dev/null)"
+  if ! lore_vault_in_head "$wt" "$p"; then
+    # Fine only when the branch deleted it too.
+    { [ ! -e "$wt/$p" ] && [ -n "$mb" ] && git -C "$wt" cat-file -e "$mb:$p" 2>/dev/null; } \
+      || echo "$p is deleted in the vault checkout but the session branch in $wt does not have it (it can be deleted once that branch's PR has merged); nothing committed, both left as they are. $drop"
+    return 0
+  fi
+  [ -e "$wt/$p" ] || return 0
+  # The copy the deletion was made against, or one the branch never changed.
+  [ "$(git -C "$wt" hash-object -- "$p" 2>/dev/null)" = "$(git -C "$v" rev-parse "HEAD:$p")" ] && return 0
+  { [ -z "$(git -C "$wt" status --porcelain -- "$p" 2>/dev/null)" ] && [ -n "$mb" ] \
+    && git -C "$wt" diff --quiet "$mb" HEAD -- "$p" 2>/dev/null; } \
+    || echo "$p is deleted in the vault checkout but changed in $wt; nothing committed, both left as they are. $drop$keep"
+}
+
 # lore_vault_commit <vault> <project> <message> <path>...: commit vault-relative
 # paths by pathspec. Direct mode commits in the vault. PR mode moves the written
 # files onto the session branch (3-way merged with that branch's earlier commits),
 # restores them in the main checkout and commits there, so main stays level with
-# origin. Never fails the caller; on a worktree failure the change stays uncommitted.
+# origin. A deletion, on either side, is committed as one; when that would drop work
+# on the other side the whole call is refused (10) and no file is touched. Never fails the
+# caller; on a worktree failure the change stays uncommitted.
 lore_vault_commit() {
-  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc
+  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc why
+  local -a known addable
   shift 3
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
@@ -1012,8 +1053,26 @@ lore_vault_commit() {
       :  # refusal already decided above
     else
     base="$wt.base.$$"; ours="$wt.ours.$$"
+    # Every path is checked before any of them is moved.
     for p in "$@"; do
+      why="$(lore_vault_del_refusal "$v" "$wt" "$p")"
+      [ -z "$why" ] && continue
+      echo "squad: $why" >&2
+      rm -f "$base"
+      return 10
+    done
+    for p in "$@"; do
+      if [ ! -e "$v/$p" ]; then
+        # Deleted in the checkout: carried like an edit.
+        lore_vault_in_head "$v" "$p" || continue
+        rm -f "$wt/$p"
+        git -C "$v" checkout -q HEAD -- "$p" >/dev/null 2>&1
+        continue
+      fi
       [ -f "$v/$p" ] || continue
+      # Deleted in the worktree, or not on its branch: an untouched checkout copy is
+      # not a write, so it must not bring the file back.
+      [ ! -e "$wt/$p" ] && lore_vault_clean "$v" "$p" && continue
       mkdir -p "$(dirname "$wt/$p")"
       git -C "$v" show "HEAD:$p" > "$base" 2>/dev/null || : > "$base"
       if [ -f "$wt/$p" ] && ! cmp -s "$wt/$p" "$base" && ! cmp -s "$wt/$p" "$v/$p"; then
@@ -1040,11 +1099,25 @@ lore_vault_commit() {
     echo "squad: vault checkout is on ${cur:-a detached HEAD}, not its default branch ($(lore_vault_default_branch "$v")), and the vault is in direct mode; nothing committed" >&2
     return 10
   fi
+  # A staged deletion has nothing left to add, and a path the branch does not have has
+  # nothing to commit: either one would make git reject the whole pathspec.
+  known=(); addable=()
+  for p in "$@"; do
+    if [ -e "$root/$p" ] || git -C "$root" ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then
+      addable[${#addable[@]}]="$p"
+    elif ! lore_vault_in_head "$root" "$p"; then
+      lore_vault_in_head "$v" "$p" && continue
+      addable[${#addable[@]}]="$p"
+    fi
+    known[${#known[@]}]="$p"
+  done
   # Keep add's stderr: a lock collision must not read as "nothing to commit".
-  git -C "$root" add -- "$@" >/dev/null || echo "squad: git add failed in $root for: $*" >&2
+  if [ "${#addable[@]}" -gt 0 ]; then
+    git -C "$root" add -- "${addable[@]}" >/dev/null || echo "squad: git add failed in $root for: $*" >&2
+  fi
   # Nothing to commit in the resolved root (#705): the write went to another worktree, or
   # the paths are unchanged. Exit 10 instead of reporting success.
-  if git -C "$root" diff --cached --quiet -- "$@" >/dev/null 2>&1; then
+  if [ "${#known[@]}" = 0 ] || git -C "$root" diff --cached --quiet -- "${known[@]}" >/dev/null 2>&1; then
     echo "squad: no change to commit in $root for: $*; nothing committed" >&2
     COMMIT_NOTHING=1
     return 10
@@ -1053,7 +1126,7 @@ lore_vault_commit() {
   git -C "$root" config user.name >/dev/null 2>&1 || _id="$_id -c user.name=lore"
   git -C "$root" config user.email >/dev/null 2>&1 || _id="$_id -c user.email=lore@localhost"
   # shellcheck disable=SC2086
-  git -C "$root" $_id commit -q -m "$msg" -- "$@" >/dev/null 2>&1 || true
+  git -C "$root" $_id commit -q -m "$msg" -- "${known[@]}" >/dev/null 2>&1 || true
   return 0
 }
 
