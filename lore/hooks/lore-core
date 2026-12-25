@@ -181,6 +181,19 @@ cmd_commit() {
   # to commit there (#705). Exit 10 rather than success, so a write that went elsewhere or
   # was never made is noticed. Direct and local-only vaults keep OUTCOME=unchanged, exit 0.
   [ "$COMMIT_NO_CHANGE_WT" = 1 ] && { lore_emit COMMIT none; lore_fail 10 "no change to commit in the session worktree of $proj for: ${paths[*]}; nothing committed"; }
+  # Name every path this call did not commit. With none committed at all, exit 0 only when
+  # each one already was (#662); a local-only project is never committed, by design.
+  local dirs=("$vault") left=0 wt n
+  while IFS= read -r wt; do
+    [ -z "$wt" ] || dirs+=("$wt")
+  done < <(lore_vault_wt_existing "$vault" "$proj" 2>/dev/null)
+  if ! lore_local_only "$vault" "$proj"; then
+    for p in "${paths[@]}"; do
+      case "$p" in projects/*/*) n="${p#projects/}"; lore_local_only "$vault" "${n%%/*}" && continue ;; esac
+      lore_vault_left "$p" "${dirs[@]}" || left=1
+    done
+  fi
+  [ "$left" = 1 ] && [ "$COMMIT_OUTCOME" != applied ] && { lore_emit COMMIT none; lore_fail 10 "nothing committed for: ${paths[*]}"; }
   [ "$COMMIT_OUTCOME" = applied ] && post_commit_push "$vault" "$proj"
   lore_emit OUTCOME "$COMMIT_OUTCOME"; lore_emit CHANGED "$([ "$COMMIT_OUTCOME" = applied ] && echo yes || echo no)"
 }

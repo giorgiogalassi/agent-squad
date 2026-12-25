@@ -604,5 +604,47 @@ rm "$V/projects/p/a.md"; delcommit projects/p/a.md
 check "direct mode delete: exit 0" 0 "$rc"
 check "direct mode delete: committed on main" "D projects/p/a.md" "$(git -C "$V" show --format= --name-status main | tr '\t' ' ')"
 
+
+# --- never applied without a commit (#662) ---
+delvault k662; git -C "$W" rm -q "$CUR"; delcommit "$CUR" projects/p/nope.md
+check "staged delete and unknown path: exit 0" 0 "$rc"
+check "staged delete and unknown path: deletion committed" "D $CUR" "$(changes)"
+has "staged delete and unknown path: unknown named" "projects/p/nope.md not committed" "$(cat "$TMP/err")"
+
+V="$TMP/k662d"; mkvault "$V"; git -C "$V" branch -M main
+one() {  # one <path>...: sets out, rc; stderr in $TMP/err
+  out="$(bash "$LORE" commit --vault "$V" --project p --message "[lore] n" --paths "$@" 2>"$TMP/err")"; rc=$?
+  out="$(printf '%s' "$out" | tr '\n' ' ')"
+}
+echo new > "$V/projects/p/a.md"; one projects/p/a.md projects/p/nope.md
+check "new file and unknown path: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+check "new file and unknown path: file committed" "[lore] n" "$(git -C "$V" log -1 --format=%s -- projects/p/a.md)"
+has "new file and unknown path: unknown named" "projects/p/nope.md not committed" "$(cat "$TMP/err")"
+one projects/p/a.md
+check "already committed: exit 0 unchanged" "0 OUTCOME=unchanged CHANGED=no" "$rc $out"
+one projects/p/nope.md
+check "unknown path only: exit 10, COMMIT=none" "10 COMMIT=none" "$rc $out"
+has "unknown path only: named" "projects/p/nope.md not committed" "$(cat "$TMP/err")"
+git -C "$V" rm -q projects/p/a.md; git -C "$V" commit -qm rm; one projects/p/a.md; mkdir -p "$V/projects/p"
+check "deletion already committed: exit 0" 0 "$rc"
+printf 'projects/p/*.log\n' >> "$V/.git/info/exclude"; echo i > "$V/projects/p/i.log"; one projects/p/i.log
+check "ignored file only: exit 10" 10 "$rc"
+printf 'projects/loc/\n' >> "$V/.git/info/exclude"; mkdir -p "$V/projects/loc"; echo s > "$V/projects/loc/status.md"
+out="$(bash "$LORE" commit --vault "$V" --project loc --paths projects/loc/status.md 2>/dev/null)"; rc=$?
+check "local-only project: exit 0" 0 "$rc"
+
+printf '#!/bin/sh\nexit 1\n' > "$V/.git/hooks/pre-commit"; chmod +x "$V/.git/hooks/pre-commit"
+head="$(git -C "$V" rev-parse HEAD)"; echo b > "$V/projects/p/b.md"; one projects/p/b.md
+check "git commit fails: exit 20, no outcome" "20 " "$rc $out"
+check "git commit fails: no commit" "$head" "$(git -C "$V" rev-parse HEAD)"
+# A fold whose commit fails keeps its claim; the next one commits the line once.
+bash "$LORE" event --vault "$V" --project p --source t --kind log --line once-662 >/dev/null 2>&1
+bash "$LORE" fold --vault "$V" --project p >/dev/null 2>&1; rc=$?
+check "fold, commit fails: exit 20" 20 "$rc"
+rm "$V/.git/hooks/pre-commit"
+bash "$LORE" fold --vault "$V" --project p >/dev/null 2>&1; rc=$?
+check "fold retried: exit 0" 0 "$rc"
+check "fold retried: the line is committed once" 1 "$(git -C "$V" grep -h once-662 HEAD -- '*session.log' | wc -l | tr -d ' ')"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
