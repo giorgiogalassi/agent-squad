@@ -453,6 +453,88 @@ for args in "run-write --from $TMPROOT/f" "run-row --issue 5 --set State=x" "run
   check "lore missing: ${args%% *} exits 20" 20 "$RC"
   grep -q 'then run /lore start' "$TMPROOT/err" && ok "lore missing: ${args%% *} fix message" || bad "lore missing message: $(cat "$TMPROOT/err")"
 done
+# 12 (#765): the event comes before the state file. A shim in front of the real one refuses
+# `event` on demand, or removes the scratch copy after `event` / `progress append`, so the final
+# rename fails.
+cat > "$REALSHIM" <<EOSH
+#!/bin/sh
+echo "\$*" >> "$TMPROOT/shim.log"
+if [ "\$1" = event ] && [ -f "$TMPROOT/fail-event" ]; then echo "lore: injected failure" >&2; exit 20; fi
+if [ -f "$TMPROOT/break-after-\$1" ]; then
+  "$TMPROOT/real-shim" "\$@"; rc=\$?; rm -f "\$(cat "$TMPROOT/break-after-\$1")".tmp.*; exit \$rc
+fi
+exec "$TMPROOT/real-shim" "\$@"
+EOSH
+chmod 755 "$REALSHIM"
+mkvault ef; V="$TMPROOT/ef"; SDIR="$V/projects/proj/.squad"; RRF="$SDIR/ralph-run.md"; PRG="$SDIR/progress.txt"
+nev() { ls "$SDIR/inbox" 2>/dev/null | grep -c '\.ev$'; }
+stray() { ls -A "$SDIR" | grep -c '\.tmp\.'; }
+same() { cmp -s "$1" "$2" && echo same || echo differs; }
+sp "$V" run-write --from "$TMPROOT/run.md"
+sed 's/^Status: running/Status: paused/' "$TMPROOT/run.md" > "$TMPROOT/run2.md"
+# failing <label> <verb args...>: refused event = exit 20, both files byte for byte, no scratch
+# file; the retry applies and emits one event.
+failing() {
+  local l="$1" n; shift; n="$(nev)"
+  cp "$RRF" "$TMPROOT/before.run"; cp "$PRG" "$TMPROOT/before.prg"
+  : > "$TMPROOT/fail-event"; sp "$V" "$@"; rm -f "$TMPROOT/fail-event"
+  check "$l: refused event exits 20" 20 "$RC"
+  check "$l: ralph-run.md unchanged" same "$(same "$TMPROOT/before.run" "$RRF")"
+  check "$l: progress.txt unchanged" same "$(same "$TMPROOT/before.prg" "$PRG")"
+  check "$l: no scratch file, no event" "0 $n" "$(stray) $(nev)"
+  : > "$TMPROOT/shim.log"; sp "$V" "$@"
+  check "$l: retry applies" "0 OUTCOME=applied" "$RC $(printf '%s\n' "$OUT" | sed -n 1p)"
+  check "$l: retry emits one event" "$((n+1))" "$(nev)"
+  check "$l: one write-root lookup" 1 "$(grep -cx 'root' "$TMPROOT/shim.log")"
+  sp "$V" "$@"
+  check "$l: repeat is unchanged, no event" "OUTCOME=unchanged $((n+1))" "$(printf '%s\n' "$OUT" | sed -n 1p) $(nev)"
+}
+failing run-write run-write --from "$TMPROOT/run2.md"
+failing run-status run-status --value complete
+failing run-row run-row --issue '#5' --set Attempts=7
+failing run-rename run-rename --issue '#5' --branch 5-new --head def5678
+check "run-rename retry: one progress line" 1 "$(cnt "$PRG" 'branch renamed: 5-a -> 5-new')"
+
+# The mirror case: the event is recorded and the write fails. Exit 20, state as it was; the retry
+# applies, and fold keeps one of the two same-key events.
+fold "$V"; : > "$SDIR/events.log"
+printf '%s' "$RRF" > "$TMPROOT/break-after-event"
+cp "$RRF" "$TMPROOT/before.run"
+sp "$V" run-row --issue '#6' --set Attempts=8
+check "write fails after the event: exit 20" 20 "$RC"
+grep -q 'event is recorded, a retry is safe' "$TMPROOT/err" && ok "write fails after the event: says retry" || bad "message: $(cat "$TMPROOT/err")"
+check "write fails after the event: state unchanged, event kept" "same 1 0" "$(same "$TMPROOT/before.run" "$RRF") $(nev) $(stray)"
+rm -f "$TMPROOT/break-after-event"
+sp "$V" run-row --issue '#6' --set Attempts=8
+check "write fails after the event: retry applies" "0 2" "$RC $(nev)"
+fold "$V"
+check "same event twice: fold keeps one line" 1 "$(cnt "$SDIR/events.log" 'row #6: Attempts=8')"
+check "same event twice: inbox drained" 0 "$(nev)"
+
+# run-rename: the write fails after the progress line. The retry completes it without a second line.
+printf '%s' "$RRF" > "$TMPROOT/break-after-progress"
+cp "$RRF" "$TMPROOT/before.run"
+sp "$V" run-rename --issue '#5' --branch 5-last --head 1111aaa
+check "run-rename, write fails after the progress line: exit 20" 20 "$RC"
+check "run-rename, write fails after the progress line: run file unchanged" "same 0" "$(same "$TMPROOT/before.run" "$RRF") $(stray)"
+rm -f "$TMPROOT/break-after-progress"
+sp "$V" run-rename --issue '#5' --branch 5-last --head 1111aaa
+check "run-rename retry: applied" "0 OUTCOME=applied" "$RC $(printf '%s\n' "$OUT" | sed -n 1p)"
+check "run-rename retry: rows and stacked base follow" "1 1" "$(cnt "$RRF" '^\| #5 \| 5-last \|') $(cnt "$RRF" '^\| #6 \| 6-b \| 5-last \|')"
+check "run-rename retry: no duplicate progress line" 1 "$(cnt "$PRG" '^\[#5\] branch renamed: 5-new -> 5-last ')"
+
+# PR-mode vault with a session worktree: events go to the vault inbox, which the fold reads, never
+# to the worktree's own inbox.
+mkvault ep '{"vault_main": "pr"}'; V="$TMPROOT/ep"
+sp "$V" run-write --from "$TMPROOT/run.md"
+sp "$V" run-row --issue '#5' --set Attempts=2
+WTS="$(echo "$V"/.claude/worktrees/lore-proj-*)/projects/proj/.squad"
+check "pr: both events in the vault inbox" 2 "$(ls "$V/projects/proj/.squad/inbox" | grep -c '\.ev$')"
+check "pr: none in the worktree inbox" 0 "$(ls "$WTS/inbox" 2>/dev/null | grep -c '\.ev$')"
+fold "$V"
+check "pr: the fold applies the row event" 1 "$(cnt "$WTS/events.log" 'row #5: Attempts=2')"
+cp "$TMPROOT/real-shim" "$REALSHIM"
+
 # squad-run.sh sources nothing under lore/.
 [ "$(grep -cE '^\s*(\.|source|bash) .*lore/' "$REPO_ROOT/claude/core/hooks/squad-run.sh")" = 0 ] && ok "squad-run.sh does not source lore files" || bad "squad-run.sh references lore files"
 

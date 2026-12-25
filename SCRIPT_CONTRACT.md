@@ -645,15 +645,28 @@ must guard it, because a return of 1 aborts them:
 
 `claude/core/hooks/squad-run.sh run-write|run-row|run-rename|run-status|env-write|where`: the
 `ralph-run.md` and `cody-checkpoint.env` state. Reaches the vault only through `squad_lore`
-(`lore root`, `lore progress append`) and sources nothing under `lore/`. Writes go under the
-`STATE_DIR` of `lore root` (session worktree in a PR-mode vault), first copying the file from
-`lore root --read` when missing; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
+(`lore root`, `lore progress append`, `lore event`) and sources nothing under `lore/`. Writes go under
+the `STATE_DIR` of `lore root` (session worktree in a PR-mode vault), starting from the
+`lore root --read` copy when the write root has none; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
 `CHANGED` keys and exit codes of the `run-*` verbs are those of the former `squad-progress.sh`.
 `where --file run|env` emits `FILE=<path>` (exit 2 without `--file`): the write root's copy first
 (as `squad-progress where` did), the read root's copy only when the write root has none, so a
 vault checkout off its default branch (no write root, exit 10 from `lore root`) still answers from
-the read root. `run-rename` is all-or-nothing: it edits the rows, then appends the progress line
-last, and on any failure puts `ralph-run.md` back as it was. Every row sharing the old `Branch`
+the read root.
+
+`run-write`, `run-status`, `run-row` and `run-rename` each emit one `progress` event; an
+`unchanged` call emits none. The event is emitted before the state file changes (#765). It goes to
+the vault inbox that `lore fold` reads, never to the inbox of a session worktree. Each verb builds
+the new file in a scratch copy and renames it into place last. A refused event is exit 20: state
+file and `progress.txt` are unchanged, and a retry runs the full step. A write that fails after
+the event is also a non-zero exit (20 for the state file, the `lore progress` code for the
+progress line), with the state file unchanged. The event then stays. A retry is safe and emits it
+again: `lore fold` keeps only the newest of the same source, kind and key in one batch; otherwise
+(`run-write` and `run-status` have no key) the line appears twice in `progress.txt` and
+`events.log`, which changes no state.
+
+`run-rename` emits, appends the progress line (which `lore progress` does not repeat), then
+renames; a retry completes a partial call. Every row sharing the old `Branch`
 (a group or chain, #888) gets the new `Branch`, `Head` and, when given, `Base`. Every invocation resolves once
 (`lore root --read` and `lore root`, one call each; `lore resolve` only when `run-rename` needs the
 project root for the Head sha); `run-rename` edits its rows in the same process. `env-write --from <file>`
