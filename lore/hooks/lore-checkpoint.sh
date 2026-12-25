@@ -6,8 +6,10 @@
 # - Linked worktree session: append ONE checkpoint line for the branch,
 #   never rebuild (only the main checkout rebuilds).
 # - Main checkout session: apply Lore's staleness rule (a checkpoint newer
-#   than the last update (status.md `lore_generated_at` / `lore_generated_local`),
-#   the last update older than 7 days, or any LOCAL branch with a commit after it). Stale -> headless `claude -p`
+#   than the last update, the last update older than 7 days, or any LOCAL branch with a commit
+#   after it). Here the last update is the last successful rebuild (#775,
+#   <project>/<state>/last-rebuild: epoch seconds, per machine, git-ignored); status.md
+#   `generated.at` only while that file is missing. Stale -> headless `claude -p`
 #   reconstruct of status.md from git evidence. Fresh -> no write.
 #   "Local branch" = refs/heads only (git log --branches): remote-tracking refs
 #   and stash never count, so `git fetch` / `gh pr merge` trigger nothing.
@@ -206,10 +208,22 @@ if [ "$RROOT" = "$VAULT" ] && git -C "$VAULT" rev-parse --git-dir >/dev/null 2>&
   bail "vault checkout is not on its default branch, skipped"
 fi
 
-# The last real update, read BEFORE the fold: a fold that applies checkpoint or note events
-# stamps status.md (generated.at = now), which would hide every commit made since the real
-# last update from the staleness rule below and skip the rebuild (#771).
-UPDATED_PRE=""; [ -f "$STATUS" ] && UPDATED_PRE="$(lore_generated_local "$STATUS")"
+# local_minute <epoch>: the form the staleness rule compares. GNU date first, then BSD.
+local_minute() { date -d "@$1" "+%Y-%m-%d %H:%M" 2>/dev/null || date -r "$1" "+%Y-%m-%d %H:%M" 2>/dev/null; }
+
+# The last update the staleness rule compares with: the last successful rebuild (#775), because
+# `generated.at` also moves on writes that see no commit (a fold, a stamp). Per machine, as the
+# local branches are, and kept in the vault checkout: a session worktree changes every day.
+# A file that holds no past time leaves UPDATED_PRE empty, so one more rebuild runs.
+# No file yet: generated.at, read BEFORE the fold stamps it (#771).
+REBUILT="$VAULT/projects/$DISPLAY/$STATE_NAME/last-rebuild"
+UPDATED_PRE=""
+if [ -e "$REBUILT" ]; then
+  _at="$(cat "$REBUILT" 2>/dev/null)"
+  if [[ "$_at" =~ ^[1-9][0-9]{0,11}$ ]] && [ "$_at" -le "$(date +%s)" ]; then UPDATED_PRE="$(local_minute "$_at")"; fi
+elif [ -f "$STATUS" ]; then
+  UPDATED_PRE="$(lore_generated_local "$STATUS")"
+fi
 
 # Fold pending inbox events before the status rebuild (#423); SessionEnd never
 # waits long on the vault lock.
@@ -460,7 +474,7 @@ if [ "$TOP" != "$ROOT" ]; then
 fi
 
 # --- Main checkout: staleness rule ----------------------------------------
-UPDATED="$UPDATED_PRE"   # pre-fold value (#771); the INDEX sync above deliberately reads post-fold
+UPDATED="$UPDATED_PRE"   # set above (#771, #775); the INDEX sync deliberately reads generated.at
 LATEST_CP="$(sed -n '/^## Last checkpoint/,/^## /p' "$STATUS" \
   | sed -n 's/^\[\([0-9-]* [0-9:]*\)\].*/\1/p' | sort | tail -n 1)"
 WEEK_AGO="$(date -v-7d "+%Y-%m-%d %H:%M" 2>/dev/null || date -d "7 days ago" "+%Y-%m-%d %H:%M" 2>/dev/null)"
@@ -483,6 +497,9 @@ if [ -n "$UPDATED" ] && [ -z "$(git log --branches --oneline --since="$UPDATED" 
 command -v claude >/dev/null 2>&1 || bail "claude CLI not found, skipped"
 
 SINCE="${UPDATED:-7 days ago}"
+# Recorded after a committed rebuild. Read before the evidence: a commit made while the model
+# runs is not in it and must stay newer.
+SEEN_AT="$(date +%s)"
 # Local branches (refs/heads) with a commit since the last update, newest first,
 # with their tips: work done on worktree branches is invisible to HEAD's log.
 TOUCHED=""
@@ -587,7 +604,12 @@ mv "$OUT" "$STATUS" || { rm -f "$OUT"; bail "write failed"; }
 # Stamp as machine-confirmed. A failed stamp keeps the new body: commit it, report, exit 20.
 _stamp_rc=0
 _stamp_err="$(bash "$HOOK_DIR/lore" stamp --file "$STATUS" --context headless --actor process:lore-checkpoint 2>&1 >/dev/null)" || _stamp_rc=$?
-commit_vault "rebuild status"
+# A failed or refused commit leaves the time where it was.
+if commit_vault "rebuild status"; then
+  mkdir -p "${REBUILT%/*}" 2>/dev/null \
+    && printf '%s\n' "$SEEN_AT" > "$REBUILT.tmp.$$" 2>/dev/null && mv "$REBUILT.tmp.$$" "$REBUILT" 2>/dev/null \
+    || rm -f "$REBUILT.tmp.$$"
+fi
 if [ "$_stamp_rc" != 0 ]; then
   _stamp_line="$(printf '%s\n' "$_stamp_err" | grep -v '^$' | tail -n 1)"
   [ -n "$LOG" ] && printf '[%s] stamp failed: %s\n' "$(date "+%Y-%m-%d %H:%M")" "$_stamp_line" > "$LOG" 2>/dev/null

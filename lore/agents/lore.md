@@ -627,8 +627,9 @@ status.md → the hook skips.
 
 ## SessionEnd hook (primary update path)
 
-`lore/hooks/lore-checkpoint.sh` applies the staleness rule above at session end
-and rebuilds status.md headlessly (registered async, so it runs inline; main
+`lore/hooks/lore-checkpoint.sh` applies the staleness rule above at session end,
+measured against its last successful rebuild (`<state>/last-rebuild` in the vault
+checkout; `generated.at` only while that file is missing), and rebuilds status.md headlessly (registered async, so it runs inline; main
 checkout only; worktree sessions append a checkpoint line, `uncommitted work
 on <branch>: N files` when the tree is dirty). The hook's rebuild treats
 `## Next` as remove-only: it may drop a finished ACTION item, never add or

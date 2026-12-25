@@ -308,6 +308,10 @@ verbs (`summary`, `resolve`) follow the contract above.
   `lore-runner.sh` is not a public verb: only Lore scripts call it, and it is the only Lore file that runs tmux.
   `lore-checkpoint.sh` with any argument other than `--note` or `--result` exits 2 and writes nothing (a
   probe such as `--help` must not run the SessionEnd hook).
+  Staleness (#775): the SessionEnd hook measures commits and checkpoint lines against the last successful
+  rebuild, `<vault>/projects/<name>/<state>/last-rebuild` (epoch seconds; per machine, git-ignored). Only a
+  rebuild whose `status.md` is committed writes it, with the time read before the evidence. A missing file
+  falls back to `generated.at`; a value that is not a past time forces one more rebuild.
 - `notes [<project>] [--all] [--propose] [--vault <dir>]` and `read <file>[#<anchor>] [--rules] [--vault <dir>]`
   (#822): read the vault in layers; run `lore-notes.sh`. Both only read. `notes <project>` prints one
   `NOTE=<path>|<description>|<links out>|<links in>` line per note (no note text), then
