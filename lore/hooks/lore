@@ -243,6 +243,8 @@ commit_in_wt() {
   shift 2
   COMMIT_OUTCOME=unchanged
   [ -n "$(git -C "$wt" status --porcelain -- "$@" 2>/dev/null)" ] || return 0
+  lore_redact_guard "$wt" "$wt" "$@" || return 1
+  msg="$(lore_redact_apply "$(lore_redact_terms "$wt")" "$msg")"
   git -C "$wt" add -- "$@" >/dev/null 2>&1
   git -C "$wt" config user.name >/dev/null 2>&1 || id="$id -c user.name=lore"
   git -C "$wt" config user.email >/dev/null 2>&1 || id="$id -c user.email=lore@localhost"
@@ -266,20 +268,15 @@ REDACT_MARK="[REDACTED]"
 TRUNC_MARK="[truncated]"
 REDACT_FILE="$HOOK_DIR/lore-redact.patterns"
 
-# redact_line <text> <local-names>: text with local-only project names replaced
-# by `local` and secret-pattern matches masked, then capped at LINE_MAX
-# characters. The result is in REDACTED_OUT and the match count added to
+# redact_line <text> <terms>: text with local-only and client names replaced
+# (lore-redact.sh) and secret-pattern matches masked, then capped at LINE_MAX
+# characters. The result is in REDACTED_OUT and the secret match count added to
 # FOLD_REDACTED (no subshell, so the counter survives).
 REDACTED_OUT=""
 redact_line() {
-  local text="$1" names="$2" n pat cnt d
+  local text="$1" pat cnt d
   d="$(printf '\001')"
-  while IFS= read -r n; do
-    [ -n "$n" ] || continue
-    text="${text//"$n"/local}"
-  done <<EOF3
-$names
-EOF3
+  text="$(lore_redact_apply "$2" "$text")"
   if [ -f "$REDACT_FILE" ]; then
     while IFS= read -r pat; do
       case "$pat" in ''|'#'*) continue ;; esac
@@ -293,16 +290,6 @@ EOF3
     text="${text:0:$((LINE_MAX - ${#TRUNC_MARK}))}$TRUNC_MARK"
   fi
   REDACTED_OUT="$text"
-}
-
-# local_names <vault>: names of the vault's local-only projects, one per line.
-local_names() {
-  local all shared
-  all="$(for d in "$1"/projects/*/; do [ -d "$d" ] || continue; d="${d%/}"; printf '%s\n' "${d##*/}"; done)"
-  [ -n "$all" ] || return 0
-  shared="$(printf '%s\n' "$all" | lore_shared_projects "$1")"
-  printf '%s\n' "$all" | grep -vxF -- "$shared"
-  return 0
 }
 
 # cap_events <event-list>: sets CAPPED_OUT to the list without the events beyond SOURCE_CAP
@@ -381,7 +368,8 @@ fold_project() {
     evs="$(find "$claimed" -type f -name '*.ev' 2>/dev/null | awk -F/ '{ print $NF "\t" $0 }' | sort | cut -f2-)"
   fi
   [ -n "$evs" ] && { cap_events "$evs"; evs="$CAPPED_OUT"; }
-  lnames="$(local_names "$vault")"
+  # A local-only project keeps its own files unredacted (#865).
+  lnames="$(lore_redact_terms_for "$vault" "$proj")"
   # Same SOURCE+KIND+KEY inside one batch: only the newest applies.
   skip=""; seen=""
   rev="$(printf '%s\n' "$evs" | awk '{ l[NR] = $0 } END { for (i = NR; i >= 1; i--) print l[i] }')"
@@ -413,6 +401,7 @@ EOF2
     [ -n "$ts" ] || ts="$(date '+%Y-%m-%d %H:%M:%S')"
     redact_line "$line" "$lnames"; line="$REDACTED_OUT"
     redact_line "$key" "$lnames"; key="$REDACTED_OUT"
+    redact_line "$source" "$lnames"; source="$REDACTED_OUT"
     case "$kind" in
       log)        append_line "$state/session.log" "[$ts] [$source] $line"  ;;
       progress)   append_line "$state/progress.txt" "$line"  ;;

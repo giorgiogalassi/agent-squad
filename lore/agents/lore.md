@@ -57,6 +57,10 @@ holds the mappings of local-only projects; a new vault's `.gitignore`
 lists it. A local-only project (`git -C <vault> check-ignore -q
 projects/<n>/status.md` succeeds) or `lore start --local` writes its
 mapping there; never into `lore-config.json` (`lore-map.sh set` enforces it).
+**`clients` and `redact`** (optional keys of `lore-config.local.json` only, #865): client names and
+their aliases. Lore writes them, and local-only project names, as `client-project` in tracked files and
+refuses a commit that would add one (`REDACT_BLOCKED=<path>:<line>`); `lore check` reports
+`REDACT_LEAK=`. Never repeat a term in a message or a report.
 **`status`** (optional key of `lore-config.json`, #849): `{"status": {"max_words": 700,
 "max_next_actions": 5, "projects": {"<name>": {"max_words": 900}}}}`. `max_words` is the
 status.md word budget (default 300); `lore check` and the orientation line report a status over
@@ -542,7 +546,7 @@ What is next across the vault (#814), read-only. Run `bash ${CLAUDE_PLUGIN_ROOT}
 `NEXT=<project>|<ACTION|RESULT>|<owner|agent|->|<date>|<text>` line per open line of each active project's
 `## Next`, grouped by `NEXT_PROJECT=`, then `NEXT_TOTAL=`. `--human` prints the grouped view; report that to the
 user. It collects and groups only: ranking is a human or session decision. Archived, paused and client projects
-(`clients` in `lore-config.json`) are left out unless `--all`; who counts as the owner is the `owner` key of
+(`clients` in `lore-config.local.json`, else `lore-config.json`) are left out unless `--all`; who counts as the owner is the `owner` key of
 `lore-config.json`. **`clients`** (list of project names in `lore-config.json`) must name the client projects before the generated section is trusted: an unlisted client project's ACTION text is copied into the git-tracked `index.md`. Without the key, `lore next` prints one stderr notice (the KEY=value stdout is unchanged) and filters nothing. `index.md` carries the same collection as a generated `## Next across the vault` section,
 rebuilt with the index rows and never edited by hand.
 

@@ -19,6 +19,10 @@
 # Directory of this file (lore/hooks/).
 LORE_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Name redaction: lore-redact.sh (#865).
+# shellcheck source=lore-redact.sh
+. "$LORE_HOOKS_DIR/lore-redact.sh"
+
 # lore_squad_path <script>: print the path of a squad script installed beside the plugin
 # (claude/hooks/<script> or claude/core/hooks/<script>) and return 0; return 1 when it is
 # not there (Lore used alone). The single place Lore looks outside its own directory.
@@ -987,6 +991,18 @@ lore_vault_commit() {
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
   lore_vault_offdefault "$v" && off=1
+  # Redaction guard (#865), before any file moves: the pending changes of the checkout and,
+  # in PR mode, of the session worktrees. A refusal leaves files and indexes as they are.
+  if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
+    while IFS= read -r wt; do
+      [ -n "$wt" ] || continue
+      lore_redact_guard "$v" "$wt" "$@" || return 10
+    done < <(lore_vault_wt_existing "$v" "$proj" 2>/dev/null)
+    [ "$off" = 1 ] || lore_redact_guard "$v" "$v" "$@" || return 10
+  else
+    lore_redact_guard "$v" "$v" "$@" || return 10
+  fi
+  msg="$(lore_redact_apply "$(lore_redact_terms "$v")" "$msg")"
   if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
     if [ "$off" = 1 ]; then
       # Off the default branch (#422) the checkout belongs to another session: only

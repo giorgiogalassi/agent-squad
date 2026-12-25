@@ -123,13 +123,31 @@ verbs (`summary`, `resolve`) follow the contract above.
 
 ## The `lore` dispatcher
 
-`lore/hooks/lore <verb>` follows the contract above. Verbs so far:
+`lore/hooks/lore <verb>` follows the contract above.
+
+**Redaction** (#425, #865; owner `lore/hooks/lore-redact.sh`). Terms are the names of the local-only
+projects (git-ignored folders of `projects/`) plus `clients` and `redact` (string or list) of
+`lore-config.local.json`. A `redact` key in `lore-config.json` is ignored with a stderr warning. A match
+is literal, ASCII case-insensitive and on word boundaries (no letter or digit touches it) and is written
+as `client-project`. Writers that redact: `fold` (so `event` and `checkpoint --note`), `checkpoint
+--result`, the SessionEnd checkpoint lines and status rebuild, `decide` (the whole `decisions.md` and its
+archive), `progress append`, `status-seed --goal`, the `index.md` Next section and the descriptions and
+proposals `notes` prints. A local-only project's own files stay unredacted. Without a readable
+`lore-config.local.json` (missing, invalid, which warns, or no `jq`) only the folder names apply.
+Every Lore commit (`commit`, `fold`) redacts its message and first checks what it would add (added lines,
+new and renamed paths, the project's own local-only folder excluded). A match refuses the commit: no file
+or index entry changes, stderr lists `REDACT_BLOCKED=<path>:<line>` (line 0: the path; the path is printed
+redacted), `commit` exits 10 and `fold` exits 20 with its events kept. Not checked: binary files, commits
+made with plain `git` (including the index rename of `migrate okf`). `check` with `--all` or `--vault-wide` reports `REDACT_LEAK=<path>:<line>` for
+files tracked on HEAD.
+
+Verbs so far:
 
 - `commit [--vault <dir>] [--project <name>] [--message <msg>] --paths <p>...`:
   the only code that commits to the vault (lint check 13). Runs under one lock
   shared by every checkout of the vault. Emits `OUTCOME=applied|unchanged` and
   `CHANGED=yes|no`. Exit 0 done or nothing to commit, 2 usage, 10 refused
-  (stderr says why: vault checkout off its default branch; uncommitted work of a
+  (stderr says why: a redaction term in the change, see "Redaction" below; vault checkout off its default branch; uncommitted work of a
   landed session worktree that conflicts with the current one, both named; in a
   PR-mode vault with a session worktree of the project, none of `--paths` has a
   change to commit: this case alone also prints the stdout key `COMMIT=none`, no
@@ -174,7 +192,8 @@ verbs (`summary`, `resolve`) follow the contract above.
   ledger written right after each effect), so no event is lost and none is applied
   twice except after a crash in the instant between an effect and its ledger
   line. Identical lines from distinct events are all kept. Emits
-  `OUTCOME=applied|unchanged`, `CHANGED`, `APPLIED=<n>`, `QUARANTINED=<n>`.
+  `OUTCOME=applied|unchanged`, `CHANGED`, `APPLIED=<n>`, `QUARANTINED=<n>`,
+  `CAPPED=<n>`, `REDACTED=<n>` (secret-pattern matches; names are not counted).
   Exit 0 done or nothing to do, 2 usage, 10 no vault or unmapped project, 20 not
   a git repository, lock wait timed out or commit failed (claimed events stay
   for the next fold). Hook callers set a short `LORE_LOCK_WAIT`.
@@ -339,7 +358,7 @@ verbs (`summary`, `resolve`) follow the contract above.
   date is the leading `[YYYY-MM-DD]` or empty; `owner` = an ACTION starting with a name from the `owner` key of
   `lore-config.json`, a string or a list, default `Owner`; `agent` = any other ACTION; `-` for a RESULT) and
   `NEXT_TOTAL=<projects>|<lines>`; no `OUTCOME` or `CHANGED`. Skips projects tagged archived or paused, projects
-  named in the `clients` list of `lore-config.json`, local-only projects, and `ACTION: None...` lines, unless
+  named in the `clients` list of `lore-config.local.json` (else `lore-config.json`), local-only projects, and `ACTION: None...` lines, unless
   `--all`. `--human` prints the grouped view instead (text, not under this contract). Exit 0, 2 usage, 20 vault
   resolution failed. The generated `## Next across the vault` section of `index.md` is the same collection in
   plain text (`index_set_next`, sourced by `vault-check.sh` and `lore-checkpoint.sh`), written wherever the index

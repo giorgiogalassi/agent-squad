@@ -69,6 +69,18 @@ propose_text() {
     }' "$1"
 }
 
+# note_redact <vault-relative note> <text>: NR_OUT is the text `notes` prints for it. That
+# text is copied into tracked files (a proposed description, a status line), so it is redacted
+# unless the note is a local-only project's own (#865). Called without $(), so the terms are
+# read once per project.
+NR_PROJ=" "; NR_TERMS=""; NR_OUT=""
+note_redact() {
+  local p=""
+  case "$1" in projects/*/*) p="${1#projects/}"; p="${p%%/*}" ;; esac
+  if [ "$p" != "$NR_PROJ" ]; then NR_PROJ="$p"; NR_TERMS="$(lore_redact_terms_for "$VAULT" "$p")"; fi
+  NR_OUT="$(lore_redact_apply "$NR_TERMS" "$2")"
+}
+
 cmd_notes() {
   local project="" all=no propose=no t rel d desc out inn tot hidden name cn xargs_args
   VAULT=""
@@ -101,7 +113,8 @@ cmd_notes() {
     while IFS= read -r rel; do
       d="$(awk -F'\t' -v f="$rel" '$1 == f { print $2 }' "$t/desc")"
       [ -z "$d" ] || continue
-      lore_emit NOTE_PROPOSE "${rel#"$VAULT"/}|$(propose_text "$rel")"
+      note_redact "${rel#"$VAULT"/}" "$(propose_text "$rel")"
+      lore_emit NOTE_PROPOSE "${rel#"$VAULT"/}|$NR_OUT"
     done < "$t/need"
     return 0
   fi
@@ -120,7 +133,8 @@ EOT
       [ "$all" = yes ] && hidden=0
       desc=""
       [ -f "$VAULT/projects/$name/status.md" ] && desc="$(lore_note_descriptions "$VAULT/projects/$name/status.md" | cut -f2)"
-      lore_emit NOTE_PROJECT "$name|$tot|$hidden|$(printf '%s' "$desc" | tr '|' '/')"
+      note_redact "projects/$name/status.md" "$(printf '%s' "$desc" | tr '|' '/')"
+      lore_emit NOTE_PROJECT "$name|$tot|$hidden|$NR_OUT"
     done
     return 0
   fi
@@ -144,7 +158,8 @@ EOT
     desc="$(awk -F'\t' -v f="$VAULT/$rel" '$1 == f { print $2; exit }' "$t/desc" | tr '|' '/')"
     out="$(awk -F'\t' -v f="$rel" '$1 == f { n++ } END { print n + 0 }' "$t/edges")"
     inn="$(awk -F'\t' -v f="$rel" '$2 == f { n++ } END { print n + 0 }' "$t/edges")"
-    lore_emit NOTE "$rel|$desc|$out|$inn"
+    note_redact "$rel" "$desc"
+    lore_emit NOTE "$rel|$NR_OUT|$out|$inn"
     cn=$((cn+1))
   done < "$t/list"
   lore_emit NOTES_TOTAL "$cn|$hidden"

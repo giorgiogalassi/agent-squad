@@ -515,6 +515,13 @@ On the first `/seed`, Seed creates the vault mapping (and the vault, after askin
   (`[global, from client-1]`) use it instead of `local`. `lore check` reports
   `LOCAL_LEAK=<file> <public name>` when a tracked file under `projects/`,
   `squad-stats/` or `index.md` holds the real name.
+  Optional `"clients": ["acme-shop"]` and `"redact": ["Acme Company", "acme"]`
+  (#865) name clients and their aliases. Set them only in this file (the
+  tracked config would publish them). With the local-only folder names, they
+  are written as `client-project` by the Lore writers, a commit that would add
+  one is refused, and `lore check` reports `REDACT_LEAK=<path>:<line>`. Matching
+  is literal, ignores ASCII case and needs a word boundary, so list each alias.
+  Details: SCRIPT_CONTRACT.md, "Redaction".
 - Per-project `.squad/` state lives inside the vault at
   `<vault>/projects/<project-name>/.squad/`, not in the host project directory.
 - Optional per-project `context` in `lore-config.json`
