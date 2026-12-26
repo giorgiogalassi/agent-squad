@@ -297,6 +297,10 @@ verbs (`summary`, `resolve`) follow the contract above.
   Stdout is empty. Exit 0 written and committed, 2 empty or missing `<match>`/`<line>`, 10 refused with
   one stderr line and nothing written (zero or several matches, with the count; no vault, mapping or
   `status.md`; vault checkout off its default branch), 20 written but the stamp or commit failed.
+- `checkpoint --rebuilt <epoch>` (#775): records `<epoch>` as the current project's last status rebuild.
+  `lore recover` calls it only after its commit exits 0, or when the vault has no repo. `<epoch>` is read before the evidence.
+  Stdout is empty. Exit 0 written. Exit 2 missing, non-numeric or future `<epoch>`. Exit 10 no vault
+  or mapping. Exit 20 write failed. Only exit 0 writes.
 - `tidy [--vault <dir>] [--merge [<repo>#]<n>]...` (#816): cleanup without a checkpoint; runs `lore-tidy.sh`.
   Writes nothing to `status.md`, `decisions.md` or `session.log`. Stdout: `TIDY_PR=`, `TIDY_MERGED=`,
   `TIDY_WT=`, `TIDY_BRANCH=`, `TIDY_UNCOMMITTED=`, `TIDY_NEEDS=`, `TIDY_NOTE=` detail lines and one
@@ -317,8 +321,13 @@ verbs (`summary`, `resolve`) follow the contract above.
   no commit on a local branch that no remote has, and no worker is unsaved or unknown. A direct-mode vault's
   default branch is not pushed by Lore, so its commits show as unpushed. Exit 0, 2 usage, 20 vault resolution failed.
   `lore-runner.sh` is not a public verb: only Lore scripts call it, and it is the only Lore file that runs tmux.
-  `lore-checkpoint.sh` with any argument other than `--note` or `--result` exits 2 and writes nothing (a
+  `lore-checkpoint.sh` with any argument other than `--note`, `--result` or `--rebuilt` exits 2 and writes nothing (a
   probe such as `--help` must not run the SessionEnd hook).
+  Staleness (#775): the SessionEnd hook measures commits and checkpoint lines against the last successful
+  rebuild, `<vault>/projects/<name>/<state>/last-rebuild` (epoch seconds; per machine, git-ignored). Only a
+  rebuild whose `status.md` is committed writes it, with the time read before the evidence. A committed
+  `lore recover` writes it too, through `checkpoint --rebuilt`. A missing file
+  falls back to `generated.at`; a value that is not a past time forces one more rebuild.
 - `notes [<project>] [--all] [--propose] [--vault <dir>]` and `read <file>[#<anchor>] [--rules] [--vault <dir>]`
   (#822): read the vault in layers; run `lore-notes.sh`. Both only read. `notes <project>` prints one
   `NOTE=<path>|<description>|<links out>|<links in>` line per note (no note text), then

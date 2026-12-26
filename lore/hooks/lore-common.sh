@@ -154,6 +154,7 @@ lore_state_name() {
 SQUAD_LOCAL_ONLY_PATTERNS='projects/*/.*.log
 projects/*/.decisions-lint
 projects/*/<state>/inbox/
+projects/*/<state>/last-rebuild*
 projects/*/<state>/sessions/
 projects/*/<state>/graph-cache.json'
 
