@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.6 — 2026-12-26
+
+### Fixed
+
+- [#666] lore fold: name the stamp failure when only the stamp fails (#928; closes #666)
+
 ## 1.11.5 — 2026-12-26
 
 ### Fixed
