@@ -506,12 +506,13 @@ EOF2
   lore_emit CHANGED "$([ "$FOLD_COMMITS" -gt 0 ] && echo yes || echo no)"
   lore_emit APPLIED "$FOLD_APPLIED"; lore_emit QUARANTINED "$QUARANTINED"
   lore_emit CAPPED "$FOLD_CAPPED"; lore_emit REDACTED "$FOLD_REDACTED"
+  [ "$rc" = 0 ] || echo "lore: fold incomplete; unapplied events stay claimed for the next fold" >&2
   if [ "$FOLD_STAMP_FAILED" = 1 ]; then
     lore_emit STAMP failed
     echo "${FOLD_STAMP_ERR:-lore: stamp of status.md failed}" >&2
+    echo "lore: stamp of status.md failed; its events were applied" >&2
     rc=20
   fi
-  [ "$rc" = 0 ] || echo "lore: fold incomplete; unapplied events stay claimed for the next fold" >&2
   exit "$rc"
 }
 

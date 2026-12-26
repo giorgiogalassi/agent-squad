@@ -258,6 +258,24 @@ has "stamp failure: OUTCOME=applied" "OUTCOME=applied" "$out"
 has "stamp failure: CHANGED=yes" "CHANGED=yes" "$out"
 check "stamp failure: note committed" 1 "$(git -C "$V" show HEAD:projects/p/status.md | grep -c 'stub note')"
 check "stamp failure: stderr line printed" 1 "$(grep -c 'stamp stub failure' "$TMP/err54")"
+has "stamp failure: says events were applied (#666)" "stamp of status.md failed; its events were applied" "$(cat "$TMP/err54")"
+check "stamp failure: does not say events stay claimed" 0 "$(grep -c 'stay claimed' "$TMP/err54")"
+
+# stamp failure and a commit failure (stale index.lock): both facts are said (#666)
+V="$TMP/v666"; mkvault53 "$V"
+ev --project p --source forge --kind note --key k --line "mixed note" >/dev/null
+: > "$V/.git/index.lock"
+out="$(SECOND_BRAIN_PATH="$V" bash "$HK54/lore" fold 2>"$TMP/err666")"; rc=$?
+check "mixed failure: fold exits 20" 20 "$rc"
+has "mixed failure: STAMP=failed" "STAMP=failed" "$out"
+check "mixed failure: stamp fact said" 1 "$(grep -c 'its events were applied' "$TMP/err666")"
+check "mixed failure: claimed fact said" 1 "$(grep -c 'unapplied events stay claimed' "$TMP/err666")"
+# a commit failure alone keeps its message
+ev --project p --source forge --kind note --key k2 --line "again" >/dev/null
+out="$(fold 2>&1)"; rc=$?
+check "commit failure alone: fold exits 20" 20 "$rc"
+has "commit failure alone: events stay claimed" "unapplied events stay claimed" "$out"
+check "commit failure alone: no stamp message" 0 "$(printf '%s\n' "$out" | grep -c 'stamp of status.md failed;')"
 
 # --- events.log (#599): fold persists each applied event, capped at 200 lines ---
 V="$TMP/v599"; mkvault "$V"
