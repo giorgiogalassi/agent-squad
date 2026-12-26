@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.4 — 2026-12-26
+
+### Fixed
+
+- [#775] lore-checkpoint: measure staleness from the last successful rebuild (#929; closes #775)
+
 ## 1.11.3 — 2026-12-25
 
 ### Fixed
