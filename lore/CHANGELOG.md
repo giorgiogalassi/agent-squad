@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.5 — 2026-12-26
+
+### Fixed
+
+- [#810] check --fix: report the committed scopes on a partial commit failure (#930; closes #810)
+
 ## 1.11.4 — 2026-12-26
 
 ### Fixed
