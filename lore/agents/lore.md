@@ -456,7 +456,9 @@ Read the finding lines (`VAULT_SCOPE`, `DECISIONS_*`, `STATUS_*`, `INDEX_*`,
 `VAULT_PROJECT_UNMAPPED`: a `projects/` folder that no config maps, and
 `VAULT_CONFIG_INVALID`: a config file that is not valid JSON), `FIXED_*`); empty
 stdout = clean, say so. Pipe the lines to `vault-check.sh render` and show the
-text. Exit 0 = done; 2 = usage or no project resolved, report it and stop.
+text. Exit 0 = done; 2 = usage or no project resolved, report it and stop. 10 or 20 with `--fix` =
+a commit failed: render the lines (only the committed fixes, `COMMIT=<scope>`), then report the run
+as failed with the stderr lines; never report it as clean or done.
 
 ## `lore tidy [--merge [<repo>#]<n>]...`
 

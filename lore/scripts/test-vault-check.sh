@@ -517,6 +517,66 @@ check "806: unrelated untracked dir not moved into a worktree" "" "$(ls "$WA/pro
 out2="$(HOME="$FXT/home" PATH="$FXT/bin:$PATH" bash "$RV/vault-check.sh" check --fix --all --vault "$PV" 2>/dev/null)"
 lacks "806: second --fix has nothing to fix" "FIXED_" "$out2"
 
+# Partial commit (#810): three scopes (_vault, alpha, beta in that order), some refused.
+mkpartial() {  # mkpartial <dir>: PR-mode vault like the #806 one, with open session worktrees
+  local d="$1" v="$1/vault" p
+  mkdir -p "$d/home"; git init -q --bare "$d/origin.git"
+  case "$v" in "$TMPROOT"/*) ;; *) echo "810 fixture outside temp dir" >&2; exit 1 ;; esac
+  mkdir -p "$v"; git -C "$v" init -q -b main; git -C "$v" config user.name t; git -C "$v" config user.email t@t
+  cp "$PV/lore-config.json" "$v/"
+  git -C "$PV" archive "$PRE_MAIN" projects index.md | tar -x -C "$v"
+  git -C "$v" add -A; git -C "$v" commit -qm init; git -C "$v" remote add origin "$d/origin.git"; git -C "$v" push -q origin main
+  for p in alpha beta; do
+    echo n > "$v/projects/$p/note.md"
+    HOME="$d/home" PATH="$FXT/bin:$PATH" LORE_NO_POST_PUSH=1 bash "$RV/lore" commit --vault "$v" --project "$p" --paths "projects/$p/note.md" >/dev/null 2>&1
+  done
+}
+partialfix() {  # partialfix <dir> <failed scopes>: sets out, rc, err, WA, WB
+  mkpartial "$1"
+  out="$(HOME="$1/home" PATH="$FXT/bin:$PATH" LORE_NO_POST_PUSH=1 STUB_FAIL_SCOPES="$2" bash "$VC" check --fix --all --vault "$1/vault" 2>"$1/err")"; rc=$?
+  err="$(cat "$1/err")"
+  WA="$(ls -d "$1"/vault/.claude/worktrees/lore-alpha-*)"; WB="$(ls -d "$1"/vault/.claude/worktrees/lore-beta-*)"
+}
+partialfix "$TMPROOT/p810a" alpha
+check "810: partial failure exits with the commit's code" 10 "$rc"
+has "810: committed project's fix is reported" "FIXED_SESSION_CLOSED=1 beta" "$out"
+has "810: committed vault-level fix is reported" "FIXED_INDEX_ROW_DATE=alpha" "$out"
+lacks "810: failed scope's fix is not reported" "FIXED_SESSION_CLOSED=1 alpha" "$out"
+check "810: one COMMIT line per commit made, later scope included" "COMMIT=_vault COMMIT=beta" "$(printf '%s\n' "$out" | grep '^COMMIT=' | tr '\n' ' ' | sed 's/ $//')"
+check "810: only fix results and COMMIT lines" "" "$(printf '%s\n' "$out" | grep -vE '^(FIXED_[A-Z_]+|COMMIT)=')"
+has "810: stderr names the failed scope and where the fix is" "commit failed for scope alpha; its fixes are uncommitted in $(cd "$WA" && pwd -P)" "$(printf '%s' "$err" | sed "s|$WA|$(cd "$WA" && pwd -P)|")"
+has "810: failed scope's fix is left uncommitted" "session.log" "$(git -C "$WA" status --porcelain)"
+check "810: later scope is committed" "" "$(git -C "$WB" status --porcelain)"
+has "810: render shows the commits" "committed: beta" "$(printf '%s\n' "$out" | bash "$VC" render)"
+partialfix "$TMPROOT/p810b" _vault
+check "810: first scope refused exits non-zero" 10 "$rc"
+lacks "810: refused vault-level scope: no INDEX result" "FIXED_INDEX" "$out"
+has "810: alpha committed after the first refused" "COMMIT=alpha" "$out"
+has "810: beta committed after the first refused" "COMMIT=beta" "$out"
+has "810: stderr names the vault-level scope" "commit failed for scope _vault" "$err"
+# A project name with a space: the printed line is `<key>=<name> <file>`, the scope is the whole name.
+mkspace() {  # mkspace <dir>: git vault whose project "My App" has a duplicated generated key
+  local p="$1/projects/My App"
+  mkdir -p "$p"; printf '{"projects":{}}\n' > "$1/lore-config.json"
+  printf -- '---\ntitle: s\ntype: Status\ngenerated: a\ngenerated: b\n---\n# Status\n' > "$p/status.md"
+  git -C "$1" init -q && git -C "$1" add -A && git -C "$1" -c user.email=t@t -c user.name=t commit -qm init
+}
+VS="$TMPROOT/p810s"; mkspace "$VS"
+has "810: spaced name: the fix line as printed" "FIXED_FRONTMATTER_GENERATED=My App status.md" "$(bash "$VC" check --fix --vault "$VS" --project "My App" 2>/dev/null)"
+VS="$TMPROOT/p810t"; mkspace "$VS"
+out="$(STUB_FAIL_SCOPES="My App" bash "$VC" check --fix --vault "$VS" --project "My App" 2>"$TMPROOT/p810t.err")"; rc=$?
+check "810: spaced name: commit is refused" 10 "$rc"
+has "810: spaced name: stderr names the scope" "commit failed for scope My App" "$(cat "$TMPROOT/p810t.err")"
+lacks "810: spaced name: failed scope's fix is not reported" "FIXED_FRONTMATTER_GENERATED" "$out"
+# every kind of fix result is attributed to its scope
+printf '%s\n' "VAULT_SCOPE=alpha" "DECISIONS_APPLIED_INVERSE=a" "FIXED_FRONTMATTER_GENERATED=alpha status.md" "STATUS_FILE=missing" \
+  "VAULT_SCOPE=beta" "DECISIONS_APPLIED_INVERSE=b" "INDEX_ROW_HEALED=alpha" "VAULT_SCOPE=vault" "FIXED_OKF_FRONTMATTER=projects/alpha/n.md" \
+  "FIXED_OKF_KEY=projects/beta/n.md k" "FIXED_OKF_KEY=notes/n.md k" > "$TMPROOT/p810.buf"
+check "810: fix results are filtered by scope" "DECISIONS_APPLIED_INVERSE=b
+INDEX_ROW_HEALED=alpha
+FIXED_OKF_KEY=projects/beta/n.md k
+FIXED_OKF_KEY=notes/n.md k" "$(. "$VC"; SQUAD_VAULT_LEVEL=_vault; partial_report "$TMPROOT/p810.buf" alpha)"
+
 # duplicate-key in frontmatter: --fix repairs only `generated` (#824); any other key the render says it does not repair (#806).
 txt="$(printf '%s\n' "VAULT_SCOPE=vault" "FRONTMATTER_INVALID=projects/clean/decisions.md:4 duplicate-key title" | bash "$VC" render)"
 has "806: duplicate-key render says --fix does not repair it" "does not repair it" "$txt"
