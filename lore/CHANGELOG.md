@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.12.0 — 2026-12-28
+
+### Added
+
+- [#865] Lore: redact client and local-only names in every writer (#924; closes #865)
+
 ## 1.11.8 — 2026-12-28
 
 ### Fixed
