@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.8 — 2026-12-28
+
+### Fixed
+
+- [#922] Lore: commit changed vault root files before the session-start update (#931; closes #922)
+
 ## 1.11.7 — 2026-12-28
 
 ### Fixed
