@@ -25,8 +25,8 @@ change how project-root resolution works, edit the Lore script behind
 to match.
 
 Second-brain: a SessionStart hook auto-orients (it first folds pending writer
-events, a vault commit when any are pending; the orientation itself is
-read-only); run
+events and commits changed registered root files; the orientation text itself
+is read-only); run
 `/lore start` (or `/seed`, which calls `lore map` first) on first contact
 with a project. Lore owns first contact; Seed scans. The hooks handle each
 session; `/lore start` also migrates a legacy `.squad/` and re-maps a moved

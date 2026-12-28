@@ -281,7 +281,7 @@ lore_redact_guard() {
       if [ ! -e "$root/$p" ]; then
         [ -n "$(git -C "$root" ls-files -- "$p")" ] || continue
       fi
-      git -C "$root" check-ignore -q -- "$p" 2>/dev/null && continue
+      GIT_LITERAL_PATHSPECS=0 git -C "$root" check-ignore -q -- "$p" 2>/dev/null && continue
       git -C "$root" add -A -- "$p" >/dev/null 2>&1 || exit 1
       dir=""; case "$p" in (*/*) dir="${p%/*}/" ;; esac
       links="$links$(git -C "$root" show "HEAD:$p" 2>/dev/null | grep -oE '\]\([^)]*\)|\[\[[^]|]*|https?://[^ )>]+' | DIR="$dir" awk '{ print ENVIRON["DIR"] "\t" $0 }')"$'\n'

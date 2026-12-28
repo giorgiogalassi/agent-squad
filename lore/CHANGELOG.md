@@ -3,6 +3,36 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.6 — 2026-12-26
+
+### Fixed
+
+- [#666] lore fold: name the stamp failure when only the stamp fails (#928; closes #666)
+
+## 1.11.5 — 2026-12-26
+
+### Fixed
+
+- [#810] check --fix: report the committed scopes on a partial commit failure (#930; closes #810)
+
+## 1.11.4 — 2026-12-26
+
+### Fixed
+
+- [#775] lore-checkpoint: measure staleness from the last successful rebuild (#929; closes #775)
+
+## 1.11.3 — 2026-12-25
+
+### Fixed
+
+- [#662] Lore: report a vault commit as applied only when one was made (#926; closes #662)
+
+## 1.11.2 — 2026-12-25
+
+### Fixed
+
+- [#872] Lore: commit deletions and renames from a PR-mode vault (#923; closes #872)
+
 ## 1.11.1 — 2026-12-24
 
 ### Fixed

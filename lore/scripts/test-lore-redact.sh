@@ -462,5 +462,112 @@ for c in '{"clients":{"a":"yak"}}|`clients`' '{"redact":5}|`redact`' '["yak"]|no
   has "fold warns: ${c#*|}" "${c#*|}" "$(fold 2>&1)"
 done
 
+# --- #865 with #872, #922 and #810: every commit path passes the guard -------------
+export HOME="$TMP/home" XDG_DATA_HOME="$TMP/xdg" XDG_CONFIG_HOME="$TMP/xdg-config"
+mkdir -p "$HOME" "$XDG_DATA_HOME/lore/root-files.d"
+printf 'events.tsv more.tsv\n' > "$XDG_DATA_HOME/lore/root-files.d/test-plugin"
+# mkpr <dir>: mkcl in PR mode, with tracked root files and an origin.
+mkpr() {
+  V="$1"; mkcl "$V"
+  printf '{"vault_main":"pr"}\n' > "$V/lore-config.json"; echo base > "$V/events.tsv"; echo base > "$V/more.tsv"
+  echo old > "$V/projects/p/gone.md"; git -C "$V" add -A; git -C "$V" commit -qm pr; git -C "$V" branch -M main
+  git init -q --bare "$V.origin"; git -C "$V" remote add origin "$V.origin"; git -C "$V" push -q origin main 2>/dev/null
+  start
+}
+cm() { SECOND_BRAIN_PATH="$V" bash "$LORE" commit --vault "$V" "$@" 2>&1; }
+rootcm() { cm --vault-level --paths "$@"; }
+vwt() { ls -d "$V"/.claude/worktrees/lore-_vault-* 2>/dev/null | head -n 1; }
+branchlog() { git -C "$V" log --all -p --format=%B "$BASE..lore/_vault-$(vwt | sed 's/.*lore-_vault-//')" 2>/dev/null; }
+flat() { tr '\n' ' ' < "$1" | sed 's/ $//'; }
+refused() {  # refused <label> <exit> <output>
+  check "$1: exit 10" 10 "$2"
+  has "$1: REDACT_BLOCKED" "REDACT_BLOCKED=" "$3"
+  hasnt "$1: no COMMIT=none" "COMMIT=none" "$3"
+  hasnt "$1: not applied" "OUTCOME=applied" "$3"
+}
+
+# Deletions and renames: a new path name can hold a protected name (#872).
+mkpr "$TMP/m1"
+mv "$V/projects/p/gone.md" "$V/projects/p/acme-shop.md"
+out="$(cm --project p --paths projects/p/gone.md projects/p/acme-shop.md)"; refused "rename to a name" $? "$out"
+has "rename: line 0 of the path" "REDACT_BLOCKED=projects/p/client-project.md:0" "$out"
+check "rename: nothing moved" "old" "$(cat "$V/projects/p/acme-shop.md")"
+mv "$V/projects/p/acme-shop.md" "$V/projects/p/gone.md"; rm "$V/projects/p/gone.md"; echo "acme here" > "$V/projects/p/n.md"
+out="$(cm --project p --paths projects/p/gone.md projects/p/n.md)"; refused "deletion beside a name" $? "$out"
+check "deletion: still only in the checkout" " D projects/p/gone.md" "$(git -C "$V" status --porcelain -- projects/p/gone.md)"
+
+# A path left out (unknown, ignored) does not turn the check off or block a clean commit.
+mkpr "$TMP/m2"
+echo "acme here" > "$V/projects/p/n.md"
+out="$(cm --project p --paths projects/p/missing.md projects/secret-client/status.md projects/p/n.md)"
+refused "left-out paths beside a name" $? "$out"
+echo clean > "$V/projects/p/n.md"
+out="$(cm --project p --paths projects/p/missing.md projects/p/n.md)"
+has "left-out path beside a clean one: committed" "OUTCOME=applied" "$out"
+
+# Held root files (#922): the guard judges the snapshot, which is what gets committed.
+mkpr "$TMP/m3"
+echo "local acme-shop" >> "$V/events.tsv"
+out="$(rootcm events.tsv)"; refused "root file" $? "$out"
+check "root file: the checkout keeps the line" "base local acme-shop" "$(flat "$V/events.tsv")"
+check "root file: nothing held, no worktree" "" "$(ls "$V/.git/lore-aside" "$V/.claude/worktrees" 2>/dev/null)"
+# A line written between the first guard and the snapshot.
+git -C "$V" checkout -q events.tsv; echo clean-line >> "$V/events.tsv"
+mkdir -p "$TMP/late-ln" "$TMP/late-cp"
+printf '#!/bin/sh\ncase "$*" in */events.tsv\\ */lore-aside/*) echo "late acme-shop" >> "$1" ;; esac\nexec /bin/ln "$@"\n' > "$TMP/late-ln/ln"
+# A line written after the snapshot: before the checkout file is replaced.
+printf '#!/bin/sh\ncase "$*" in *.snap\\ */worktrees/*/events.tsv) echo "late acme-shop" >> "$(git -C "${2%%/*}" rev-parse --git-common-dir)/../events.tsv" ;; esac\nexec /bin/cp "$@"\n' > "$TMP/late-cp/cp"
+chmod +x "$TMP/late-ln/ln" "$TMP/late-cp/cp"
+out="$(PATH="$TMP/late-ln:$PATH" rootcm events.tsv)"; refused "line before the snapshot" $? "$out"
+check "line before the snapshot: the checkout keeps every line" "base clean-line late acme-shop" "$(flat "$V/events.tsv")"
+check "line before the snapshot: worktree clean" "" "$(git -C "$(vwt)" status --porcelain)"
+check "line before the snapshot: nothing committed" "$BASE" "$(git -C "$(vwt)" rev-parse HEAD)"
+git -C "$V" checkout -q events.tsv; echo clean-line >> "$V/events.tsv"
+out="$(PATH="$TMP/late-cp:$PATH" rootcm events.tsv)"
+has "line after the snapshot: the snapshot is committed" "OUTCOME=applied" "$out"
+check "line after the snapshot: not in the commit" "base clean-line" "$(git -C "$(vwt)" show HEAD:events.tsv | tr '\n' ' ' | sed 's/ $//')"
+has "line after the snapshot: kept in the checkout" "late acme-shop" "$(cat "$V/events.tsv")"
+head1="$(git -C "$(vwt)" rev-parse HEAD)"
+out="$(rootcm events.tsv)"; refused "line after the snapshot, next commit" $? "$out"
+check "next commit: nothing committed" "$head1" "$(git -C "$(vwt)" rev-parse HEAD)"
+# A held line not yet back in its file is judged too.
+mkpr "$TMP/m4"
+mkdir -p "$V/.git/lore-aside/events.tsv"
+printf 'base\nheld acme-shop\n' > "$V/.git/lore-aside/events.tsv/1.1"; echo 5 > "$V/.git/lore-aside/events.tsv/1.1.at"
+out="$(rootcm events.tsv)"; refused "held line" $? "$out"
+check "held line: back in its file, not lost" "base held acme-shop" "$(flat "$V/events.tsv")"
+check "held line: nothing committed" 0 "$(git -C "$V" log --all --oneline "$BASE..main" -- events.tsv | grep -c .)"
+
+# The session-start root commit (#922 sets GIT_LITERAL_PATHSPECS, which check-ignore rejects).
+orient_err() { (cd "$R/p" && printf '{"cwd":"%s","session_id":"s%s","source":"startup"}' "$PWD" "$1" | env -u SQUAD_PROJECT_ROOT SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/lore/hooks/lore-orient.sh" 2>"$V.err" >"$V.out"); cat "$V.err"; }
+mkpr "$TMP/m5"
+echo clean-line >> "$V/events.tsv"
+check "session start, clean root file: no notice" "" "$(orient_err 1)"
+check "session start: root file committed" "base clean-line" "$(git -C "$(vwt)" show HEAD:events.tsv | tr '\n' ' ' | sed 's/ $//')"
+mkpr "$TMP/m6"
+echo "local acme-shop" >> "$V/events.tsv"
+for n in 1 2; do
+  err="$(orient_err "$n")"
+  check "refused root commit, start $n: one stderr line" 1 "$(printf '%s\n' "$err" | grep -c .)"
+  has "refused root commit, start $n: reason" "root files not committed: the redaction guard refused them" "$err"
+  check "refused root commit, start $n: no term" 0 "$(printf '%s\n' "$err" | grep -ciE "$TERMS_RE")"
+  has "refused root commit, start $n: path in the orientation" "events.tsv:2" "$(cat "$V.out")"
+done
+check "refused root commit: the line stays" "base local acme-shop" "$(flat "$V/events.tsv")"
+check "refused root commit: nothing committed" "" "$(ls "$V/.claude/worktrees" 2>/dev/null)"
+
+# check --fix reports a scope the guard refuses as failed (#810).
+V="$TMP/m7"; mkcl "$V"
+printf -- '---\ntitle: s\ntype: Status\ngenerated: a\ngenerated: b\n---\n# Status\n' > "$V/projects/p/status.md"
+git -C "$V" commit -qam dup; start
+echo "acme here" >> "$V/projects/p/status.md"
+out="$(SECOND_BRAIN_PATH="$V" bash "$REPO_ROOT/lore/hooks/vault-check.sh" check --fix --vault "$V" --project p 2>"$V.err")"; rc=$?
+check "check --fix refused: exit 10" 10 "$rc"
+has "check --fix refused: scope named" "commit failed for scope p" "$(cat "$V.err")"
+has "check --fix refused: REDACT_BLOCKED" "REDACT_BLOCKED=projects/p/status.md" "$(cat "$V.err")"
+hasnt "check --fix refused: fix not reported" "FIXED_FRONTMATTER_GENERATED" "$out"
+hasnt "check --fix refused: no COMMIT line" "COMMIT=" "$out"
+check "check --fix refused: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

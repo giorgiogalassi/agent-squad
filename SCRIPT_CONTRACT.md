@@ -151,8 +151,10 @@ holds in that folder, and in a decisions file the anchors, `decisions.md#d-...` 
 references of entries HEAD already holds (also the anchor `lint` derives from such an entry). A match, or a
 failure of any step of the check, of building the term list (`git check-ignore` and `jq` included; a local
 config that is not JSON only warns) or of redacting the
-message, refuses the commit: no file or index entry
-changes, stderr lists `REDACT_BLOCKED=<path>:<line>` (line 0: the path; the path is printed redacted;
+message, refuses the commit. The first check runs before any file
+moves. In PR mode the session worktree is checked again just before its commit: a registered root file
+refused there keeps its content in the checkout, other files of the call can be left uncommitted in the
+worktree. Stderr lists `REDACT_BLOCKED=<path>:<line>` (line 0: the path; the path is printed redacted;
 `(check failed):0` when the check itself failed), `commit` exits 10, `fold` exits 20 with its events kept,
 and the next SessionStart says so once. Not checked: binary files, commits made with plain `git`
 (including the index rename of `migrate okf`).
@@ -167,17 +169,31 @@ Verbs so far:
 - `commit [--vault <dir>] [--project <name>] [--message <msg>] --paths <p>...`:
   the only code that commits to the vault (lint check 13). Runs under one lock
   shared by every checkout of the vault. Emits `OUTCOME=applied|unchanged` and
-  `CHANGED=yes|no`. Exit 0 done or nothing to commit, 2 usage, 10 refused
-  (stderr says why: a redaction term in the change, see "Redaction" below; vault checkout off its default branch; uncommitted work of a
+  `CHANGED=yes|no`. A deleted path is committed as a deletion, and both paths of
+  a rename in one call make one rename. In a PR-mode vault a deletion in the
+  checkout is carried to the session worktree like an edit; an untouched checkout
+  copy never brings back a file the session branch lacks. `OUTCOME=applied` means
+  this call's own `git commit` succeeded. A path the call did not commit (unknown,
+  ignored, or left pending in a checkout) is named on stderr with where it was
+  looked for; the other paths are still committed. Exit 0 done, or nothing to
+  commit because every path already is (a local-only project is never committed
+  and also exits 0), 2 usage, 10 refused
+  (stderr says why: a redaction term in the change, see "Redaction" below; vault checkout off its default branch; a path deleted on one
+  side (checkout or session worktree) with work on the other that the deletion
+  would drop, in which case no path of the call is touched; uncommitted work of a
   landed session worktree that conflicts with the current one, both named; in a
   PR-mode vault with a session worktree of the project, none of `--paths` has a
-  change to commit: this case alone also prints the stdout key `COMMIT=none`, no
+  change to commit, or in any vault nothing was committed and a path is not
+  already committed: these cases alone also print the stdout key `COMMIT=none`, no
   `OUTCOME`, so a caller tells it from every other exit 10 by that key, never by
   the message text; the writers that call `lore commit` (`lore decide`,
   `journal-pointer`, `map`, `check --fix`) treat `COMMIT=none` as unchanged:
   `OUTCOME=unchanged`, `CHANGED=no` where they emit it, exit 0, and fail on any
-  other exit 10 as before), 20 not a git repository, lock wait timed out
-  (`LORE_LOCK_WAIT` seconds, default 60) or commit failed. A stale lock (dead
+  other exit 10 as before), 20 not a git repository, `git add` or `git commit` failed,
+  the session-start fetch timed out, lock wait timed out
+  (`LORE_LOCK_WAIT` seconds, default 60) or commit failed. Exit 20 also covers a file
+  that could not be held or copied, when the call committed nothing else. That case never
+  prints `COMMIT=none`. A stale lock (dead
   pid, or older than 10 minutes) is broken with a stderr notice. Uncommitted
   changes in a landed session worktree are carried to the new session worktree
   and the old worktree is dropped (`squad: carried uncommitted changes from <old>
@@ -326,6 +342,10 @@ Verbs so far:
   Stdout is empty. Exit 0 written and committed, 2 empty or missing `<match>`/`<line>`, 10 refused with
   one stderr line and nothing written (zero or several matches, with the count; no vault, mapping or
   `status.md`; vault checkout off its default branch), 20 written but the stamp or commit failed.
+- `checkpoint --rebuilt <epoch>` (#775): records `<epoch>` as the current project's last status rebuild.
+  `lore recover` calls it only after its commit exits 0, or when the vault has no repo. `<epoch>` is read before the evidence.
+  Stdout is empty. Exit 0 written. Exit 2 missing, non-numeric or future `<epoch>`. Exit 10 no vault
+  or mapping. Exit 20 write failed. Only exit 0 writes.
 - `tidy [--vault <dir>] [--merge [<repo>#]<n>]...` (#816): cleanup without a checkpoint; runs `lore-tidy.sh`.
   Writes nothing to `status.md`, `decisions.md` or `session.log`. Stdout: `TIDY_PR=`, `TIDY_MERGED=`,
   `TIDY_WT=`, `TIDY_BRANCH=`, `TIDY_UNCOMMITTED=`, `TIDY_NEEDS=`, `TIDY_NOTE=` detail lines and one
@@ -346,8 +366,13 @@ Verbs so far:
   no commit on a local branch that no remote has, and no worker is unsaved or unknown. A direct-mode vault's
   default branch is not pushed by Lore, so its commits show as unpushed. Exit 0, 2 usage, 20 vault resolution failed.
   `lore-runner.sh` is not a public verb: only Lore scripts call it, and it is the only Lore file that runs tmux.
-  `lore-checkpoint.sh` with any argument other than `--note` or `--result` exits 2 and writes nothing (a
+  `lore-checkpoint.sh` with any argument other than `--note`, `--result` or `--rebuilt` exits 2 and writes nothing (a
   probe such as `--help` must not run the SessionEnd hook).
+  Staleness (#775): the SessionEnd hook measures commits and checkpoint lines against the last successful
+  rebuild, `<vault>/projects/<name>/<state>/last-rebuild` (epoch seconds; per machine, git-ignored). Only a
+  rebuild whose `status.md` is committed writes it, with the time read before the evidence. A committed
+  `lore recover` writes it too, through `checkpoint --rebuilt`. A missing file
+  falls back to `generated.at`; a value that is not a past time forces one more rebuild.
 - `notes [<project>] [--all] [--propose] [--vault <dir>]` and `read <file>[#<anchor>] [--rules] [--vault <dir>]`
   (#822): read the vault in layers; run `lore-notes.sh`. Both only read. `notes <project>` prints one
   `NOTE=<path>|<description>|<links out>|<links in>` line per note (no note text), then
@@ -397,11 +422,30 @@ Verbs so far:
   exits 10 when the file has more than `max_lines` non-blank lines. Exit 0, 2 usage, 10 over budget (`--check`), 20
   vault resolution failed.
 - `index-path [--vault <dir>]` prints `INDEX_PATH=` (`index.md`, else a legacy upper-case index, #657).
+- `pr commit "<message>" <path>...` (`vault-pr.sh commit`): commits for one project, whatever the
+  cwd. A write in the checkout goes to the project the paths name, else to the cwd's. Another
+  project's session worktree is then left alone.
+  When the checkout holds no write, the named project's worktree wins, then the cwd's. Else the one
+  other project whose worktree holds the write gets the commit. When several others hold it, nothing
+  is committed.
+  `OUTCOME=applied` `CHANGED=yes`: this call made a commit and no path is left. Else
+  `OUTCOME=unchanged`, and stderr names each path left and where it was looked for.
+  `unchanged` with `CHANGED=yes` means "some paths were committed, stderr names the rest".
+  `unchanged` with `CHANGED=no`: nothing was committed.
+  A path written only in other worktrees counts as left. An edit of a path that this call commits,
+  in another project's worktree, does not.
+  Exit 0, 2 usage, 10 no project, 20 refused or failed commit.
 - `decide`, `check`, `status-seed`, `journal-pointer`, `pr`: run `lore-decide.sh`, `vault-check.sh`,
   `lore-status-seed.sh`, `lore-journal-pointer.sh` and `vault-pr.sh` with every argument passed
   through verbatim; stdout keys and exit codes (0/2/10/20) are those of the wrapped script.
   `check` run from the vault root with no `--project` is vault-wide (#825); its OKF findings cover every
   note outside the ignore list, and `--fix` writes only notes that are git-tracked, not ignored and free of uncommitted changes (fail closed: an untracked, dirty or ignored note, or a vault with no git, is report-only).
+  `check --fix` commits one scope at a time (each project, then `_vault` for vault-level files). When a
+  commit is refused or fails (#810), the other scopes are still committed. Stdout then holds only their
+  fix results (`FIXED_*`, `INDEX_ROW_HEALED`, `DECISIONS_APPLIED_INVERSE`). It also holds one
+  `COMMIT=<project|_vault>` per commit made. It holds no findings, `VAULT_SCOPE`, `OUTCOME` or
+  `CHANGED`. Stderr names each failed scope and where its fixes are left uncommitted. The exit is 10
+  or 20 (the first failure's). A non-zero exit is never a full result.
   `decide` (#820) prints the target before it writes: `TARGET=projects/<slug>/decisions.md`,
   `TARGET_SOURCE=flag|mapped-cwd` and, when `--project` names another project than the one the cwd
   maps to, `NOTE=cwd maps to <A>`. Exit 2 (nothing written, nothing committed): `--project` names no

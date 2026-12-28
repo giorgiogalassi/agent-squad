@@ -19,6 +19,7 @@
 #   lore progress append|log|where ...           lore-progress.sh
 #   lore checkpoint --note <line>                lore-checkpoint.sh --note
 #   lore checkpoint --result <match> <line>      lore-checkpoint.sh --result (#700)
+#   lore checkpoint --rebuilt <epoch>            lore-checkpoint.sh --rebuilt (#775)
 #   lore tidy [--vault <dir>] [--merge [<repo>#]<n>]...   lore-tidy.sh (#816)
 #   lore notes [<project>] [--all] [--propose] [--vault <dir>]   lore-notes.sh notes (#822)
 #   lore read <file>[#<anchor>] [--rules] [--vault <dir>]   lore-notes.sh read (#822)
@@ -495,12 +496,13 @@ EOF2
   lore_emit CHANGED "$([ "$FOLD_COMMITS" -gt 0 ] && echo yes || echo no)"
   lore_emit APPLIED "$FOLD_APPLIED"; lore_emit QUARANTINED "$QUARANTINED"
   lore_emit CAPPED "$FOLD_CAPPED"; lore_emit REDACTED "$FOLD_REDACTED"
+  [ "$rc" = 0 ] || echo "lore: fold incomplete; unapplied events stay claimed for the next fold" >&2
   if [ "$FOLD_STAMP_FAILED" = 1 ]; then
     lore_emit STAMP failed
     echo "${FOLD_STAMP_ERR:-lore: stamp of status.md failed}" >&2
+    echo "lore: stamp of status.md failed; its events were applied" >&2
     rc=20
   fi
-  [ "$rc" = 0 ] || echo "lore: fold incomplete; unapplied events stay claimed for the next fold" >&2
   exit "$rc"
 }
 
@@ -722,12 +724,13 @@ cmd_resolve() {
   exec bash "$HOOK_DIR/path-resolve.sh"
 }
 
-# checkpoint --note <line>: the only public form of lore-checkpoint.sh (a hook otherwise).
+# checkpoint --note|--result|--rebuilt: the only public forms of lore-checkpoint.sh (a hook otherwise).
 cmd_checkpoint() {
   case "${1:-}" in
-    --note) [ $# -ge 2 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
-    --result) [ $# -eq 3 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
-    *) lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line>" ;;
+    --note) [ $# -ge 2 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
+    --rebuilt) [ $# -eq 2 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
+    --result) [ $# -eq 3 ] || lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
+    *) lore_fail 2 "usage: lore checkpoint --note <line> | --result <match> <line> | --rebuilt <epoch>" ;;
   esac
   exec bash "$HOOK_DIR/lore-checkpoint.sh" "$@"
 }
