@@ -569,5 +569,117 @@ hasnt "check --fix refused: fix not reported" "FIXED_FRONTMATTER_GENERATED" "$ou
 hasnt "check --fix refused: no COMMIT line" "COMMIT=" "$out"
 check "check --fix refused: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
 
+# B6 (#865): the guard judges the index the commit is made from, whatever form names a path.
+# Each form runs twice: with a term it is refused and nothing is committed; clean, it is
+# committed, which shows the form was resolved at all.
+# form <file> <paths argument> [setup: new|tracked|staged|forced|rename]
+tree() {
+  git -C "$W" reset -q --hard "$B0" && git -C "$W" clean -qfdx -- projects/p
+  BASE="$B0"
+}
+do_commit() {
+  case "$mode" in
+    direct) cm --project p --paths "$1" ;;
+    pr) cm --project p --paths "$1" ;;
+    in_wt) (cd "$W" && . "$REPO_ROOT/lore/hooks/lore-common.sh" && eval "$(sed -n '/^commit_in_wt()/,/^}/p' "$LORE")" \
+      && commit_in_wt "$W" "[lore] p fold" "$1"; rc=$?; [ "$rc" = 0 ] && [ "$COMMIT_OUTCOME" = applied ] && echo OUTCOME=applied; exit "$rc") 2>&1 ;;
+  esac
+}
+form() {
+  local label="$mode, $1" file="$2" arg="$3" setup="${4:-new}" text out rc
+  for text in "acme here" "plain text"; do
+    tree; mkdir -p "$W/$(dirname "$file")"
+    case "$setup" in
+      tracked) echo "$text" >> "$W/$file" ;;
+      rename) git -C "$W" mv projects/p/old.md "$file"; [ "$text" = "plain text" ] || echo "$text" >> "$W/$file" ;;
+      *) printf '%s\n' "$text" > "$W/$file" ;;
+    esac
+    case "$setup" in
+      staged) git -C "$W" --literal-pathspecs add -- "$file" ;;
+      forced) git -C "$W" --literal-pathspecs add -f -- "$file" ;;
+    esac
+    out="$(do_commit "$arg")"; rc=$?
+    if [ "$text" = "plain text" ]; then
+      has "$label: clean is committed" "OUTCOME=applied" "$out"
+      check "$label: the file is in the commit" "$(cat "$W/$file")" "$(git -C "$W" show "HEAD:$file" 2>/dev/null)"
+      check "$label: real index level with the commit" "" "$(git -C "$W" status --porcelain -- projects/p)"
+    else
+      has "$label: term refused" "REDACT_BLOCKED=$file:" "$out"
+      check "$label: nothing committed" "$B0" "$(git -C "$W" rev-parse HEAD)"
+    fi
+  done
+}
+V="$TMP/b6d"; mkcl "$V"
+V2="$TMP/b6p"; mkpr "$V2"
+for mode in direct pr in_wt; do
+  case "$mode" in
+    direct) V="$TMP/b6d"; W="$V" ;;
+    *) V="$V2"; W="$(SECOND_BRAIN_PATH="$V" bash "$LORE" root --vault "$V" --project p | sed -n 's/^ROOT=//p')" ;;
+  esac
+  if [ -z "$(git -C "$W" ls-files projects/p/old.md)" ]; then
+    printf 'one\ntwo\nthree\n' > "$W/projects/p/old.md"; echo base > "$W/projects/p/t.md"
+    echo '*.log' >> "$(git -C "$W" rev-parse --git-common-dir | sed "s|^\.git$|$W/.git|")/info/exclude"
+    git -C "$W" add -- projects/p/old.md projects/p/t.md; git -C "$W" commit -qm forms
+  fi
+  B0="$(git -C "$W" rev-parse HEAD)"
+  # commit_in_wt is only ever given file names (fold), so it skips the pathspec forms.
+  if [ "$mode" != in_wt ]; then
+    rm -f "$W.link"; ln -s "$W" "$W.link"
+    form "absolute" projects/p/n.md "$W/projects/p/n.md"
+    form "absolute through a symlink" projects/p/n.md "$W.link/projects/p/n.md"
+    form "dot-slash" projects/p/n.md ./projects/p/n.md
+    form "directory" projects/p/sub/n.md projects/p/sub
+    form "directory, trailing slash" projects/p/sub/n.md projects/p/sub/
+    form "glob" projects/p/g1.md 'projects/p/g*.md'
+    form "absolute glob" projects/p/g1.md "$W/projects/p/g*.md"
+  fi
+  form "relative, new" projects/p/n.md projects/p/n.md
+  form "tracked" projects/p/t.md projects/p/t.md tracked
+  form "spaces" "projects/p/a b.md" "projects/p/a b.md"
+  form "non-ASCII" "projects/p/città.md" "projects/p/città.md"
+  form "leading colon" "projects/p/:n.md" "projects/p/:n.md"
+  form "leading dash" "projects/p/-n.md" "projects/p/-n.md"
+  form "staged before the call" projects/p/n.md projects/p/n.md staged
+  form "ignored, force-added" projects/p/x.log projects/p/x.log forced
+  if [ "$mode" != in_wt ]; then
+    form "ignored, force-added, directory" projects/p/x.log projects/p forced
+    form "rename" projects/p/new.md projects/p rename
+  fi
+  # A name with a term, by absolute path.
+  tree; echo x > "$W/projects/p/acme-shop.md"
+  out="$(do_commit "projects/p/acme-shop.md")"
+  has "$mode, term in a new name: refused" "REDACT_BLOCKED=projects/p/client-project.md:0" "$out"
+  check "$mode, term in a new name: nothing committed" "$B0" "$(git -C "$W" rev-parse HEAD)"
+  # A line written after the check is not in the commit.
+  tree; echo "plain text" > "$W/projects/p/n.md"
+  mkdir -p "$TMP/late-git"
+  printf '#!/bin/sh\ncase "$*" in *" commit -q "*) echo "late acme-shop" >> "%s" ;; esac\nexec "%s" "$@"\n' "$W/projects/p/n.md" "$(command -v git)" > "$TMP/late-git/git"
+  chmod +x "$TMP/late-git/git"
+  out="$(PATH="$TMP/late-git:$PATH" do_commit projects/p/n.md)"
+  has "$mode, line after the check: committed" "OUTCOME=applied" "$out"
+  check "$mode, line after the check: not in the commit" "plain text" "$(git -C "$W" show HEAD:projects/p/n.md)"
+  check "$mode, line after the check: kept in the file" "plain text late acme-shop" "$(flat "$W/projects/p/n.md")"
+  tree
+done
+
+# Staged files outside the paths stay staged; a first commit without HEAD; a merge in progress.
+V="$TMP/b6d"; W="$V"; mode=direct; B0="$(git -C "$W" rev-parse HEAD)"
+tree; echo other > "$W/projects/p/other.md"; git -C "$W" add projects/p/other.md; echo mine > "$W/projects/p/n.md"
+do_commit projects/p/n.md >/dev/null
+check "staged outside the paths: left staged" "A  projects/p/other.md" "$(git -C "$W" status --porcelain -- projects/p)"
+tree; echo mine > "$W/projects/p/n.md"; git -C "$W" rev-parse HEAD > "$W/.git/MERGE_HEAD"
+out="$(do_commit projects/p/n.md)"; rc=$?
+check "merge in progress: exit 20" 20 "$rc"
+check "merge in progress: nothing committed" "$B0" "$(git -C "$W" rev-parse HEAD)"
+rm -f "$W/.git/MERGE_HEAD"
+V="$TMP/b6n"; mkdir -p "$V/projects/p"; git -C "$V" init -q; printf 'lore-config.local.json\n' >> "$V/.git/info/exclude"
+printf '{"clients":["acme-shop"]}\n' > "$V/lore-config.local.json"
+echo "acme-shop here" > "$V/projects/p/n.md"
+out="$(cm --project p --paths "$V/projects/p/n.md")"
+has "first commit: term refused" "REDACT_BLOCKED=projects/p/n.md:1" "$out"
+echo "plain" > "$V/projects/p/n.md"
+has "first commit: clean committed" "OUTCOME=applied" "$(cm --project p --paths "$V/projects/p/n.md")"
+check "first commit: index level" "" "$(git -C "$V" status --porcelain)"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

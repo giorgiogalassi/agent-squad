@@ -240,19 +240,18 @@ apply_note() {  # apply_note <status> <source> <key> <line>
 # commit_in_wt <worktree> <msg> <path>...: commit already-written paths inside the
 # session worktree (PR mode, #424); the caller holds the lock. Sets COMMIT_OUTCOME.
 commit_in_wt() {
-  local wt="$1" msg="$2" id=""
+  local wt="$1" msg="$2" rc=0
   shift 2
   COMMIT_OUTCOME=unchanged
   [ -n "$(git -C "$wt" status --porcelain -- "$@" 2>/dev/null)" ] || return 0
-  lore_redact_guard "$wt" "$wt" "$@" || return 1
   local own="${1#projects/}"
   msg="$(lore_redact_msg "$wt" "${own%%/*}" "$msg")" || { echo "lore: commit refused: the commit message cannot be redacted" >&2; return 1; }
-  git -C "$wt" add -- "$@" >/dev/null 2>&1
-  git -C "$wt" config user.name >/dev/null 2>&1 || id="$id -c user.name=lore"
-  git -C "$wt" config user.email >/dev/null 2>&1 || id="$id -c user.email=lore@localhost"
-  # shellcheck disable=SC2086
-  git -C "$wt" $id commit -q -m "$msg" -- "$@" >/dev/null 2>&1 || return 1
-  COMMIT_OUTCOME=applied
+  lore_redact_commit "$wt" "$wt" "$msg" "$@" || rc=$?
+  case "$rc" in
+    0) COMMIT_OUTCOME=applied ;;
+    3) ;;
+    *) return 1 ;;
+  esac
 }
 
 FOLD_APPLIED=0

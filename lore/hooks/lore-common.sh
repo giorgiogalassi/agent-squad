@@ -1150,9 +1150,9 @@ lore_vault_del_refusal() {
 # on the other side the whole call is refused (10) and no file is touched. Never fails the
 # caller; on a worktree failure the change stays uncommitted.
 lore_vault_commit() {
-  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc why _m union log src held ok
+  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _wrc why _m union log src held ok
   local failed=$'\n'
-  local -a known addable want
+  local -a want
   shift 3
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
@@ -1281,42 +1281,26 @@ lore_vault_commit() {
   for p in "$@"; do
     case "$failed" in *$'\n'"$p"$'\n'*) ;; *) want[${#want[@]}]="$p" ;; esac
   done
-  # The worktree as it will be committed: the guard above only saw the worktrees git listed.
-  # An empty list would make the guard judge the whole index.
-  [ "$root" = "$v" ] || [ "${#want[@]}" = 0 ] || lore_redact_guard "$v" "$root" "${want[@]}" || return 10
-  # Add only what git can take: one unknown or ignored path fails the whole `git add` (#662).
-  addable=()
-  for p in ${want[@]+"${want[@]}"}; do
-    # Tracked, or new and not ignored; relative or absolute.
-    [ -z "$(git -C "$root" ls-files -co --exclude-standard -- "$p" 2>/dev/null)" ] || addable[${#addable[@]}]="$p"
-  done
-  if [ "${#addable[@]}" -gt 0 ] && ! git -C "$root" add -- "${addable[@]}" >/dev/null; then
-    echo "squad: git add failed in $root; nothing committed, left uncommitted: ${addable[*]}" >&2
-    return 1
+  # The guards above judge before files move; this one judges and commits the same index.
+  # One unknown or ignored path adds nothing and stops no other (#662).
+  local rc=3
+  if [ "${#want[@]}" -gt 0 ]; then
+    rc=0; lore_redact_commit "$v" "$root" "$msg" "${want[@]}" || rc=$?
   fi
-  # Commit what is staged, deletions included.
-  known=()
-  for p in ${want[@]+"${want[@]}"}; do
-    [ -z "$(git -C "$root" diff --cached --name-only -- "$p" 2>/dev/null)" ] || known[${#known[@]}]="$p"
-  done
+  case "$rc" in
+    0) return 0 ;;
+    10) return 10 ;;
+    3) ;;
+    *) echo "squad: git commit failed in $root; left uncommitted: ${want[*]}" >&2
+       return 1 ;;
+  esac
   # Nothing to commit in the resolved root (#705): the write went to another worktree, or
   # the paths are unchanged. Exit 10 instead of reporting success.
-  if [ "${#known[@]}" = 0 ]; then
-    # A file that could not be taken is a failure, never "nothing to commit".
-    [ "$failed" = $'\n' ] || return 1
-    echo "squad: no change to commit in $root for: $*; nothing committed" >&2
-    COMMIT_NOTHING=1
-    return 10
-  fi
-  # No git identity (fresh CI runner) would fail the commit silently.
-  git -C "$root" config user.name >/dev/null 2>&1 || _id="$_id -c user.name=lore"
-  git -C "$root" config user.email >/dev/null 2>&1 || _id="$_id -c user.email=lore@localhost"
-  # shellcheck disable=SC2086
-  if ! git -C "$root" $_id commit -q -m "$msg" -- "${known[@]}" >/dev/null; then
-    echo "squad: git commit failed in $root; left uncommitted: ${known[*]}" >&2
-    return 1
-  fi
-  return 0
+  # A file that could not be taken is a failure, never "nothing to commit".
+  [ "$failed" = $'\n' ] || return 1
+  echo "squad: no change to commit in $root for: $*; nothing committed" >&2
+  COMMIT_NOTHING=1
+  return 10
 }
 
 # lore_vault_left <path> <dir>...: 0 when no checkout <dir> holds an uncommitted change of

@@ -255,59 +255,122 @@ lore_redact_new() {
   rm -f "$tmp"
 }
 
-# lore_redact_guard <vault> <root> <path>...: fail closed before a commit of <path>s in the
-# checkout <root>. Looks at what the commit would add (added lines, new and renamed paths),
-# through a throwaway index: no file and no real index entry changes. 0 clean, 10 refused
-# (REDACT_BLOCKED=<path>:<line> on stderr, line 0 for the path itself), also when any step of
-# the check fails. A refusal is kept for the next session start. A local-only project's own
-# folder is exempt: writers leave its files unredacted.
-lore_redact_guard() {
-  local v="$1" root="$2" terms d p found gd
-  local skip=()
+# lore_commit_index <root> <index> <path>...: the one answer to "what does a commit of
+# <path>s in <root> hold". Builds it in the throwaway <index>: HEAD plus the worktree state of
+# every file a <path> selects that is in HEAD, in the real index (force-added too), or new and
+# not ignored. A path that selects nothing here adds nothing. The guard judges this index and
+# lore_redact_commit commits it, never the paths again.
+lore_commit_index() {
+  local root="$1" idx="$2" p
   shift 2
-  terms="$(lore_redact_terms "$v" "$root")" || { echo "lore: commit refused: the redaction guard cannot build its term list" >&2; return 10; }
-  [ -n "$terms" ] || return 0
+  if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    GIT_INDEX_FILE="$idx" git -C "$root" read-tree HEAD || return 1
+  fi
+  for p in "$@"; do
+    # Non-zero: a path outside this checkout, which this commit cannot hold.
+    GIT_INDEX_FILE="$idx" git -C "$root" ls-files -z -- "$p" 2>/dev/null
+    git -C "$root" ls-files -z -co --exclude-standard -- "$p" 2>/dev/null
+  done > "$idx.list"
+  # update-index takes file names, not pathspecs, and no ignore rule applies to them.
+  GIT_INDEX_FILE="$idx" git -C "$root" update-index --add --remove --replace -z --stdin < "$idx.list" >/dev/null 2>&1
+}
+
+# lore_redact_judge <vault> <root> <term set>: (run in a subshell) <path>:<line> of each match that the index in
+# GIT_INDEX_FILE adds to HEAD (added lines, new and renamed paths). Non-zero: not checked.
+# A local-only project's own folder is exempt: writers leave its files unredacted.
+lore_redact_judge() {
+  local v="$1" root="$2" terms="$3" p f dir names refs="" links="" ids=""
+  local skip=()
+  set -o pipefail
+  names="$(lore_local_names "$(lore_redact_main "$v")")" || return 1
   while IFS= read -r p; do
     [ -z "$p" ] || skip[${#skip[@]}]=":(exclude,literal)projects/$p"
-  done < <(lore_local_names "$(lore_redact_main "$v")")
+  done <<< "$names"
+  names="$(git -C "$root" -c core.quotePath=false diff --cached --no-renames --name-only)" || return 1
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    dir=""; case "$p" in (*/*) dir="${p%/*}/" ;; esac
+    links="$links$(git -C "$root" show "HEAD:$p" 2>/dev/null | grep -oE '\]\([^)]*\)|\[\[[^]|]*|https?://[^ )>]+' | DIR="$dir" awk '{ print ENVIRON["DIR"] "\t" $0 }')"$'\n'
+    case "$p" in
+      (*decisions.md|*decisions-archive.md)
+        # A failed read leaves fewer entries known, which only refuses more.
+        for f in "${dir}decisions.md" "${dir}decisions-archive.md"; do
+          git -C "$root" cat-file -e "HEAD:$f" 2>/dev/null || continue
+          ids="$ids$(git -C "$root" show "HEAD:$f" | bash "${BASH_SOURCE[0]%/*}/decisions-lint.sh" ids - | DIR="$dir" awk '{ print ENVIRON["DIR"] "\t" $0 }')"$'\n'
+        done
+        if git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null; then
+          refs="$refs$(git -C "$root" show "HEAD:$p" | sed -n -E 's/[[:space:]]+$//; s/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /p')"$'\n' || return 1
+        fi ;;
+    esac
+  done <<< "$names"
+  # Exclude magic must work under a caller's GIT_LITERAL_PATHSPECS (#922): taken literally,
+  # these would select nothing.
+  GIT_LITERAL_PATHSPECS=0 git -C "$root" -c core.quotePath=false diff --cached -M --no-color --no-ext-diff --no-textconv \
+    --src-prefix=a/ --dst-prefix=b/ -U0 -- ${skip[@]+"${skip[@]}"} | LR_REFS="$refs" LR_LINKS="$links" LR_IDS="$ids" lore_redact_awk diff "$terms" || return 1
+  GIT_LITERAL_PATHSPECS=0 git -C "$root" -c core.quotePath=false diff --cached -M --name-only --diff-filter=AR -- ${skip[@]+"${skip[@]}"} \
+    | lore_redact_awk paths "$terms"
+}
+
+# lore_redact_run <message> <vault> <root> <path>...: build the index of a commit of <path>s,
+# judge it and, with a <message>, commit that very index: a line written after the check is not
+# in the commit. Without a message only the check runs. 0 clean or committed, 3 nothing to
+# commit, 1 failed, 10 refused (REDACT_BLOCKED=<path>:<line> on stderr, line 0 for the path
+# itself), also when any step of the check fails. A refusal is kept for the next session start.
+lore_redact_run() {
+  local msg="$1" v="$2" root="$3" terms d found="" gd rc=0
+  shift 3
+  terms="$(lore_redact_terms "$v" "$root")" || { echo "lore: commit refused: the redaction guard cannot build its term list" >&2; return 10; }
+  [ -n "$terms$msg" ] || return 0
   d="$(mktemp -d "${TMPDIR:-/tmp}/lore-guard.XXXXXX")" || { echo "lore: commit refused: cannot create a temp dir for the redaction guard" >&2; return 10; }
-  found="$(
-    set -o pipefail
-    export GIT_INDEX_FILE="$d/index"
-    refs=""; links=""; ids=""
-    if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then git -C "$root" read-tree HEAD || exit 1; fi
-    # One path at a time: a path this checkout would not commit must not stop the others.
-    for p in "$@"; do
-      if [ ! -e "$root/$p" ]; then
-        [ -n "$(git -C "$root" ls-files -- "$p")" ] || continue
-      fi
-      GIT_LITERAL_PATHSPECS=0 git -C "$root" check-ignore -q -- "$p" 2>/dev/null && continue
-      git -C "$root" add -A -- "$p" >/dev/null 2>&1 || exit 1
-      dir=""; case "$p" in (*/*) dir="${p%/*}/" ;; esac
-      links="$links$(git -C "$root" show "HEAD:$p" 2>/dev/null | grep -oE '\]\([^)]*\)|\[\[[^]|]*|https?://[^ )>]+' | DIR="$dir" awk '{ print ENVIRON["DIR"] "\t" $0 }')"$'\n'
-      case "$p" in
-        (*decisions.md|*decisions-archive.md)
-          # A failed read leaves fewer entries known, which only refuses more.
-          for f in "${dir}decisions.md" "${dir}decisions-archive.md"; do
-            git -C "$root" cat-file -e "HEAD:$f" 2>/dev/null || continue
-            ids="$ids$(git -C "$root" show "HEAD:$f" | bash "${BASH_SOURCE[0]%/*}/decisions-lint.sh" ids - | DIR="$dir" awk '{ print ENVIRON["DIR"] "\t" $0 }')"$'\n'
-          done
-          if git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null; then
-            refs="$refs$(git -C "$root" show "HEAD:$p" | sed -n -E 's/[[:space:]]+$//; s/^## (\[[0-9-]+\]) (\[rule\] )?/\1 /p')"$'\n' || exit 1
-          fi ;;
-      esac
-    done
-    git -C "$root" -c core.quotePath=false diff --cached -M --no-color --no-ext-diff --no-textconv \
-      --src-prefix=a/ --dst-prefix=b/ -U0 -- "$@" ${skip[@]+"${skip[@]}"} | LR_REFS="$refs" LR_LINKS="$links" LR_IDS="$ids" lore_redact_awk diff "$terms" || exit 1
-    git -C "$root" -c core.quotePath=false diff --cached -M --name-only --diff-filter=AR -- "$@" ${skip[@]+"${skip[@]}"} \
-      | lore_redact_awk paths "$terms"
-  )" || found="(check failed):0"
+  if ! lore_commit_index "$root" "$d/index" "$@"; then
+    if [ -n "$terms" ]; then found="(check failed):0"; else rc=1; fi
+  elif [ -n "$terms" ]; then
+    found="$(GIT_INDEX_FILE="$d/index" lore_redact_judge "$v" "$root" "$terms")" || found="(check failed):0"
+  fi
+  if [ -n "$found" ]; then
+    echo "lore: commit refused: a local-only or client name would be committed, or the check failed; remove it and retry" >&2
+    printf '%s\n' "$found" | sed 's/^/REDACT_BLOCKED=/' >&2
+    gd="$(lore_git_common_dir "$root")" && [ -n "$gd" ] && printf '%s\n' "$found" | paste -sd' ' - > "$gd/lore-redact-refused"
+    rc=10
+  elif [ "$rc" = 0 ] && [ -n "$msg" ]; then
+    lore_commit_checked "$root" "$d/index" "$msg" || rc=$?
+  fi
   rm -rf "$d"
-  [ -n "$found" ] || return 0
-  echo "lore: commit refused: a local-only or client name would be committed, or the check failed; remove it and retry" >&2
-  printf '%s\n' "$found" | sed 's/^/REDACT_BLOCKED=/' >&2
-  gd="$(lore_git_common_dir "$root")" && [ -n "$gd" ] && printf '%s\n' "$found" | paste -sd' ' - > "$gd/lore-redact-refused"
-  return 10
+  return "$rc"
+}
+
+# lore_commit_checked <root> <index> <message>: commit <index> as it is, then level the real
+# index for the committed files. 0 committed, 3 nothing to commit, 1 failed.
+lore_commit_checked() {
+  local root="$1" idx="$2" msg="$3" id=()
+  GIT_INDEX_FILE="$idx" git -C "$root" diff --cached --quiet 2>/dev/null
+  case $? in 0) return 3 ;; 1) ;; *) return 1 ;; esac
+  # As a partial commit would: not in the middle of a merge, and not when the real index
+  # cannot be written afterwards.
+  if git -C "$root" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \
+     || git -C "$root" rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1 \
+     || (cd "$root" && [ -e "$(git rev-parse --git-path index.lock)" ]); then
+    echo "lore: a merge or cherry-pick is in progress, or index.lock exists, in $root" >&2
+    return 1
+  fi
+  # No git identity (fresh CI runner) would fail the commit silently.
+  git -C "$root" config user.name >/dev/null 2>&1 || id+=(-c user.name=lore)
+  git -C "$root" config user.email >/dev/null 2>&1 || id+=(-c user.email=lore@localhost)
+  GIT_INDEX_FILE="$idx" git -C "$root" ${id[@]+"${id[@]}"} commit -q -m "$msg" >/dev/null || return 1
+  git -C "$root" diff-tree -r -z --root --no-renames --no-commit-id --name-only HEAD \
+    | GIT_LITERAL_PATHSPECS=1 xargs -0 git -C "$root" reset -q HEAD -- >/dev/null
+  return 0
+}
+
+# lore_redact_guard <vault> <root> <path>...: fail closed before anything is moved for a commit
+# of <path>s in the checkout <root>. No file and no real index entry changes. 0 or 10.
+lore_redact_guard() { lore_redact_run "" "$@"; }
+
+# lore_redact_commit <vault> <root> <message> <path>...: check and commit (lore_redact_run).
+lore_redact_commit() {
+  local v="$1" root="$2" msg="$3"
+  shift 3
+  lore_redact_run "$msg" "$v" "$root" "$@"
 }
 
 # lore_redact_scan <vault>: REDACT_LEAK=<path>:<line> of every match in a file tracked on HEAD
