@@ -296,6 +296,36 @@ for w in noln nocp; do
   check "$w: nothing left in the worktree" "" "$(git -C "$(vwt "$d")" status --porcelain)"
 done
 
+# An ordinary file whose worktree copy (ordcp) or saved copy (ordsave) fails half written.
+mkdir -p "$TMPROOT/ordcp" "$TMPROOT/ordsave"
+printf '#!/bin/sh\ncase "$*" in */vault/projects/p/session.log\ */worktrees/*) echo partial > "$2"; exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$TMPROOT/ordcp/cp"
+printf '#!/bin/sh\ncase "$*" in */worktrees/*/session.log\ *.ours.*) echo partial > "$2"; exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$TMPROOT/ordsave/cp"
+chmod +x "$TMPROOT/ordcp/cp" "$TMPROOT/ordsave/cp"
+# pcommit <fixdir> <path>...: `lore commit` of project p; output as in rootcommit.
+pcommit() {
+  local d="$1"; shift
+  bash "$H/../lore/hooks/lore" commit --vault "$d/vault" --project p --message m --paths "$@" >"$d/out" 2>"$d/err" </dev/null
+}
+log=projects/p/session.log
+for w in ordcp ordsave; do
+  d="$(mkfix "$w" pr)"
+  echo base > "$d/vault/$log"
+  git -C "$d/vault" add -A; git -C "$d/vault" commit -q -m log; git -C "$d/vault" push -q origin main 2>/dev/null
+  echo first >> "$d/vault/projects/p/status.md"; pcommit "$d" projects/p/status.md
+  wt="$(ls -d "$d"/vault/.claude/worktrees/lore-p-*)"; held=base
+  [ "$w" = ordsave ] && { echo wt-write >> "$wt/$log"; held="base wt-write"; }
+  echo local-line >> "$d/vault/$log"; echo second >> "$d/vault/projects/p/status.md"
+  PATH="$TMPROOT/$w:$PATH" pcommit "$d" "$log" projects/p/status.md; rc=$?
+  check "$w: exit 0" 0 "$rc"
+  check "$w: the checkout keeps the line" "base local-line" "$(flat "$d/vault/$log")"
+  check "$w: the worktree file is unchanged" "$held" "$(flat "$wt/$log")"
+  has "$w: the other file is committed" second "$(git -C "$wt" show HEAD:projects/p/status.md)"
+  has "$w: the failed file is named" "cannot copy $log" "$(cat "$d/err")"
+  pcommit "$d" "$log"; rc=$?
+  check "$w: next commit exit 0" 0 "$rc"
+  check "$w: next commit takes the line" "$held local-line" "$(git -C "$wt" show HEAD:$log | tr '\n' ' ' | sed 's/ $//')"
+done
+
 # git commit fails after the file was replaced: the line waits in the session worktree.
 d="$(rootfix rootnocommit pr)"
 printf '#!/bin/sh\nexit 1\n' > "$d/vault/.git/hooks/pre-commit"; chmod +x "$d/vault/.git/hooks/pre-commit"

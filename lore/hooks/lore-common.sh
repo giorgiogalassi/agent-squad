@@ -1195,7 +1195,13 @@ lore_vault_commit() {
       fi
       mkdir -p "$(dirname "$wt/$p")"
       rm -f "$ours"
-      [ ! -f "$wt/$p" ] || cp "$wt/$p" "$ours"
+      if [ -f "$wt/$p" ] && ! cp "$wt/$p" "$ours"; then
+        # Without the saved copy a restore would lose the worktree file: touch neither file.
+        echo "squad: cannot copy $p into $wt; left uncommitted" >&2
+        rm -f ${held:+"$held.snap"}
+        failed="$failed$p"$'\n'
+        continue
+      fi
       git -C "$v" show "HEAD:$p" > "$base" 2>/dev/null || : > "$base"
       if [ -f "$wt/$p" ] && ! cmp -s "$wt/$p" "$base" && ! cmp -s "$wt/$p" "$src"; then
         if ! git merge-file -p "$ours" "$base" "$src" > "$wt/$p" 2>/dev/null; then

@@ -148,10 +148,11 @@ verbs (`summary`, `resolve`) follow the contract above.
   the message text; the writers that call `lore commit` (`lore decide`,
   `journal-pointer`, `map`, `check --fix`) treat `COMMIT=none` as unchanged:
   `OUTCOME=unchanged`, `CHANGED=no` where they emit it, exit 0, and fail on any
-  other exit 10 as before), 20 not a git repository, `git add` or `git commit` failed, a
-  registered root file that could not be held or copied with nothing else committed (never
-  `COMMIT=none`), the session-start fetch timed out, lock wait timed out
-  (`LORE_LOCK_WAIT` seconds, default 60) or commit failed. A stale lock (dead
+  other exit 10 as before), 20 not a git repository, `git add` or `git commit` failed,
+  the session-start fetch timed out, lock wait timed out
+  (`LORE_LOCK_WAIT` seconds, default 60) or commit failed. Exit 20 also covers a file
+  that could not be held or copied, when the call committed nothing else. That case never
+  prints `COMMIT=none`. A stale lock (dead
   pid, or older than 10 minutes) is broken with a stderr notice. Uncommitted
   changes in a landed session worktree are carried to the new session worktree
   and the old worktree is dropped (`squad: carried uncommitted changes from <old>
