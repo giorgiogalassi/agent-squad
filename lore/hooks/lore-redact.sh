@@ -261,10 +261,13 @@ lore_redact_new() {
 # not ignored. A path that selects nothing here adds nothing. The guard judges this index and
 # lore_redact_commit commits it, never the paths again.
 lore_commit_index() {
-  local root="$1" idx="$2" p
+  local root="$1" idx="$2" p head
   shift 2
-  if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then
-    GIT_INDEX_FILE="$idx" git -C "$root" read-tree HEAD || return 1
+  # <index>.head: the commit this index is built on (empty: none yet).
+  head="$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)"
+  printf '%s' "$head" > "$idx.head" || return 1
+  if [ -n "$head" ]; then
+    GIT_INDEX_FILE="$idx" git -C "$root" read-tree "$head" || return 1
   fi
   for p in "$@"; do
     # Non-zero: a path outside this checkout, which this commit cannot hold.
@@ -345,6 +348,11 @@ lore_commit_checked() {
   local root="$1" idx="$2" msg="$3" id=()
   GIT_INDEX_FILE="$idx" git -C "$root" diff --cached --quiet 2>/dev/null
   case $? in 0) return 3 ;; 1) ;; *) return 1 ;; esac
+  # <index> is a whole tree: on a HEAD that moved since, it would undo what moved it.
+  if [ "$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)" != "$(cat "$idx.head")" ]; then
+    echo "lore: HEAD of $root moved during the commit; retry" >&2
+    return 1
+  fi
   # As a partial commit would: not in the middle of a merge, and not when the real index
   # cannot be written afterwards.
   if git -C "$root" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \

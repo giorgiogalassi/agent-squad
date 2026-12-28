@@ -672,6 +672,13 @@ out="$(do_commit projects/p/n.md)"; rc=$?
 check "merge in progress: exit 20" 20 "$rc"
 check "merge in progress: nothing committed" "$B0" "$(git -C "$W" rev-parse HEAD)"
 rm -f "$W/.git/MERGE_HEAD"
+# Another commit lands while the guard runs: it is not undone.
+tree; echo mine > "$W/projects/p/n.md"; mkdir -p "$TMP/moved-git"
+printf '#!/bin/sh\ncase "$*" in *"diff --cached --quiet"*) (unset GIT_INDEX_FILE; "%s" -C "%s" commit -q --allow-empty -m other) ;; esac\nexec "%s" "$@"\n' "$(command -v git)" "$W" "$(command -v git)" > "$TMP/moved-git/git"
+chmod +x "$TMP/moved-git/git"
+out="$(PATH="$TMP/moved-git:$PATH" do_commit projects/p/n.md)"; rc=$?
+check "HEAD moved: exit 20" 20 "$rc"
+check "HEAD moved: the other commit stays on top" "other" "$(git -C "$W" log -1 --format=%s)"
 V="$TMP/b6n"; mkdir -p "$V/projects/p"; git -C "$V" init -q; printf 'lore-config.local.json\n' >> "$V/.git/info/exclude"
 printf '{"clients":["acme-shop"]}\n' > "$V/lore-config.local.json"
 echo "acme-shop here" > "$V/projects/p/n.md"
