@@ -208,6 +208,15 @@ if [ -n "$SQUAD_COMMON_OK" ] && git -C "$VAULT" rev-parse --git-dir >/dev/null 2
     SIGNALS="${SIGNALS}Vault checkout is on ${_vcur:-a detached HEAD}, not $_vdef: vault writes are refused until it is back on $_vdef${NL}"
   fi
 fi
+# A commit refused by the redaction guard (#865), often at SessionEnd where its output is lost.
+# Shown once; a later refusal writes it again.
+if [ -n "$SQUAD_COMMON_OK" ]; then
+  _vrg="$(lore_git_common_dir "$VAULT" 2>/dev/null)/lore-redact-refused"
+  if [ -f "$_vrg" ]; then
+    SIGNALS="${SIGNALS}A vault commit was refused for a local-only or client name, or because it could not be checked, files left uncommitted: $(head -n 1 "$_vrg")${NL}"
+    rm -f "$_vrg"
+  fi
+fi
 # Vault push (#427): show a failed last push, and retry in the background when the
 # last push failed or a lore/* session branch is ahead of its remote tip (a push killed
 # at SessionEnd). Detached: orientation never waits on the network.
@@ -258,7 +267,8 @@ commit_root_files() {
     && git -C "$VAULT" remote get-url origin >/dev/null 2>&1 || return 0
   err="$(LORE_FETCH_BOUNDED=1 LORE_LOCK_WAIT=3 GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 bash "$HOOK_DIR/lore" commit --vault "$VAULT" \
     --vault-level --message "[lore] root files" --paths "${changed[@]}" 2>&1 >/dev/null </dev/null)" \
-    || { case "$err" in *"vault fetch timed out"*) err="vault fetch timed out" ;; esac
+    || { case "$err" in *"vault fetch timed out"*) err="vault fetch timed out" ;;
+                      *REDACT_BLOCKED=*) err="the redaction guard refused them (a local-only or client name, or a failed check)" ;; esac
          ROOT_FILES_NOTE="root files not committed: ${err##*$'\n'}"; }
 }
 if [ -n "$SQUAD_COMMON_OK" ]; then

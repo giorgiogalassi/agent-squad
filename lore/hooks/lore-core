@@ -172,7 +172,7 @@ cmd_commit() {
   commit_locked "$vault" "$proj" "$msg" "${paths[@]}" || {
     _crc=$?
     [ "$_crc" = 10 ] && [ "$COMMIT_NOTHING" = 1 ] && lore_emit COMMIT none
-    [ "$_crc" = 10 ] && lore_fail 10 "nothing committed (vault checkout off its default branch ($(lore_vault_mode_word "$vault")), a carry-over conflict, or no change in the paths; see stderr above)"
+    [ "$_crc" = 10 ] && lore_fail 10 "nothing committed (vault checkout off its default branch ($(lore_vault_mode_word "$vault")), a carry-over conflict, a local-only or client name in the change, or no change in the paths; see stderr above)"
     lore_fail 20 "vault commit failed; change left uncommitted"
   }
   # Release the commit lock first: the push never runs under it (#679).

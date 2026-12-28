@@ -96,6 +96,7 @@ case "$VERB" in
     # Callers pass lines with or without the leading "[ID] ": never doubled.
     case "$LINE" in "[$ISSUE] "*|"[#$ID] "*|"[$ID] "*) LINE="${LINE#* }" ;; esac
     OUTLINE="[$ISSUE] $LINE"; case "$ISSUE" in \[*) OUTLINE="$ISSUE $LINE" ;; esac
+    OUTLINE="$(lore_redact_text "$V" "$PROJ" "$OUTLINE")"
     if [ -f "$CUR" ]; then
       PRN="$(printf '%s' "$LINE" | sed -n 's/^\([0-9-]\{10\} \)\{0,1\}resolved\. PR: #\([0-9][0-9]*\).*/\2/p')"
       if [ -n "$PRN" ]; then

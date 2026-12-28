@@ -19,6 +19,10 @@
 # Directory of this file (lore/hooks/).
 LORE_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Name redaction: lore-redact.sh (#865).
+# shellcheck source=lore-redact.sh
+. "$LORE_HOOKS_DIR/lore-redact.sh"
+
 # lore_squad_path <script>: print the path of a squad script installed beside the plugin
 # (claude/hooks/<script> or claude/core/hooks/<script>) and return 0; return 1 when it is
 # not there (Lore used alone). The single place Lore looks outside its own directory.
@@ -183,7 +187,8 @@ EOF_PATTERNS
 # folder (a local-only project, #351), so its name must stay out of tracked files.
 lore_local_only() {
   [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 1
-  git -C "$1" check-ignore -q "projects/$2/status.md" >/dev/null 2>&1
+  # git check-ignore dies under GIT_LITERAL_PATHSPECS=1, which a caller may have set.
+  GIT_LITERAL_PATHSPECS=0 git -C "$1" check-ignore -q "projects/$2/status.md" >/dev/null 2>&1
 }
 
 # lore_known_projects <vault>: the project slugs a decision may target (#820), one per line,
@@ -214,14 +219,24 @@ lore_closest_projects() {
 
 # lore_shared_projects <vault>: project names on stdin, the non-local-only ones on
 # stdout; one git call, since a fork per project breaks the vault-check time budget.
+# Non-zero, with nothing on stdout, when git cannot tell: that is not "none ignored" (#865).
+# Outside a git repository nothing is ignored.
 lore_shared_projects() {
-  local names ign
+  local names ign rc=0
   names="$(cat)"; [ -n "$names" ] || return 0
   ign="$(printf '%s\n' "$names" | sed 's|.*|projects/&/status.md|' \
-    | git -C "$1" check-ignore --stdin 2>/dev/null | sed 's|^projects/||; s|/status.md$||')"
+    | GIT_LITERAL_PATHSPECS=0 git -C "$1" -c core.quotePath=false check-ignore --stdin 2>/dev/null)" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    if [ -e "$1/.git" ] || git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
+      echo "lore: git check-ignore failed (exit $rc); cannot tell which projects are local-only" >&2
+      return 1
+    fi
+    ign=""
+  fi
+  ign="$(printf '%s\n' "$ign" | sed 's|^projects/||; s|/status.md$||')" || return 1
   [ -n "$ign" ] || { printf '%s\n' "$names"; return 0; }
   printf '%s\n' "$names" | grep -vxF "$ign"
-  return 0
+  [ $? -le 1 ]
 }
 
 # lore_status_cfg <vault> <project> <key>: the status budget key `status.<key>` (#849) as a
@@ -1127,6 +1142,13 @@ lore_vault_del_refusal() {
     || echo "$p is deleted in the vault checkout but changed in $wt; nothing committed, both left as they are. $drop$keep"
 }
 
+# lore_skip_worktree <root> <path>: <path> selects index entries and all are skip-worktree.
+lore_skip_worktree() {
+  local out
+  out="$(git -C "$1" ls-files -t -- "$2" 2>/dev/null)"
+  [ -n "$out" ] && ! printf '%s\n' "$out" | grep -qv '^S '
+}
+
 # lore_vault_commit <vault> <project> <message> <path>...: commit vault-relative
 # paths by pathspec. Direct mode commits in the vault. PR mode moves the written
 # files onto the session branch (3-way merged with that branch's earlier commits),
@@ -1135,13 +1157,25 @@ lore_vault_del_refusal() {
 # on the other side the whole call is refused (10) and no file is touched. Never fails the
 # caller; on a worktree failure the change stays uncommitted.
 lore_vault_commit() {
-  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc why _m union log src held ok
+  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _wrc why _m union log src held ok
   local failed=$'\n'
-  local -a known addable
+  local -a want
   shift 3
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
   lore_vault_offdefault "$v" && off=1
+  # Redaction guard (#865), before any file moves: the pending changes of the checkout and,
+  # in PR mode, of the session worktrees. A refusal leaves files and indexes as they are.
+  if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
+    while IFS= read -r wt; do
+      [ -n "$wt" ] || continue
+      lore_redact_guard "$v" "$wt" "$@" || return 10
+    done < <(lore_vault_wt_existing "$v" "$proj" 2>/dev/null)
+    [ "$off" = 1 ] || lore_redact_guard "$v" "$v" "$@" || return 10
+  else
+    lore_redact_guard "$v" "$v" "$@" || return 10
+  fi
+  msg="$(lore_redact_msg "$v" "$proj" "$msg")" || { echo "lore: commit refused: the commit message cannot be redacted" >&2; return 10; }
   if ! lore_local_only "$v" "$proj" && lore_vault_pr_mode_any "$v"; then
     if [ "$off" = 1 ]; then
       # Off the default branch (#422) the checkout belongs to another session: only
@@ -1169,6 +1203,7 @@ lore_vault_commit() {
     base="$wt.base.$$"; ours="$wt.ours.$$"
     # Every path is checked before any of them is moved.
     for p in "$@"; do
+      lore_skip_worktree "$v" "$p" && continue
       why="$(lore_vault_del_refusal "$v" "$wt" "$p")"
       [ -z "$why" ] && continue
       echo "squad: $why" >&2
@@ -1176,6 +1211,8 @@ lore_vault_commit() {
       return 10
     done
     for p in "$@"; do
+      # Flagged skip-worktree in the checkout: its local edit or absence is not a write.
+      lore_skip_worktree "$v" "$p" && continue
       if [ ! -e "$v/$p" ]; then
         # Deleted in the checkout: carried like an edit.
         lore_vault_in_head "$v" "$p" || continue
@@ -1223,6 +1260,12 @@ lore_vault_commit() {
         if [ -f "$ours" ]; then cp "$ours" "$wt/$p"; else rm -f "$wt/$p"; fi
         rm -f "$wt/$p.m" ${held:+"$held.snap"}
         failed="$failed$p"$'\n'
+      elif [ -n "$held" ] && ! lore_redact_guard "$v" "$wt" "$p"; then
+        # The snapshot is what would be committed, and it can hold lines written after the
+        # first guard (#865): refused before the checkout file is replaced, so it keeps them.
+        if [ -f "$ours" ]; then cp "$ours" "$wt/$p"; else rm -f "$wt/$p"; fi
+        rm -f "$held.snap" "$base" "$ours"
+        return 10
       elif [ -n "$held" ]; then
         if git -C "$v" cat-file -e "HEAD:$p" 2>/dev/null; then
           cp "$base" "$held.new" && mv -f "$held.new" "$v/$p" && git -C "$v" reset -q HEAD -- "$p" >/dev/null 2>&1
@@ -1243,41 +1286,43 @@ lore_vault_commit() {
     echo "squad: vault checkout is on ${cur:-a detached HEAD}, not its default branch ($(lore_vault_default_branch "$v")), and the vault is in direct mode; nothing committed" >&2
     return 10
   fi
-  # Add only what git can take: one unknown or ignored path fails the whole `git add` (#662).
-  addable=()
+  # The paths left out above are no part of the commit, so no part of its check either.
+  want=()
   for p in "$@"; do
-    case "$failed" in *$'\n'"$p"$'\n'*) continue ;; esac
-    # Tracked, or new and not ignored; relative or absolute.
-    [ -z "$(git -C "$root" ls-files -co --exclude-standard -- "$p" 2>/dev/null)" ] || addable[${#addable[@]}]="$p"
+    case "$failed" in *$'\n'"$p"$'\n'*) ;; *) want[${#want[@]}]="$p" ;; esac
   done
-  if [ "${#addable[@]}" -gt 0 ] && ! git -C "$root" add -- "${addable[@]}" >/dev/null; then
-    echo "squad: git add failed in $root; nothing committed, left uncommitted: ${addable[*]}" >&2
-    return 1
+  # The guards above judge before files move; this one judges and commits the same index.
+  # One unknown or ignored path adds nothing and stops no other (#662).
+  local rc=3
+  if [ "${#want[@]}" -gt 0 ]; then
+    rc=0; lore_redact_commit "$v" "$root" "$msg" "${want[@]}" || rc=$?
   fi
-  # Commit what is staged, deletions included.
-  known=()
-  for p in "$@"; do
-    case "$failed" in *$'\n'"$p"$'\n'*) continue ;; esac
-    [ -z "$(git -C "$root" diff --cached --name-only -- "$p" 2>/dev/null)" ] || known[${#known[@]}]="$p"
-  done
+  case "$rc" in
+    0) return 0 ;;
+    10) return 10 ;;
+    3) ;;
+    *) echo "squad: git commit failed in $root; left uncommitted: ${want[*]}" >&2
+       return 1 ;;
+  esac
   # Nothing to commit in the resolved root (#705): the write went to another worktree, or
   # the paths are unchanged. Exit 10 instead of reporting success.
-  if [ "${#known[@]}" = 0 ]; then
-    # A file that could not be taken is a failure, never "nothing to commit".
-    [ "$failed" = $'\n' ] || return 1
-    echo "squad: no change to commit in $root for: $*; nothing committed" >&2
-    COMMIT_NOTHING=1
-    return 10
-  fi
-  # No git identity (fresh CI runner) would fail the commit silently.
-  git -C "$root" config user.name >/dev/null 2>&1 || _id="$_id -c user.name=lore"
-  git -C "$root" config user.email >/dev/null 2>&1 || _id="$_id -c user.email=lore@localhost"
-  # shellcheck disable=SC2086
-  if ! git -C "$root" $_id commit -q -m "$msg" -- "${known[@]}" >/dev/null; then
-    echo "squad: git commit failed in $root; left uncommitted: ${known[*]}" >&2
-    return 1
-  fi
-  return 0
+  # A file that could not be taken is a failure, never "nothing to commit".
+  [ "$failed" = $'\n' ] || return 1
+  echo "squad: no change to commit in $root for: $*; nothing committed" >&2
+  COMMIT_NOTHING=1
+  return 10
+}
+
+# lore_index_behind <dir> <path>: <path> is committed and only the index of <dir> is not up
+# to date (lore_commit_level failed): the index holds HEAD^'s version, the files are HEAD's.
+lore_index_behind() {
+  local t rc=1
+  git -C "$1" diff --cached --quiet 'HEAD^' -- "$2" 2>/dev/null || return 1
+  t="$(mktemp -d "${TMPDIR:-/tmp}/lore-behind.XXXXXX")" || return 1
+  GIT_INDEX_FILE="$t/index" git -C "$1" read-tree HEAD 2>/dev/null \
+    && [ -z "$(GIT_INDEX_FILE="$t/index" git -C "$1" status --porcelain -- "$2" 2>/dev/null || echo failed)" ] && rc=0
+  rm -rf "$t"
+  return "$rc"
 }
 
 # lore_vault_left <path> <dir>...: 0 when no checkout <dir> holds an uncommitted change of
@@ -1287,7 +1332,7 @@ lore_vault_left() {
   local p="$1" d found=0 left=0
   shift
   for d in "$@"; do
-    if [ -n "$(git -C "$d" status --porcelain -- "$p" 2>/dev/null)" ]; then
+    if [ -n "$(git -C "$d" status --porcelain -- "$p" 2>/dev/null)" ] && ! lore_index_behind "$d" "$p"; then
       echo "squad: $p left uncommitted in $d" >&2; left=1
     elif [ -e "$d/$p" ] || [ -e "$p" -a "${p#"$d/"}" != "$p" ]; then
       [ -z "$(git -C "$d" ls-tree --name-only HEAD -- "$p" 2>/dev/null)" ] || found=1
