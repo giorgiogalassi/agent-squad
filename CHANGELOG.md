@@ -3,6 +3,18 @@
 What changed in the agent-squad plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](JOURNAL.md) and the ADRs.
 
+## 1.56.3 — 2026-12-28
+
+### Fixed
+
+- [#765] Emit the run-state event before the state file changes (#927; closes #765)
+
+## 1.56.2 — 2026-12-28
+
+### Fixed
+
+- [#767] Lore: declare state-dir files and keep local-only ones out of the fold (#925; closes #767)
+
 ## 1.56.1 — 2026-12-24
 
 ### Fixed

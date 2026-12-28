@@ -222,8 +222,8 @@ Verbs so far:
   written), 20 write failure. The vault is `--vault` or `SECOND_BRAIN_PATH`.
 - `fold [--project <p>] [--vault <dir>]`: claims the inbox events (`mv` to
   `inbox/.claimed-<pid>/`), takes the same lock as `commit`, applies them,
-  snapshots the working-state files (`ralph-run.md`, `cody-checkpoint.env`,
-  `progress.txt`) and commits once through the same committer internal. Without
+  snapshots the state directory by glob (see "State-dir files" below) with
+  `status.md` and commits once through the same committer internal. Without
   `--project` every project with an inbox is folded. Claims of dead pids are
   adopted by one atomic rename; recovery goes by event ID (an `applied`
   ledger written right after each effect), so no event is lost and none is applied
@@ -251,6 +251,16 @@ Verbs so far:
   `inbox/quarantine/` with a `.why` file and are never committed. `inbox/` is
   listed in the vault's `.git/info/exclude`, with the rest of the local-only state
   (see "Local-only vault state" in PATH_RESOLUTION.md).
+
+  State-dir files (for plugin authors): `fold` commits **every** regular file at
+  the top level of `STATE_DIR`, whoever wrote it. A file that must stay local
+  has a dotted name, or matches a pattern of `SQUAD_LOCAL_ONLY_PATTERNS`
+  (`lore/hooks/lore-common.sh`; a new pattern is a change to Lore). `fold` also
+  skips `*.tmp.*`, `*.err.*` and `*.stamp-err.*`. Each needs the dot on both
+  sides: `x.tmp` is committed. It skips git-ignored paths and does not enter
+  subdirectories. That does not make a subdirectory local: another commit can
+  take its files. Remove a transient dotted file after use: an untracked one
+  makes the non-forced removal of a session worktree refuse.
 - `push [--vault <dir>] [--no-drop]`: pushes each `lore/*` session branch of the vault and
   opens or updates its PR (wraps `lore_vault_finish`); with `vault_auto_merge`, a
   state-only branch's PR is squash-merged too. `--no-drop` (the post-commit push
@@ -719,15 +729,28 @@ must guard it, because a return of 1 aborts them:
 
 `claude/core/hooks/squad-run.sh run-write|run-row|run-rename|run-status|env-write|where`: the
 `ralph-run.md` and `cody-checkpoint.env` state. Reaches the vault only through `squad_lore`
-(`lore root`, `lore progress append`) and sources nothing under `lore/`. Writes go under the
-`STATE_DIR` of `lore root` (session worktree in a PR-mode vault), first copying the file from
-`lore root --read` when missing; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
+(`lore root`, `lore progress append`, `lore event`) and sources nothing under `lore/`. Writes go under
+the `STATE_DIR` of `lore root` (session worktree in a PR-mode vault), starting from the
+`lore root --read` copy when the write root has none; the next `lore fold` snapshot-commits them. Arguments, `OUTCOME` /
 `CHANGED` keys and exit codes of the `run-*` verbs are those of the former `squad-progress.sh`.
 `where --file run|env` emits `FILE=<path>` (exit 2 without `--file`): the write root's copy first
 (as `squad-progress where` did), the read root's copy only when the write root has none, so a
 vault checkout off its default branch (no write root, exit 10 from `lore root`) still answers from
-the read root. `run-rename` is all-or-nothing: it edits the rows, then appends the progress line
-last, and on any failure puts `ralph-run.md` back as it was. Every row sharing the old `Branch`
+the read root.
+
+`run-write`, `run-status`, `run-row` and `run-rename` each emit one `progress` event; an
+`unchanged` call emits none. The event is emitted before the state file changes (#765). It goes to
+the vault inbox that `lore fold` reads, never to the inbox of a session worktree. Each verb builds
+the new file in a scratch copy and renames it into place last. A refused event is exit 20: state
+file and `progress.txt` are unchanged, and a retry runs the full step. A write that fails after
+the event is also a non-zero exit (20 for the state file, the `lore progress` code for the
+progress line), with the state file unchanged. The event then stays. A retry is safe and emits it
+again: `lore fold` keeps only the newest of the same source, kind and key in one batch; otherwise
+(`run-write` and `run-status` have no key) the line appears twice in `progress.txt` and
+`events.log`, which changes no state.
+
+`run-rename` emits, appends the progress line (which `lore progress` does not repeat), then
+renames; a retry completes a partial call. Every row sharing the old `Branch`
 (a group or chain, #888) gets the new `Branch`, `Head` and, when given, `Base`. Every invocation resolves once
 (`lore root --read` and `lore root`, one call each; `lore resolve` only when `run-rename` needs the
 project root for the Head sha); `run-rename` edits its rows in the same process. `env-write --from <file>`

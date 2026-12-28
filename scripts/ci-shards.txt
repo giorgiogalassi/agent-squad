@@ -57,6 +57,7 @@ squad-1 scripts/test-chisel-config-validate.sh
 squad-1 scripts/test-create-ticket.sh
 squad-1 scripts/test-gh-shim.sh
 squad-1 scripts/test-plugin-version-guard.sh
+squad-1 scripts/test-state-files.sh
 squad-1 scripts/test-prompt-audit-budget.sh
 squad-1 scripts/test-prompt-audit-instr.sh
 squad-1 scripts/test-squad-denials.sh
