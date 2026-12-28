@@ -3,6 +3,12 @@
 What changed in the lore plugin, release by release, for the people who use it.
 The reasons behind each change are in [JOURNAL.md](../JOURNAL.md) and the ADRs.
 
+## 1.11.7 — 2026-12-28
+
+### Fixed
+
+- [#767] Lore: declare state-dir files and keep local-only ones out of the fold (#925; closes #767)
+
 ## 1.11.6 — 2026-12-26
 
 ### Fixed
