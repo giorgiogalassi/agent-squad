@@ -653,7 +653,7 @@ for mode in direct pr in_wt; do
   # A line written after the check is not in the commit.
   tree; echo "plain text" > "$W/projects/p/n.md"
   mkdir -p "$TMP/late-git"
-  printf '#!/bin/sh\ncase "$*" in *" commit -q "*) echo "late acme-shop" >> "%s" ;; esac\nexec "%s" "$@"\n' "$W/projects/p/n.md" "$(command -v git)" > "$TMP/late-git/git"
+  printf '#!/bin/sh\ncase "$*" in *" commit -m "*) echo "late acme-shop" >> "%s" ;; esac\nexec "%s" "$@"\n' "$W/projects/p/n.md" "$(command -v git)" > "$TMP/late-git/git"
   chmod +x "$TMP/late-git/git"
   out="$(PATH="$TMP/late-git:$PATH" do_commit projects/p/n.md)"
   has "$mode, line after the check: committed" "OUTCOME=applied" "$out"
@@ -687,6 +687,102 @@ has "first commit: term refused" "REDACT_BLOCKED=projects/p/n.md:1" "$out"
 echo "plain" > "$V/projects/p/n.md"
 has "first commit: clean committed" "OUTCOME=applied" "$(cm --project p --paths "$V/projects/p/n.md")"
 check "first commit: index level" "" "$(git -C "$V" status --porcelain)"
+
+# B7 (#865): an entry flagged skip-worktree keeps HEAD's version, whatever the checkout holds.
+# Two cases, apart: git drops the flag from a present file once a checkout is sparse.
+# sparse: sub/a.md is outside a sparse checkout. edited: a local edit under the flag.
+flagged() {
+  mkdir -p "$1/projects/p/sub"; echo base > "$1/projects/p/sub/a.md"
+  git -C "$1" add -- projects/p/sub/a.md; git -C "$1" commit -qm flagged
+}
+flag() {
+  case "$2" in
+    sparse) git -C "$1" sparse-checkout set --no-cone '/*' '!/projects/p/sub/' ;;
+    edited) git -C "$1" update-index --skip-worktree projects/p/sub/a.md; echo edit >> "$1/projects/p/sub/a.md" ;;
+  esac
+}
+# only <label> <path>: a call naming only a flagged file commits nothing.
+only() {
+  local at out
+  at="$(git -C "$V" log --all --format=%H | LC_ALL=C sort)"
+  out="$(cm --project p --paths "$2")"
+  hasnt "$1: not applied" "OUTCOME=applied" "$out"
+  check "$1: no commit" "$at" "$(git -C "$V" log --all --format=%H | LC_ALL=C sort)"
+}
+# mixed <label> <checkout> <paths>...: only the new file is committed, HEAD's a.md stays.
+mixed() {
+  local label="$1" w="$2"
+  shift 2
+  echo x > "$w/projects/p/new.md"
+  has "$label: applied" "OUTCOME=applied" "$(cm --project p --paths "$@")"
+  check "$label: only the new file" "A projects/p/new.md" "$(git -C "$w" show --name-status --format= HEAD | tr '\t' ' ')"
+  check "$label: the flagged entry is HEAD's" base "$(git -C "$w" show HEAD:projects/p/sub/a.md 2>&1)"
+}
+for case in sparse edited; do
+  V="$TMP/b7d-$case"; mkcl "$V"; flagged "$V"; start; flag "$V" "$case"
+  only "direct, $case, file" projects/p/sub/a.md
+  only "direct, $case, directory" projects/p/sub
+  mixed "direct, $case" "$V" projects/p
+  # The checkout's flag, a file path: PR mode takes nothing from the checkout for it.
+  V="$TMP/b7p-$case"; mkpr "$V"; flagged "$V"; git -C "$V" push -q origin main 2>/dev/null; start; flag "$V" "$case"
+  only "pr, $case in the checkout, file" projects/p/sub/a.md
+  echo x > "$V/projects/p/other.md"
+  has "pr, $case in the checkout, with a new file: applied" "OUTCOME=applied" "$(cm --project p --paths projects/p/sub/a.md projects/p/other.md)"
+  W="$(SECOND_BRAIN_PATH="$V" bash "$LORE" root --vault "$V" --project p | sed -n 's/^ROOT=//p')"
+  check "pr, $case in the checkout: the flagged entry is HEAD's" base "$(git -C "$W" show HEAD:projects/p/sub/a.md 2>&1)"
+  [ "$case" = sparse ] || check "pr, $case in the checkout: the local edit stays" "base edit" "$(flat "$V/projects/p/sub/a.md")"
+  # The session worktree's flag, a directory path.
+  V="$TMP/b7w-$case"; mkpr "$V"; flagged "$V"; git -C "$V" push -q origin main 2>/dev/null; start
+  W="$(SECOND_BRAIN_PATH="$V" bash "$LORE" root --vault "$V" --project p | sed -n 's/^ROOT=//p')"
+  flag "$W" "$case"
+  mixed "pr, $case in the worktree" "$W" projects/p
+done
+# A new file staged and then flagged is not this commit's either.
+V="$TMP/b7s"; mkcl "$V"; start; echo x > "$V/projects/p/new.md"; echo y > "$V/projects/p/staged.md"
+git -C "$V" add projects/p/staged.md; git -C "$V" update-index --skip-worktree projects/p/staged.md
+has "flagged, staged new: applied" "OUTCOME=applied" "$(cm --project p --paths projects/p)"
+check "flagged, staged new: not committed" "A projects/p/new.md" "$(git -C "$V" show --name-status --format= HEAD | tr '\t' ' ')"
+
+# The commit lands on a HEAD that moved after the last comparison: it is undone.
+V="$TMP/race"; mkcl "$V"; start; echo mine > "$V/projects/p/n.md"; mkdir -p "$TMP/race-git"
+printf '#!/bin/sh\ncase "$*" in *" commit -m "*) (unset GIT_INDEX_FILE; "%s" -C "%s" commit -q --allow-empty -m other) ;; esac\nexec "%s" "$@"\n' "$(command -v git)" "$V" "$(command -v git)" > "$TMP/race-git/git"
+chmod +x "$TMP/race-git/git"
+out="$(PATH="$TMP/race-git:$PATH" cm --project p --paths projects/p/n.md)"; rc=$?
+check "HEAD moved before git commit: exit 20" 20 "$rc"
+has "HEAD moved before git commit: said" "the commit was undone" "$out"
+check "HEAD moved before git commit: only the other commit" "other" "$(git -C "$V" log --format=%s "$BASE..HEAD")"
+check "HEAD moved before git commit: file left" "?? projects/p/n.md" "$(git -C "$V" status --porcelain -- projects/p)"
+
+# The real index cannot be updated after the commit: the commit stands, one line says how.
+V="$TMP/level"; mkcl "$V"; start; echo mine > "$V/projects/p/n.md"; mkdir -p "$TMP/level-git"
+printf '#!/bin/sh\ncase "$*" in *" reset -q HEAD -- "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$TMP/level-git/git"
+chmod +x "$TMP/level-git/git"
+out="$(PATH="$TMP/level-git:$PATH" cm --project p --paths projects/p/n.md)"; rc=$?
+check "index not updated: exit 0" 0 "$rc"
+has "index not updated: applied" "OUTCOME=applied" "$out"
+hasnt "index not updated: not reported as uncommitted" "left uncommitted" "$out"
+fix="$(printf '%s\n' "$out" | sed -n 's/^lore: committed .*; run: //p')"
+has "index not updated: repair command" "reset -q HEAD -- projects/p/n.md" "$fix"
+eval "$fix"
+check "index not updated: the command repairs it" "" "$(git -C "$V" status --porcelain -- projects/p)"
+
+# core.fileMode=false: a staged +x stays in the index.
+V="$TMP/mode"; mkcl "$V"; git -C "$V" config core.filemode false; start
+git -C "$V" update-index --chmod=+x projects/p/status.md; echo more >> "$V/projects/p/status.md"
+has "fileMode=false: applied" "OUTCOME=applied" "$(cm --project p --paths projects/p/status.md)"
+has "fileMode=false: staged +x kept" "100755 " "$(git -C "$V" ls-files -s -- projects/p/status.md)"
+
+# A commit that cannot be built names git's reason, without a protected name.
+V="$TMP/nobuild"; mkcl "$V"; mkdir -p "$V/projects/p/acme"; echo a > "$V/projects/p/acme/a.md"
+git -C "$V" add -A; git -C "$V" commit -qm d; start
+mv "$V/projects/p/acme" "$V/projects/p/moved"; ln -s moved "$V/projects/p/acme"
+out="$(cm --project p --paths projects/p)"; rc=$?
+check "cannot build: exit 10" 10 "$rc"
+has "cannot build: git's reason" "beyond a symbolic link" "$out"
+has "cannot build: not checked" "REDACT_BLOCKED=(check failed):0" "$out"
+hasnt "cannot build: no name" "acme" "$out"
+hasnt "cannot build: no claim about a name" "client name would be committed" "$out"
+check "cannot build: nothing committed" "$BASE" "$(git -C "$V" rev-parse HEAD)"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -1142,6 +1142,13 @@ lore_vault_del_refusal() {
     || echo "$p is deleted in the vault checkout but changed in $wt; nothing committed, both left as they are. $drop$keep"
 }
 
+# lore_skip_worktree <root> <path>: <path> selects index entries and all are skip-worktree.
+lore_skip_worktree() {
+  local out
+  out="$(git -C "$1" ls-files -t -- "$2" 2>/dev/null)"
+  [ -n "$out" ] && ! printf '%s\n' "$out" | grep -qv '^S '
+}
+
 # lore_vault_commit <vault> <project> <message> <path>...: commit vault-relative
 # paths by pathspec. Direct mode commits in the vault. PR mode moves the written
 # files onto the session branch (3-way merged with that branch's earlier commits),
@@ -1196,6 +1203,7 @@ lore_vault_commit() {
     base="$wt.base.$$"; ours="$wt.ours.$$"
     # Every path is checked before any of them is moved.
     for p in "$@"; do
+      lore_skip_worktree "$v" "$p" && continue
       why="$(lore_vault_del_refusal "$v" "$wt" "$p")"
       [ -z "$why" ] && continue
       echo "squad: $why" >&2
@@ -1203,6 +1211,8 @@ lore_vault_commit() {
       return 10
     done
     for p in "$@"; do
+      # Flagged skip-worktree in the checkout: its local edit or absence is not a write.
+      lore_skip_worktree "$v" "$p" && continue
       if [ ! -e "$v/$p" ]; then
         # Deleted in the checkout: carried like an edit.
         lore_vault_in_head "$v" "$p" || continue
@@ -1303,6 +1313,18 @@ lore_vault_commit() {
   return 10
 }
 
+# lore_index_behind <dir> <path>: <path> is committed and only the index of <dir> is not up
+# to date (lore_commit_level failed): the index holds HEAD^'s version, the files are HEAD's.
+lore_index_behind() {
+  local t rc=1
+  git -C "$1" diff --cached --quiet 'HEAD^' -- "$2" 2>/dev/null || return 1
+  t="$(mktemp -d "${TMPDIR:-/tmp}/lore-behind.XXXXXX")" || return 1
+  GIT_INDEX_FILE="$t/index" git -C "$1" read-tree HEAD 2>/dev/null \
+    && [ -z "$(GIT_INDEX_FILE="$t/index" git -C "$1" status --porcelain -- "$2" 2>/dev/null || echo failed)" ] && rc=0
+  rm -rf "$t"
+  return "$rc"
+}
+
 # lore_vault_left <path> <dir>...: 0 when no checkout <dir> holds an uncommitted change of
 # <path> and one of them has it committed (or committed its deletion); else 1, naming on
 # stderr the path and where it was looked for (#662).
@@ -1310,7 +1332,7 @@ lore_vault_left() {
   local p="$1" d found=0 left=0
   shift
   for d in "$@"; do
-    if [ -n "$(git -C "$d" status --porcelain -- "$p" 2>/dev/null)" ]; then
+    if [ -n "$(git -C "$d" status --porcelain -- "$p" 2>/dev/null)" ] && ! lore_index_behind "$d" "$p"; then
       echo "squad: $p left uncommitted in $d" >&2; left=1
     elif [ -e "$d/$p" ] || [ -e "$p" -a "${p#"$d/"}" != "$p" ]; then
       [ -z "$(git -C "$d" ls-tree --name-only HEAD -- "$p" 2>/dev/null)" ] || found=1

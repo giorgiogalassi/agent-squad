@@ -213,7 +213,7 @@ fi
 if [ -n "$SQUAD_COMMON_OK" ]; then
   _vrg="$(lore_git_common_dir "$VAULT" 2>/dev/null)/lore-redact-refused"
   if [ -f "$_vrg" ]; then
-    SIGNALS="${SIGNALS}A vault commit was refused for a local-only or client name, files left uncommitted: $(head -n 1 "$_vrg")${NL}"
+    SIGNALS="${SIGNALS}A vault commit was refused for a local-only or client name, or because it could not be checked, files left uncommitted: $(head -n 1 "$_vrg")${NL}"
     rm -f "$_vrg"
   fi
 fi

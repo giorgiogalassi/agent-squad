@@ -147,7 +147,11 @@ proposals `notes` prints. Older lines are never rewritten.
 Every Lore commit (`commit`, `fold`) redacts its message and first checks what it would add (added lines,
 new and renamed paths, local-only folders excluded). It checks a throwaway index of HEAD plus the worktree
 state of the files the paths select (in HEAD, in the index, force-added ones too, or new and not ignored)
-and commits that index, not the paths, so a line written after the check stays uncommitted. Not counted as added: a line the same commit removes
+and commits that index, not the paths, so a line written after the check stays uncommitted. An entry the
+checkout's index flags skip-worktree (sparse checkout, `update-index --skip-worktree`) is never changed: HEAD's
+version stays, and a call that names only such files has nothing to commit. A commit whose parent is not
+the checked HEAD is undone and fails; if the index cannot be updated after a commit, the commit stands and
+stderr names the `git reset` that repairs it. Not counted as added: a line the same commit removes
 from the same folder (a move, including the archive move of an entry), a link target or URL HEAD already
 holds in that folder, and in a decisions file the anchors, `decisions.md#d-...` fragments and `[date] title`
 references of entries HEAD already holds (also the anchor `lint` derives from such an entry). A match, or a
@@ -157,7 +161,8 @@ message, refuses the commit. The first check runs before any file
 moves. In PR mode the commit in the session worktree is checked again: a registered root file
 refused there keeps its content in the checkout, other files of the call can be left uncommitted in the
 worktree. Stderr lists `REDACT_BLOCKED=<path>:<line>` (line 0: the path; the path is printed redacted;
-`(check failed):0` when the check itself failed), `commit` exits 10, `fold` exits 20 with its events kept,
+`(check failed):0` when the check itself failed; if the commit could not be built, stderr also gives git's
+reason), `commit` exits 10, `fold` exits 20 with its events kept,
 and the next SessionStart says so once. Not checked: binary files, commits made with plain `git`
 (including the index rename of `migrate okf`).
 

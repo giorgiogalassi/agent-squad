@@ -258,8 +258,10 @@ lore_redact_new() {
 # lore_commit_index <root> <index> <path>...: the one answer to "what does a commit of
 # <path>s in <root> hold". Builds it in the throwaway <index>: HEAD plus the worktree state of
 # every file a <path> selects that is in HEAD, in the real index (force-added too), or new and
-# not ignored. A path that selects nothing here adds nothing. The guard judges this index and
-# lore_redact_commit commits it, never the paths again.
+# not ignored. A path that selects nothing here adds nothing. An entry the real index flags
+# skip-worktree (`ls-files -t`: S, a sparse checkout or update-index) keeps HEAD's version.
+# The guard judges this index and lore_redact_commit commits it, never the paths again.
+# Non-zero: not built; <index>.err holds git's reason.
 lore_commit_index() {
   local root="$1" idx="$2" p head
   shift 2
@@ -274,8 +276,21 @@ lore_commit_index() {
     GIT_INDEX_FILE="$idx" git -C "$root" ls-files -z -- "$p" 2>/dev/null
     git -C "$root" ls-files -z -co --exclude-standard -- "$p" 2>/dev/null
   done > "$idx.list"
+  # The throwaway index has no flags, so the flagged names are taken off the list. NUL and
+  # newline swap places, \001 standing in, to filter a -z list with line tools.
+  (set -o pipefail; git -C "$root" ls-files -z -t | tr '\n\0' '\001\n' | LC_ALL=C sed -n 's/^S //p') > "$idx.skip" || return 1
+  if [ -s "$idx.skip" ]; then
+    tr '\n\0' '\001\n' < "$idx.list" | LC_ALL=C grep -a -vxF -f "$idx.skip" | tr '\001\n' '\n\0' > "$idx.kept"
+    mv "$idx.kept" "$idx.list" || return 1
+  fi
   # update-index takes file names, not pathspecs, and no ignore rule applies to them.
-  GIT_INDEX_FILE="$idx" git -C "$root" update-index --add --remove --replace -z --stdin < "$idx.list" >/dev/null 2>&1
+  GIT_INDEX_FILE="$idx" git -C "$root" update-index --add --remove --replace -z --stdin < "$idx.list" >/dev/null 2>"$idx.err" || return 1
+  [ -s "$idx.skip" ] || return 0
+  # --replace drops the entries below a directory that became a file, flagged ones too.
+  if GIT_INDEX_FILE="$idx" git -C "$root" diff --cached --no-renames --name-only -z | tr '\n\0' '\001\n' | LC_ALL=C grep -a -xF -f "$idx.skip" >/dev/null; then
+    echo "error: a file or directory now stands where a skip-worktree entry is" > "$idx.err"
+    return 1
+  fi
 }
 
 # lore_redact_judge <vault> <root> <term set>: (run in a subshell) <path>:<line> of each match that the index in
@@ -320,18 +335,21 @@ lore_redact_judge() {
 # commit, 1 failed, 10 refused (REDACT_BLOCKED=<path>:<line> on stderr, line 0 for the path
 # itself), also when any step of the check fails. A refusal is kept for the next session start.
 lore_redact_run() {
-  local msg="$1" v="$2" root="$3" terms d found="" gd rc=0
+  local msg="$1" v="$2" root="$3" terms d found="" why="" gd rc=0
   shift 3
   terms="$(lore_redact_terms "$v" "$root")" || { echo "lore: commit refused: the redaction guard cannot build its term list" >&2; return 10; }
   [ -n "$terms$msg" ] || return 0
   d="$(mktemp -d "${TMPDIR:-/tmp}/lore-guard.XXXXXX")" || { echo "lore: commit refused: cannot create a temp dir for the redaction guard" >&2; return 10; }
   if ! lore_commit_index "$root" "$d/index" "$@"; then
+    why="$(head -n 1 "$d/index.err" 2>/dev/null)"
+    [ -z "$why" ] || [ -z "$terms" ] || why="$(lore_redact_apply "$terms" "$why")" || why=""
+    echo "lore: commit refused: git cannot build the commit${terms:+, so it was not checked}: ${why:-see the errors above}" >&2
     if [ -n "$terms" ]; then found="(check failed):0"; else rc=1; fi
   elif [ -n "$terms" ]; then
     found="$(GIT_INDEX_FILE="$d/index" lore_redact_judge "$v" "$root" "$terms")" || found="(check failed):0"
   fi
   if [ -n "$found" ]; then
-    echo "lore: commit refused: a local-only or client name would be committed, or the check failed; remove it and retry" >&2
+    [ -n "$why" ] || echo "lore: commit refused: a local-only or client name would be committed, or the check failed; remove it and retry" >&2
     printf '%s\n' "$found" | sed 's/^/REDACT_BLOCKED=/' >&2
     gd="$(lore_git_common_dir "$root")" && [ -n "$gd" ] && printf '%s\n' "$found" | paste -sd' ' - > "$gd/lore-redact-refused"
     rc=10
@@ -345,11 +363,12 @@ lore_redact_run() {
 # lore_commit_checked <root> <index> <message>: commit <index> as it is, then level the real
 # index for the committed files. 0 committed, 3 nothing to commit, 1 failed.
 lore_commit_checked() {
-  local root="$1" idx="$2" msg="$3" id=()
+  local root="$1" idx="$2" msg="$3" id=() head out ours parent
   GIT_INDEX_FILE="$idx" git -C "$root" diff --cached --quiet 2>/dev/null
   case $? in 0) return 3 ;; 1) ;; *) return 1 ;; esac
   # <index> is a whole tree: on a HEAD that moved since, it would undo what moved it.
-  if [ "$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)" != "$(cat "$idx.head")" ]; then
+  head="$(cat "$idx.head")"
+  if [ "$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)" != "$head" ]; then
     echo "lore: HEAD of $root moved during the commit; retry" >&2
     return 1
   fi
@@ -364,10 +383,46 @@ lore_commit_checked() {
   # No git identity (fresh CI runner) would fail the commit silently.
   git -C "$root" config user.name >/dev/null 2>&1 || id+=(-c user.name=lore)
   git -C "$root" config user.email >/dev/null 2>&1 || id+=(-c user.email=lore@localhost)
-  GIT_INDEX_FILE="$idx" git -C "$root" ${id[@]+"${id[@]}"} commit -q -m "$msg" >/dev/null || return 1
-  git -C "$root" diff-tree -r -z --root --no-renames --no-commit-id --name-only HEAD \
-    | GIT_LITERAL_PATHSPECS=1 xargs -0 git -C "$root" reset -q HEAD -- >/dev/null
+  # `git commit` and not commit-tree: hooks, signing and the reflog stay. It can read a HEAD
+  # that moved after the comparison above, so its parent is checked afterwards. The summary
+  # line names the new commit; HEAD may already be a later one.
+  out="$(GIT_INDEX_FILE="$idx" git -C "$root" ${id[@]+"${id[@]}"} -c core.abbrev=40 commit -m "$msg")" || return 1
+  ours="$(printf '%s\n' "$out" | sed -n -E 's/^\[.* ([0-9a-f]{40,64})\] .*/\1/p' | head -n 1)"
+  if [ -z "$ours" ]; then
+    echo "lore: cannot read the id of the new commit in $root; check that its parent is ${head:-none}" >&2
+    return 1
+  fi
+  parent="$(git -C "$root" rev-parse -q --verify "$ours^1" 2>/dev/null)"
+  if [ "$parent" != "$head" ]; then
+    # Only if HEAD is still this commit, so nothing on top of it is dropped.
+    if [ -n "$parent" ] && git -C "$root" update-ref -m "lore: undo a commit on a moved HEAD" HEAD "$parent" "$ours" 2>/dev/null; then
+      echo "lore: HEAD of $root moved during the commit; the commit was undone; retry" >&2
+    else
+      echo "lore: HEAD of $root moved during the commit and $ours could not be undone; it undoes that change: run git -C $root revert $ours" >&2
+    fi
+    return 1
+  fi
+  lore_commit_level "$root" "$idx" "$ours"
   return 0
+}
+
+# lore_commit_level <root> <index> <commit>: bring the real index up to the committed files.
+# The commit stands either way, so a failure only prints the command that repairs it.
+lore_commit_level() {
+  local root="$1" idx="$2" ours="$3" f names="" x=()
+  git -C "$root" diff-tree -r -z --root --no-renames --no-commit-id --name-only "$ours" > "$idx.done"
+  # core.fileMode=false: a staged +x is only in the real index, and the reset would drop it.
+  if [ "$(git -C "$root" config --bool core.filemode 2>/dev/null)" = false ]; then
+    while IFS= read -r -d '' f; do
+      case "$(GIT_LITERAL_PATHSPECS=1 git -C "$root" ls-files -s -- "$f")" in 100755\ *) x[${#x[@]}]="$f" ;; esac
+    done < "$idx.done"
+  fi
+  if ! GIT_LITERAL_PATHSPECS=1 xargs -0 git -C "$root" reset -q HEAD -- < "$idx.done" >/dev/null 2>&1; then
+    while IFS= read -r -d '' f; do names="$names $(printf '%q' "$f")"; done < "$idx.done"
+    echo "lore: committed $ours, but the index of $root was not updated; run: git -C $(printf '%q' "$root") reset -q HEAD --$names" >&2
+  elif [ "${#x[@]}" -gt 0 ]; then
+    git -C "$root" update-index --chmod=+x -- "${x[@]}"
+  fi
 }
 
 # lore_redact_guard <vault> <root> <path>...: fail closed before anything is moved for a commit
