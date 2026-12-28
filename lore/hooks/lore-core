@@ -292,6 +292,7 @@ commit_locked() {
   local vault="$1" proj="$2" msg="$3" pending wt rc=0 nwt=0
   shift 3
   COMMIT_OUTCOME=unchanged; COMMIT_NO_CHANGE_WT=0
+  lore_vault_aside_return "$vault" "$proj" "$@"
   pending="$(git -C "$vault" status --porcelain -- "$@" 2>/dev/null)"
   if [ -z "$pending" ]; then
     # A writer edits its session worktree (lore_vault_wroot, `lore root`), on or off

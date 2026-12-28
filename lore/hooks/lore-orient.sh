@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lore SessionStart orientation. Injects "where you left off" context at
-# session start so you do not have to ask. The only write is the starting-HEAD
-# record of a linked-worktree session (see below). Never blocks: it always exits 0 and prints best-effort orientation to stdout,
+# session start so you do not have to ask. Writes: the starting-HEAD record of a
+# session, and a commit of changed vault root files (see below). Never blocks: it always exits 0 and prints best-effort orientation to stdout,
 # which the host injects as context.
 #
 # Registered by the plugin's hooks/hooks.json (SessionStart, matcher
@@ -236,7 +236,38 @@ if [ ! -d "$VAULT" ]; then
 fi
 # PR-mode vault: bring the checkout level with origin (ff-only, clean default branch
 # only) so its index.md, mapping and Obsidian view match what merged (#460).
-[ -n "$SQUAD_COMMON_OK" ] && ( lore_vault_ff "$VAULT" </dev/null ) >/dev/null || true
+# A changed root file another plugin owns (root-files.d) would stop that update for good: nothing
+# else commits it (#922). Only plain files in the vault root; only where the update runs.
+ROOT_FILES_NOTE=""
+commit_root_files() {
+  local n all=() names=() changed=() err
+  read -r -a all <<< "$(lore_root_files)"
+  for n in ${all[@]+"${all[@]}"}; do
+    case "$n" in */*|-*) continue ;; esac
+    [ -f "$VAULT/$n" ] && [ ! -L "$VAULT/$n" ] && names+=("$n")
+  done
+  [ "${#names[@]}" -gt 0 ] || return 0
+  while IFS= read -r n; do [ -n "$n" ] && changed+=("$n"); done \
+    < <(GIT_LITERAL_PATHSPECS=1 git -C "$VAULT" diff --name-only HEAD -- "${names[@]}" 2>/dev/null)
+  # A commit stopped midway can leave lines outside the file: that needs a commit too.
+  for n in "${names[@]}"; do
+    case " ${changed[*]-} " in *" $n "*) ;; *) lore_vault_aside_pending "$VAULT" "$n" && changed+=("$n") ;; esac
+  done
+  [ "${#changed[@]}" -gt 0 ] || return 0
+  lore_vault_pr_mode_any "$VAULT" && ! lore_vault_offdefault "$VAULT" \
+    && git -C "$VAULT" remote get-url origin >/dev/null 2>&1 || return 0
+  err="$(LORE_FETCH_BOUNDED=1 LORE_LOCK_WAIT=3 GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 bash "$HOOK_DIR/lore" commit --vault "$VAULT" \
+    --vault-level --message "[lore] root files" --paths "${changed[@]}" 2>&1 >/dev/null </dev/null)" \
+    || { case "$err" in *"vault fetch timed out"*) err="vault fetch timed out" ;; esac
+         ROOT_FILES_NOTE="root files not committed: ${err##*$'\n'}"; }
+}
+if [ -n "$SQUAD_COMMON_OK" ]; then
+  commit_root_files
+  # One stderr line in all: a failed commit joins the skip message of the update.
+  _ffe="$( ( lore_vault_ff "$VAULT" </dev/null ) 2>&1 >/dev/null )" || true
+  _ffe="$_ffe${ROOT_FILES_NOTE:+${_ffe:+; }$ROOT_FILES_NOTE}"
+  [ -z "$_ffe" ] || printf '%s\n' "$_ffe" >&2
+fi
 # No project (no root, or an unmapped one) but a vault: skip the per-project work,
 # still flush pending vault branches and print the vault-level signals, if any.
 # $1: message for an unmapped project (printed even without signals), empty for no root.
@@ -301,7 +332,7 @@ NL=$'\n'
 
 # Accumulate all text output into a variable, raw and unescaped — emit_json
 # is the single place escaping happens, so content is never escaped twice.
-OUTPUT="## Lore orientation — $DISPLAY (read-only, auto-injected)${NL}${NL}"
+OUTPUT="## Lore orientation — $DISPLAY (auto-injected)${NL}${NL}"
 [ -n "$UNMAPPED_HINT" ] && OUTPUT="${OUTPUT}${UNMAPPED_HINT}${NL}${NL}"
 
 if [ -f "$STATUS" ]; then
