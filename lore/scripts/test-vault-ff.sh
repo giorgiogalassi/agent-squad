@@ -250,5 +250,63 @@ check "hanging origin: the file keeps its line" "base local-line" "$(tr '\n' ' '
 check "hanging origin: one stderr line" 1 "$(grep -c . "$d/err")"
 has "hanging origin: timeout named" "vault fetch timed out" "$(cat "$d/err")"
 
+# A write through an old descriptor after a clean run, nothing else: it is committed, no notice.
+d="$(rootfix rootlatefd pr)"
+PATH="$TMPROOT/bin:$PATH" session "$d"; git -C "$d/vault" checkout -q events.tsv
+for f in "$d"/vault/.git/lore-aside/events.tsv/*; do
+  case "$f" in *.at|*.snap|*.new) ;; *) echo after-run >> "$f" ;; esac
+done
+session "$d"
+once "late descriptor" "$(git -C "$(vwt "$d")" show HEAD:events.tsv)" local-line after-run
+check "late descriptor: no notice" "" "$(cat "$d/err")"
+
+# rootcommit <fixdir>: `lore commit` of events.tsv; output in $d/out, stderr in $d/err.
+rootcommit() {
+  bash "$H/../lore/hooks/lore" commit --vault "$1/vault" --vault-level --message m --paths events.tsv >"$1/out" 2>"$1/err" </dev/null
+}
+flat() { tr '\n' ' ' < "$1" | sed 's/ $//'; }
+
+# A registered root file deleted in the checkout while lines are held for it (#872).
+d="$(rootfix rootdel pr)"; git -C "$d/vault" checkout -q events.tsv
+mkdir -p "$d/vault/.git/lore-aside/events.tsv"
+printf 'base\nheld-line\n' > "$d/vault/.git/lore-aside/events.tsv/1.1"
+echo 5 > "$d/vault/.git/lore-aside/events.tsv/1.1.at"
+rm "$d/vault/events.tsv"
+rootcommit "$d"; rc=$?
+check "deleted root file: exit 0" 0 "$rc"
+has "deleted root file: applied" "OUTCOME=applied" "$(cat "$d/out")"
+check "deleted root file: the branch has no file" "" "$(git -C "$(vwt "$d")" ls-tree --name-only HEAD -- events.tsv)"
+check "deleted root file: the held line is still held" "base held-line" "$(flat "$d/vault/.git/lore-aside/events.tsv/1.1")"
+# The next commit sees it as a write on the restored file, like any later append: nothing is lost.
+rootcommit "$d"; rc=$?
+check "held line after a deletion: exit 0" 0 "$rc"
+check "held line after a deletion: committed" "base held-line" "$(git -C "$(vwt "$d")" show HEAD:events.tsv | tr '\n' ' ' | sed 's/ $//')"
+
+# A root file that cannot be held, or copied into the worktree: exit 20, the file untouched.
+mkdir -p "$TMPROOT/noln" "$TMPROOT/nocp"
+printf '#!/bin/sh\ncase "$*" in */vault/events.tsv\ */lore-aside/*) exit 1 ;; esac\nexec /bin/ln "$@"\n' > "$TMPROOT/noln/ln"
+printf '#!/bin/sh\ncase "$*" in *.snap\ */worktrees/*/events.tsv) exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$TMPROOT/nocp/cp"
+chmod +x "$TMPROOT/noln/ln" "$TMPROOT/nocp/cp"
+for w in noln nocp; do
+  d="$(rootfix "root$w" pr)"
+  PATH="$TMPROOT/$w:$PATH" rootcommit "$d"; rc=$?
+  check "$w: exit 20" 20 "$rc"
+  check "$w: no outcome, no COMMIT=none" "" "$(cat "$d/out")"
+  check "$w: the file keeps its line" "base local-line" "$(flat "$d/vault/events.tsv")"
+  check "$w: nothing left in the worktree" "" "$(git -C "$(vwt "$d")" status --porcelain)"
+done
+
+# git commit fails after the file was replaced: the line waits in the session worktree.
+d="$(rootfix rootnocommit pr)"
+printf '#!/bin/sh\nexit 1\n' > "$d/vault/.git/hooks/pre-commit"; chmod +x "$d/vault/.git/hooks/pre-commit"
+session "$d"; rc=$?; wt="$(vwt "$d")"
+check "failed commit: exit 0" 0 "$rc"
+check "failed commit: one stderr line" 1 "$(grep -c . "$d/err")"
+has "failed commit: named" "root files not committed: vault commit failed" "$(cat "$d/err")"
+check "failed commit: the worktree holds the line" "base local-line" "$(flat "$wt/events.tsv")"
+rm "$d/vault/.git/hooks/pre-commit"; echo next-run >> "$d/vault/events.tsv"
+session "$d"
+once "failed commit, next run" "$(git -C "$wt" show HEAD:events.tsv)" base local-line next-run
+
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

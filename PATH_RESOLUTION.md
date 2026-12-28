@@ -295,7 +295,7 @@ refused by them. No `.gitignore` is needed or touched.
 
 - Local-only (excluded), relative to `projects/<name>/`: `.lore-checkpoint.log`,
   `.decisions-lint`, `<state>/inbox/` (incl. `.claimed-*`), `<state>/sessions/`,
-  `<state>/graph-cache.json`.
+  `<state>/last-rebuild*`, `<state>/graph-cache.json`.
 - Committed working state (stays trackable): `progress.txt`, `ralph-run.md`,
   `session.log`, `status.md`, `decisions.md`, `<state>/graph-timeline.jsonl` and the
   knowledge files (`graph.json`, `architecture.md`, ...).

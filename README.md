@@ -461,9 +461,11 @@ one line and exits 0. Registered by `claude/hooks/hooks.json`; needs `squad-lore
 - Session in a linked worktree: appends one checkpoint line for the
   branch (capped to the last 3), never rebuilds.
 - Session on the main checkout: if status is stale (checkpoint newer than
-  Last updated, or Last updated older than 7 days), runs a headless
+  the last update, or the last update older than 7 days), runs a headless
   `claude -p` reconstruct from git evidence (skipped when there are no
-  commits since `Last updated`). `## Blocked` is preserved verbatim,
+  commits since the last update). The last update is the last successful
+  rebuild on this machine (`projects/<name>/<state>/last-rebuild`), or
+  `generated.at` while that file is missing. `## Blocked` is preserved verbatim,
   checkpoints capped to 3, Goal/Done rejected if over ~400 tokens. Next
   is remove-only: the rebuild may drop a finished ACTION item but must
   copy every kept one verbatim, else it bails (an ACTION-less Next is

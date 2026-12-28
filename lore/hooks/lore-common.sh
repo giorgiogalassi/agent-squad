@@ -154,6 +154,7 @@ lore_state_name() {
 SQUAD_LOCAL_ONLY_PATTERNS='projects/*/.*.log
 projects/*/.decisions-lint
 projects/*/<state>/inbox/
+projects/*/<state>/last-rebuild*
 projects/*/<state>/sessions/
 projects/*/<state>/graph-cache.json'
 
@@ -1067,13 +1068,76 @@ lore_vault_aside_collect() {
   return 0
 }
 
+# lore_is_root_file <vault> <path>: 0 when <path> is a registered vault root file (#922).
+lore_is_root_file() {
+  case "$2" in */*) return 1 ;; esac
+  case "$(lore_root_files)" in *" $2 "*) [ ! -L "$1/$2" ] ;; *) return 1 ;; esac
+}
+
+# lore_vault_aside_return <vault> <project> <path>...: before a PR-mode commit, give the
+# root files among <path> the lines held for them, so they count as pending writes and
+# the deletion check sees them. A tracked file deleted in the checkout is not recreated:
+# its lines stay held until a later commit of that name. The caller holds the lock.
+lore_vault_aside_return() {
+  local v="$1" proj="$2" p
+  shift 2
+  lore_vault_pr_mode_any "$v" && ! lore_vault_offdefault "$v" && ! lore_local_only "$v" "$proj" || return 0
+  for p in "$@"; do
+    lore_is_root_file "$v" "$p" || continue
+    [ ! -e "$v/$p" ] && lore_vault_in_head "$v" "$p" && continue
+    lore_vault_aside_collect "$v" "$p"
+  done
+}
+
+# lore_vault_in_head <dir> <path>: 0 when <path> is a file tracked at <dir>'s HEAD.
+lore_vault_in_head() { [ "$(git -C "$1" cat-file -t "HEAD:$2" 2>/dev/null)" = blob ]; }
+
+# lore_vault_clean <vault> <path>: 0 when the checkout holds no write for a tracked <path>.
+lore_vault_clean() { lore_vault_in_head "$1" "$2" && git -C "$1" diff --quiet HEAD -- "$2" 2>/dev/null; }
+
+# lore_vault_del_refusal <vault> <worktree> <path>: print why the deletion of <path> on one
+# side cannot be applied without dropping work on the other side, and what the user can do
+# about it; nothing when it can.
+lore_vault_del_refusal() {
+  local v="$1" wt="$2" p="$3" mb drop keep
+  drop="To drop the checkout change: git -C $(lore_shq "$v") checkout HEAD -- $(lore_shq "$p")"
+  keep=". To keep it: make $(lore_shq "$wt/$p") match the checkout, then commit again"
+  if [ -e "$v/$p" ]; then
+    # Deleted in the worktree and not committed there yet, but the checkout has a new edit.
+    if [ -e "$wt/$p" ] || ! lore_vault_in_head "$wt" "$p" || lore_vault_clean "$v" "$p"; then return 0; fi
+    # A file new in the checkout has no HEAD copy to go back to.
+    lore_vault_in_head "$v" "$p" \
+      || drop="To drop the checkout file (its content is in no commit and is lost, so copy it elsewhere first if you need it): rm $(lore_shq "$v/$p")"
+    echo "$p is deleted in $wt but edited in the vault checkout; nothing committed, both left as they are. $drop$keep"
+    return 0
+  fi
+  lore_vault_in_head "$v" "$p" || return 0
+  mb="$(git -C "$wt" merge-base HEAD "$(git -C "$v" rev-parse HEAD)" 2>/dev/null)"
+  if ! lore_vault_in_head "$wt" "$p"; then
+    # Fine only when the branch deleted it too.
+    { [ ! -e "$wt/$p" ] && [ -n "$mb" ] && git -C "$wt" cat-file -e "$mb:$p" 2>/dev/null; } \
+      || echo "$p is deleted in the vault checkout but the session branch in $wt does not have it (it can be deleted once that branch's PR has merged); nothing committed, both left as they are. $drop"
+    return 0
+  fi
+  [ -e "$wt/$p" ] || return 0
+  # The copy the deletion was made against, or one the branch never changed.
+  [ "$(git -C "$wt" hash-object -- "$p" 2>/dev/null)" = "$(git -C "$v" rev-parse "HEAD:$p")" ] && return 0
+  { [ -z "$(git -C "$wt" status --porcelain -- "$p" 2>/dev/null)" ] && [ -n "$mb" ] \
+    && git -C "$wt" diff --quiet "$mb" HEAD -- "$p" 2>/dev/null; } \
+    || echo "$p is deleted in the vault checkout but changed in $wt; nothing committed, both left as they are. $drop$keep"
+}
+
 # lore_vault_commit <vault> <project> <message> <path>...: commit vault-relative
 # paths by pathspec. Direct mode commits in the vault. PR mode moves the written
 # files onto the session branch (3-way merged with that branch's earlier commits),
 # restores them in the main checkout and commits there, so main stays level with
-# origin. Never fails the caller; on a worktree failure the change stays uncommitted.
+# origin. A deletion, on either side, is committed as one; when that would drop work
+# on the other side the whole call is refused (10) and no file is touched. Never fails the
+# caller; on a worktree failure the change stays uncommitted.
 lore_vault_commit() {
-  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc _m union log src held ok
+  local v="$1" proj="$2" msg="$3" root="$1" wt wtw p base ours bref cur off=0 _id="" _wrc why _m union log src held ok
+  local failed=$'\n'
+  local -a known addable
   shift 3
   git -C "$v" rev-parse --git-dir >/dev/null 2>&1 || return 0
   [ -n "$proj" ] || { echo "squad: no project for a vault commit; nothing committed (vault-level files use SQUAD_VAULT_LEVEL)" >&2; return 10; }
@@ -1103,19 +1167,37 @@ lore_vault_commit() {
       :  # refusal already decided above
     else
     base="$wt.base.$$"; ours="$wt.ours.$$"
+    # Every path is checked before any of them is moved.
     for p in "$@"; do
-      log=0; case "$p" in */*) ;; *) case "$(lore_root_files)" in *" $p "*) [ -L "$v/$p" ] || log=1 ;; esac ;; esac
-      [ "$log" = 1 ] && lore_vault_aside_collect "$v" "$p"
+      why="$(lore_vault_del_refusal "$v" "$wt" "$p")"
+      [ -z "$why" ] && continue
+      echo "squad: $why" >&2
+      rm -f "$base"
+      return 10
+    done
+    for p in "$@"; do
+      if [ ! -e "$v/$p" ]; then
+        # Deleted in the checkout: carried like an edit.
+        lore_vault_in_head "$v" "$p" || continue
+        rm -f "$wt/$p"
+        git -C "$v" checkout -q HEAD -- "$p" >/dev/null 2>&1
+        continue
+      fi
       [ -f "$v/$p" ] || continue
+      # Deleted in the worktree, or not on its branch: an untouched checkout copy is
+      # not a write, so it must not bring the file back.
+      [ ! -e "$wt/$p" ] && lore_vault_clean "$v" "$p" && continue
+      log=0; lore_is_root_file "$v" "$p" && log=1
       src="$v/$p"; held=""; ok=1
       if [ "$log" = 1 ]; then
-        held="$(lore_vault_aside_hold "$v" "$p")" || { echo "squad: cannot hold $p; left uncommitted" >&2; continue; }
+        held="$(lore_vault_aside_hold "$v" "$p")" || { echo "squad: cannot hold $p; left uncommitted" >&2; failed="$failed$p"$'\n'; continue; }
         src="$held.snap"
       fi
       mkdir -p "$(dirname "$wt/$p")"
+      rm -f "$ours"
+      [ ! -f "$wt/$p" ] || cp "$wt/$p" "$ours"
       git -C "$v" show "HEAD:$p" > "$base" 2>/dev/null || : > "$base"
       if [ -f "$wt/$p" ] && ! cmp -s "$wt/$p" "$base" && ! cmp -s "$wt/$p" "$src"; then
-        cp "$wt/$p" "$ours"
         if ! git merge-file -p "$ours" "$base" "$src" > "$wt/$p" 2>/dev/null; then
           # Append-only logs keep both sides; rewritten files take the newest write.
           # A registered root file is such a log too (#922).
@@ -1123,21 +1205,24 @@ lore_vault_commit() {
           case "$p" in */decisions.md|*/decisions-archive.md|*/progress.txt|*/session.log) union=1 ;; esac
           if [ "$union" = 1 ]; then
             git merge-file -p --union "$ours" "$base" "$src" > "$wt/$p.m" 2>/dev/null && mv "$wt/$p.m" "$wt/$p" || ok=0
-          else cp "$src" "$wt/$p"
+          else cp "$src" "$wt/$p" || ok=0
           fi
         fi
       else
         cp "$src" "$wt/$p" || ok=0
       fi
-      if [ -n "$held" ]; then
-        # A failed copy into the worktree: the checkout file stays as it is.
-        if [ "$ok" = 1 ]; then
-          if git -C "$v" cat-file -e "HEAD:$p" 2>/dev/null; then
-            cp "$base" "$held.new" && mv -f "$held.new" "$v/$p" && git -C "$v" reset -q HEAD -- "$p" >/dev/null 2>&1
-          else rm -f "$v/$p"
-          fi
-          lore_vault_aside_append "$held" "$v/$p"
+      if [ "$ok" = 0 ]; then
+        # A failed copy into the worktree: both files stay as they were, nothing of <p> is committed.
+        echo "squad: cannot copy $p into $wt; left uncommitted" >&2
+        if [ -f "$ours" ]; then cp "$ours" "$wt/$p"; else rm -f "$wt/$p"; fi
+        rm -f "$wt/$p.m" ${held:+"$held.snap"}
+        failed="$failed$p"$'\n'
+      elif [ -n "$held" ]; then
+        if git -C "$v" cat-file -e "HEAD:$p" 2>/dev/null; then
+          cp "$base" "$held.new" && mv -f "$held.new" "$v/$p" && git -C "$v" reset -q HEAD -- "$p" >/dev/null 2>&1
+        else rm -f "$v/$p"
         fi
+        lore_vault_aside_append "$held" "$v/$p"
         rm -f "$held.snap"
       elif git -C "$v" cat-file -e "HEAD:$p" 2>/dev/null; then git -C "$v" checkout -q HEAD -- "$p" >/dev/null 2>&1
       else rm -f "$v/$p"
@@ -1152,11 +1237,28 @@ lore_vault_commit() {
     echo "squad: vault checkout is on ${cur:-a detached HEAD}, not its default branch ($(lore_vault_default_branch "$v")), and the vault is in direct mode; nothing committed" >&2
     return 10
   fi
-  # Keep add's stderr: a lock collision must not read as "nothing to commit".
-  git -C "$root" add -- "$@" >/dev/null || echo "squad: git add failed in $root for: $*" >&2
+  # Add only what git can take: one unknown or ignored path fails the whole `git add` (#662).
+  addable=()
+  for p in "$@"; do
+    case "$failed" in *$'\n'"$p"$'\n'*) continue ;; esac
+    # Tracked, or new and not ignored; relative or absolute.
+    [ -z "$(git -C "$root" ls-files -co --exclude-standard -- "$p" 2>/dev/null)" ] || addable[${#addable[@]}]="$p"
+  done
+  if [ "${#addable[@]}" -gt 0 ] && ! git -C "$root" add -- "${addable[@]}" >/dev/null; then
+    echo "squad: git add failed in $root; nothing committed, left uncommitted: ${addable[*]}" >&2
+    return 1
+  fi
+  # Commit what is staged, deletions included.
+  known=()
+  for p in "$@"; do
+    case "$failed" in *$'\n'"$p"$'\n'*) continue ;; esac
+    [ -z "$(git -C "$root" diff --cached --name-only -- "$p" 2>/dev/null)" ] || known[${#known[@]}]="$p"
+  done
   # Nothing to commit in the resolved root (#705): the write went to another worktree, or
   # the paths are unchanged. Exit 10 instead of reporting success.
-  if git -C "$root" diff --cached --quiet -- "$@" >/dev/null 2>&1; then
+  if [ "${#known[@]}" = 0 ]; then
+    # A file that could not be taken is a failure, never "nothing to commit".
+    [ "$failed" = $'\n' ] || return 1
     echo "squad: no change to commit in $root for: $*; nothing committed" >&2
     COMMIT_NOTHING=1
     return 10
@@ -1165,8 +1267,32 @@ lore_vault_commit() {
   git -C "$root" config user.name >/dev/null 2>&1 || _id="$_id -c user.name=lore"
   git -C "$root" config user.email >/dev/null 2>&1 || _id="$_id -c user.email=lore@localhost"
   # shellcheck disable=SC2086
-  git -C "$root" $_id commit -q -m "$msg" -- "$@" >/dev/null 2>&1 || true
+  if ! git -C "$root" $_id commit -q -m "$msg" -- "${known[@]}" >/dev/null; then
+    echo "squad: git commit failed in $root; left uncommitted: ${known[*]}" >&2
+    return 1
+  fi
   return 0
+}
+
+# lore_vault_left <path> <dir>...: 0 when no checkout <dir> holds an uncommitted change of
+# <path> and one of them has it committed (or committed its deletion); else 1, naming on
+# stderr the path and where it was looked for (#662).
+lore_vault_left() {
+  local p="$1" d found=0 left=0
+  shift
+  for d in "$@"; do
+    if [ -n "$(git -C "$d" status --porcelain -- "$p" 2>/dev/null)" ]; then
+      echo "squad: $p left uncommitted in $d" >&2; left=1
+    elif [ -e "$d/$p" ] || [ -e "$p" -a "${p#"$d/"}" != "$p" ]; then
+      [ -z "$(git -C "$d" ls-tree --name-only HEAD -- "$p" 2>/dev/null)" ] || found=1
+    else
+      [ -z "$(git -C "$d" rev-list -1 HEAD -- "$p" 2>/dev/null)" ] || found=1
+    fi
+  done
+  [ "$left" = 0 ] || return 1
+  [ "$found" = 1 ] && return 0
+  echo "squad: $p not committed: not found, or ignored, in: $*" >&2
+  return 1
 }
 
 # lore_commit_fail <rc> [<stdout of lore commit>]: a writer's `lore commit` call returned <rc>:

@@ -22,7 +22,8 @@ cp "$REPO_ROOT"/claude/core/hooks/{squad-common.sh} "$TMPROOT/hooks/../core/hook
 cat > "$TMPROOT/lore/hooks/path-resolve.sh" <<'EOP'
 #!/usr/bin/env bash
 echo "VAULT_PATH=$SECOND_BRAIN_PATH"; echo "PROJECT_ROOT=$PWD"
-echo "DISPLAY_NAME=proj"; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
+# As the real one: no mapped project at the vault root or in a session worktree.
+case "$PWD/" in "$SECOND_BRAIN_PATH"/*) echo "DISPLAY_NAME=" ;; *) echo "DISPLAY_NAME=proj" ;; esac; echo "SQUAD_DIR=$SECOND_BRAIN_PATH/projects/proj/.squad"
 echo "TRACKER_MODE=${FAKE_TRACKER_MODE:-connected}"
 EOP
 cat > "$TMPROOT/bin/gh" <<'EOP'
@@ -113,6 +114,101 @@ mkdir -p "$V/preferences"; printf -- '- [2026-10-28] [global] x\n' > "$V/prefere
 (cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/vault-pr.sh" commit "[lore] pref" preferences/development.md >/dev/null 2>&1)
 check "commit: main level" level "$(level "$V")"
 check "commit: file on the branch" 1 "$(git -C "$V" show "$B:preferences/development.md" 2>/dev/null | grep -c global)"
+
+# 5b. `applied` comes from a commit made by this call, on the branch of the worktree
+# that holds the write (#662).
+vcommit() {  # vcommit <path>...: sets out, rc; stderr in $TMPROOT/vc.err. Cwd: $CWD
+  out="$(cd "${CWD:-$TMPROOT}" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/vault-pr.sh" commit "[lore] w" "$@" 2>"$TMPROOT/vc.err")"; rc=$?
+  out="$(printf '%s' "$out" | tr '\n' ' ')"
+}
+named() { grep -c "squad: $1 .*$2" "$TMPROOT/vc.err" | sed 's/^[1-9][0-9]*$/yes/;s/^0$/no/'; }
+wtree() { (cd "$TMPROOT" && SECOND_BRAIN_PATH="$V" bash "$TMPROOT/lore/hooks/lore" root --vault "$V" --project "$1" 2>/dev/null| sed -n 's/^ROOT=//p'); }
+mkvault wr '{"vault_main": "pr"}'; V="$TMPROOT/wr"; W="$(wtree proj)"
+echo new > "$W/projects/proj/new.md"; vcommit projects/proj/new.md
+check "worktree write: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+check "worktree write: commit on the session branch" "projects/proj/new.md" "$(git -C "$V" show --format= --name-only "$B")"
+
+mv "$TMPROOT/lore/hooks/lore" "$TMPROOT/lore.real"
+# Commits nothing and exits 0, while another writer moves the branch.
+printf '#!/usr/bin/env bash\ngit -C "%s" commit -q --allow-empty -m other\necho OUTCOME=unchanged\n' "$W" > "$TMPROOT/lore/hooks/lore"
+echo more >> "$W/projects/proj/new.md"; vcommit projects/proj/new.md
+check "nothing committed, HEAD moved by another: unchanged" "0 OUTCOME=unchanged CHANGED=no" "$rc $out"
+check "nothing committed: path and checkout named" yes "$(named projects/proj/new.md "left uncommitted in $W")"
+mv "$TMPROOT/lore.real" "$TMPROOT/lore/hooks/lore"
+git -C "$W" checkout -q -- .
+
+vcommit projects/proj/nope.md
+check "unknown path: unchanged" "0 OUTCOME=unchanged CHANGED=no" "$rc $out"
+check "unknown path: named" yes "$(named projects/proj/nope.md 'not found')"
+
+echo n > "$W/projects/proj/valid.md"; vcommit projects/proj/valid.md projects/proj/nope.md
+check "valid and unknown path: committed, not applied" "0 OUTCOME=unchanged CHANGED=yes" "$rc $out"
+check "valid and unknown path: valid one on the branch" n "$(git -C "$V" show "$B:projects/proj/valid.md")"
+
+# The cwd maps to `proj`; the write is in another project's session worktree.
+W2="$(wtree other)"; mkdir -p "$W2/projects/other" "$W2/preferences"
+echo s > "$W2/projects/other/status.md"; vcommit projects/other/status.md
+check "other project's worktree: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+check "other project's worktree: on its branch" "projects/other/status.md" "$(git -C "$V" show --format= --name-only "lore/other-$TODAY")"
+echo p > "$W2/preferences/development.md"; vcommit preferences/development.md
+check "shared file in another worktree: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+
+printf '#!/bin/sh\nexit 1\n' > "$V/.git/hooks/pre-commit"; chmod +x "$V/.git/hooks/pre-commit"
+echo h >> "$W/projects/proj/new.md"; vcommit projects/proj/new.md
+check "git commit fails: exit 20, nothing reported" "20 " "$rc $out"
+rm "$V/.git/hooks/pre-commit"
+
+# A write in the checkout stays with the cwd's project; another session's worktree is not
+# taken over, and its edit of the same file does not fail the call.
+shared() {  # shared <name>: PR vault with a committed shared file and worktrees W (proj), O (other)
+  mkvault "$1" '{"vault_main": "pr"}'; V="$TMPROOT/$1"
+  mkdir -p "$V/preferences"; echo base > "$V/preferences/development.md"
+  git -C "$V" add -A; git -C "$V" commit -qm shared; git -C "$V" push -q origin main 2>/dev/null
+  W="$(wtree proj)"; O="$(wtree other)"
+}
+pref() { git -C "$V" show "$1:preferences/development.md" | tr '\n' ' '; }
+shared own; echo theirs >> "$O/preferences/development.md"; echo mine >> "$V/preferences/development.md"
+vcommit preferences/development.md
+check "checkout write, other worktree dirty: applied, quiet" "0 OUTCOME=applied CHANGED=yes no" "$rc $out $(named preferences/development.md '')"
+check "checkout write: on the cwd's branch, without theirs" "base mine " "$(pref "$B")"
+check "checkout write: other worktree untouched" "base theirs " "$(tr '\n' ' ' < "$O/preferences/development.md")"
+echo again >> "$W/preferences/development.md"; vcommit preferences/development.md
+check "own worktree write, other worktree dirty: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+
+shared split; echo theirs >> "$O/preferences/development.md"; echo n > "$W/projects/proj/new.md"
+vcommit projects/proj/new.md preferences/development.md
+check "path written only elsewhere: not applied" "0 OUTCOME=unchanged CHANGED=yes" "$rc $out"
+check "path written only elsewhere: named with its worktree" yes "$(named preferences/development.md "left uncommitted in $O")"
+
+shared two; O2="$(wtree third)"
+echo a >> "$O/preferences/development.md"; echo b >> "$O2/preferences/development.md"
+vcommit preferences/development.md
+check "two other worktrees hold it: nothing committed" "0 OUTCOME=unchanged CHANGED=no" "$rc $out"
+check "two other worktrees: both named" "yes yes" "$(named preferences/development.md "left uncommitted in $O\$") $(named preferences/development.md "left uncommitted in $O2\$")"
+
+# Cwd at the vault root or in a session worktree: no mapped project.
+shared cwd; echo n > "$W/projects/proj/new.md"; CWD="$V" vcommit projects/proj/new.md
+check "cwd at the vault root: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+echo m >> "$W/projects/proj/new.md"; CWD="$W" vcommit projects/proj/new.md
+check "cwd in the session worktree: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+echo s >> "$O/preferences/development.md"; CWD="$V" vcommit preferences/development.md
+check "cwd at the vault root, shared file: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+echo c >> "$V/preferences/development.md"; CWD="$V" vcommit preferences/development.md
+check "cwd at the vault root, shared file in the checkout: no project" "10 " "$rc $out"
+git -C "$V" checkout -q -- preferences
+
+echo n > "$W/projects/proj/abs.md"; vcommit "$W/projects/proj/abs.md"
+check "new file by absolute path, PR mode: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+echo n > "$O/projects-abs.md"; vcommit "$O/projects-abs.md"
+check "new file by absolute path, another worktree: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
+
+mkvault wd '{"vault_main": "direct"}'; V="$TMPROOT/wd"
+echo d > "$V/projects/proj/d.md"; vcommit projects/proj/d.md
+check "direct mode: applied, on main" "0 OUTCOME=applied CHANGED=yes [lore] w" "$rc $out $(git -C "$V" log -1 --format=%s main)"
+vcommit projects/proj/d.md
+check "direct mode, already committed: unchanged, quiet" "0 OUTCOME=unchanged CHANGED=no no" "$rc $out $(named projects/proj/d.md '')"
+echo a > "$V/projects/proj/abs.md"; vcommit "$V/projects/proj/abs.md"
+check "new file by absolute path, direct mode: applied" "0 OUTCOME=applied CHANGED=yes" "$rc $out"
 
 finish() {  # finish <vault> [env assignments...]: run vault-pr.sh finish, stdout to $TMPROOT/fin.out
   local v="$1"; shift
